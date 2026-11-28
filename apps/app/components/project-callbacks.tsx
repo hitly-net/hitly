@@ -149,7 +149,7 @@ export function ProjectCallbacks({
         A registered callback is a URL you own, entered here with its shared secret. When an origin asks with
         <code className="mx-1 rounded bg-zinc-100 px-1 font-mono text-xs dark:bg-zinc-800">callback_url</code>
         that exactly matches a registered URL, HITLy delivers using this secret — the origin does not need to pass
-        one. The secret is encrypted at rest and cannot be read back after saving; the fingerprint below is a
+        one. The secret cannot be read back after saving; the fingerprint below is a
         non-reversing check value only. HITLy always verifies the receiver with
         <code className="mx-1 rounded bg-zinc-100 px-1 font-mono text-xs dark:bg-zinc-800">get_decision</code>
         regardless, so a callback is a hint, not a source of truth.
@@ -296,7 +296,7 @@ export function ProjectCallbacks({
             />
             <p className="mt-1 text-xs text-zinc-500">
               At least 16 characters. For Standard Webhooks, paste the whsec_… value your receiver shows. Stored
-              encrypted and never displayed again.
+              with the project credentials (encrypted at rest on HITLy Cloud) and never displayed again.
             </p>
           </div>
           {error ? <p className="text-sm text-red-700 dark:text-red-400">{error}</p> : null}

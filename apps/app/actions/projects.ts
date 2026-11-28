@@ -276,7 +276,7 @@ export async function regenerateProjectResumeSecret(projectId: string): Promise<
  * Registered callbacks (issue #222) — Project settings → Callbacks.
  *
  * The secret is write-only in every direction: these actions accept it, the
- * registry encrypts it into project credentials, and the only thing that ever
+ * registry stores it in the project credentials, and the only thing that ever
  * comes back is the public projection (fingerprint, no secret). Validation
  * failures come back as `{ error }` so the panel can render them inline
  * instead of tripping an error boundary; gate blocks keep the typed result.

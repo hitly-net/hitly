@@ -111,6 +111,15 @@ function harness(options: { canAdmin?: boolean; found?: boolean } = {}): Harness
         if (patch.secret !== undefined && patch.secret.trim().length < 16) {
           return { error: 'Secret must be at least 16 characters' }
         }
+        // Mirrors the lib's S6 rule: re-pointing or re-modening needs its own
+        // secret, so the route is exercised against the same precondition.
+        const newSecret = patch.secret === undefined ? '' : patch.secret.trim()
+        const changedEndpoint =
+          (patch.url !== undefined && patch.url.trim() !== row.url) ||
+          (patch.authMode !== undefined && patch.authMode !== row.authMode)
+        if (changedEndpoint && !newSecret) {
+          return { error: 'Changing the callback URL or auth mode requires a new secret' }
+        }
         if (patch.url !== undefined) row.url = patch.url.trim()
         if (patch.authMode !== undefined) row.authMode = patch.authMode
         if (patch.secret !== undefined) row.secret = patch.secret
@@ -217,6 +226,24 @@ describe('registered callbacks REST route (issue #222)', () => {
 
     const gone = await handleCallbacksPatch({ id: 'cb_nope', secret: 'another-secret-long-enough' }, 'prj_1', h.deps)
     assert.equal(gone.status, 404)
+  })
+
+  it('PATCH re-pointing or re-modening without a new secret is a 400 (S6)', async () => {
+    const h = harness()
+    const created = await handleCallbacksPost({ url: URL_OK, authMode: 'bearer', secret: SECRET }, 'prj_1', h.deps)
+    const id = String(((await jsonOf(created)) as { callback: { id: string } }).callback.id)
+
+    const rePointed = await handleCallbacksPatch({ id, url: 'https://other-receiver.example.com/hook' }, 'prj_1', h.deps)
+    assert.equal(rePointed.status, 400)
+    assert.match(String((await jsonOf(rePointed)).error), /requires a new secret/)
+
+    const reModeled = await handleCallbacksPatch({ id, authMode: 'hub-signature-256' }, 'prj_1', h.deps)
+    assert.equal(reModeled.status, 400)
+    assert.match(String((await jsonOf(reModeled)).error), /requires a new secret/)
+
+    assert.equal(h.rows[0].url, URL_OK, 'the row was not moved')
+    assert.equal(h.rows[0].authMode, 'bearer', 'the row was not re-modened')
+    assert.equal(h.rows[0].secret, SECRET, 'the old credential stayed put')
   })
 
   it('DELETE removes a callback, 404s for an unknown id, 400s without one', async () => {

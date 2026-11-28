@@ -25,7 +25,8 @@ import { decodeTenantJson, encodeTenantJson } from './tenant-crypto'
  * time in @hitly/plugin-http, so registering a callback after the ask was
  * created still works and the secret never touches the approval row.
  *
- * Stored (tenant-encrypted) on projects.credentials, mirroring
+ * Stored on projects.credentials (encrypted at rest where the edition enables
+ * tenant encryption, e.g. HITLy Cloud), mirroring
  * `webhookSigningSecrets` (see lib/webhook-secret.ts):
  *   registeredCallbacks: Array<{ id, url, authMode, secret, createdAt, updatedAt }>
  *
@@ -53,6 +54,16 @@ export const REGISTERED_CALLBACK_ID_PREFIX = 'cb_'
 
 /** Shortest secret we will store: below this a "shared secret" is not a secret. */
 export const MIN_REGISTERED_CALLBACK_SECRET_LENGTH = 16
+
+/**
+ * Anything outside printable ASCII (S7). A secret is sent verbatim as a header
+ * value, so a stored newline or control character could split a request or
+ * smuggle a second header, and non-ASCII invites normalisation differences
+ * between what we sign and what the receiver checks. None of those are a
+ * mystery worth an operator debugging at 2am, so they are rejected at save
+ * time. Spaces stay allowed — GitHub's own documented example secret has them.
+ */
+const SECRET_FORBIDDEN_CHARACTERS = /[^\x20-\x7E]/
 
 export interface StoredRegisteredCallback {
   id: string
@@ -95,10 +106,34 @@ function fingerprintSecret(secret: string): string {
   return createHash('sha256').update(secret, 'utf8').digest('hex').slice(0, 8)
 }
 
+/**
+ * Human-safe form of a stored URL (S8). A query string is a common place to
+ * park an access token (`?token=…`), and userinfo does the same, so neither is
+ * ever echoed to a screen or into the project event log: the query collapses
+ * to `?***` and userinfo is dropped. Matching still uses the stored URL, so
+ * redaction is display-only and cannot change which callback is authenticated.
+ */
+export function redactCallbackUrl(url: string): string {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    // Stored rows are validated on write, so this is a tampered/legacy row.
+    // Show nothing rather than echo an unvalidated string to the UI or a log.
+    return '[invalid callback URL]'
+  }
+  parsed.username = ''
+  parsed.password = ''
+  let display = `${parsed.origin}${parsed.pathname}`
+  if (parsed.search) display += '?***'
+  if (parsed.hash) display += '#***'
+  return display
+}
+
 function toPublic(entry: StoredRegisteredCallback): RegisteredCallbackPublic {
   return {
     id: entry.id,
-    url: entry.url,
+    url: redactCallbackUrl(entry.url),
     authMode: entry.authMode,
     fingerprint: fingerprintSecret(entry.secret),
     createdAt: entry.createdAt,
@@ -183,6 +218,12 @@ export function validateRegisteredCallback(
   if (secret.length < MIN_REGISTERED_CALLBACK_SECRET_LENGTH) {
     return { error: `Secret must be at least ${MIN_REGISTERED_CALLBACK_SECRET_LENGTH} characters` }
   }
+  if (SECRET_FORBIDDEN_CHARACTERS.test(secret)) {
+    return {
+      error:
+        'Secret must contain only printable ASCII — no newlines, control characters or non-ASCII symbols (paste it without surrounding whitespace)',
+    }
+  }
   if (input.authMode === 'standard-webhooks') {
     try {
       standardWebhookKeyBytes(secret)
@@ -257,8 +298,8 @@ export async function addRegisteredCallback(
     workspaceId: load.workspaceId,
     projectId,
     type: 'config',
-    message: `Registered callback added: ${url} (${authMode})`,
-    payload: { url, authMode, fingerprint: fingerprintSecret(secret) },
+    message: `Registered callback added: ${redactCallbackUrl(url)} (${authMode})`,
+    payload: { url: redactCallbackUrl(url), authMode, fingerprint: fingerprintSecret(secret) },
   })
   return { ok: true, callback: toPublic(entry) }
 }
@@ -282,7 +323,19 @@ export async function updateRegisteredCallback(
 
   const url = patch.url === undefined ? current.url : patch.url.trim()
   const authMode = patch.authMode === undefined ? current.authMode : (patch.authMode as CallbackAuthMode)
-  const secret = patch.secret === undefined || patch.secret.trim() === '' ? current.secret : patch.secret.trim()
+  const newSecret = patch.secret === undefined ? '' : patch.secret.trim()
+
+  // S6: the secret is the credential of a SPECIFIC receiver endpoint under a
+  // SPECIFIC scheme. Re-pointing the URL or switching scheme while keeping the
+  // stored secret would hand that receiver a credential it was never issued
+  // (and, for Bearer, could leak it to a different host entirely), so any real
+  // change here must arrive with the secret that endpoint actually uses.
+  const urlChanged = normalizeCallbackUrl(url) !== normalizeCallbackUrl(current.url)
+  const modeChanged = authMode !== current.authMode
+  if ((urlChanged || modeChanged) && !newSecret) {
+    return { error: 'Changing the callback URL or auth mode requires a new secret' }
+  }
+  const secret = newSecret || current.secret
 
   const validated = validateRegisteredCallback({ url, authMode, secret })
   if ('error' in validated) return { error: validated.error }
@@ -305,8 +358,13 @@ export async function updateRegisteredCallback(
     workspaceId: load.workspaceId,
     projectId,
     type: 'config',
-    message: `Registered callback updated: ${entry.url} (${entry.authMode})`,
-    payload: { id: entry.id, url: entry.url, authMode: entry.authMode, fingerprint: fingerprintSecret(entry.secret) },
+    message: `Registered callback updated: ${redactCallbackUrl(entry.url)} (${entry.authMode})`,
+    payload: {
+      id: entry.id,
+      url: redactCallbackUrl(entry.url),
+      authMode: entry.authMode,
+      fingerprint: fingerprintSecret(entry.secret),
+    },
   })
   return { ok: true, callback: toPublic(entry) }
 }
@@ -321,8 +379,8 @@ export async function removeRegisteredCallback(projectId: string, id: string): P
     workspaceId: load.workspaceId,
     projectId,
     type: 'config',
-    message: `Registered callback removed: ${entry.url} (${entry.authMode})`,
-    payload: { id: entry.id, url: entry.url, authMode: entry.authMode },
+    message: `Registered callback removed: ${redactCallbackUrl(entry.url)} (${entry.authMode})`,
+    payload: { id: entry.id, url: redactCallbackUrl(entry.url), authMode: entry.authMode },
   })
   return { ok: true }
 }

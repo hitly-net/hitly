@@ -41,7 +41,7 @@ Reject timestamps older than 5 minutes. Retries reuse the same `X-HITLy-Event-Id
 
 ### Registered callbacks (operator-configured auth)
 
-Instead of a per-request `cb_auth_token`, an operator can register a callback URL once under **Project settings → Callbacks**. The host stores the registry tenant-encrypted on the project credentials, and the adapter applies it at delivery time: when the ask's `resumeUrl` matches a registered URL **exactly**, the delivery carries that registration's auth and needs no per-request secret.
+Instead of a per-request `cb_auth_token`, an operator can register a callback URL once under **Project settings → Callbacks**. The host stores the registry with the project credentials (encrypted at rest on HITLy Cloud, where tenant encryption is enabled), and the adapter applies it at delivery time: when the ask's `resumeUrl` matches a registered URL **exactly**, the delivery carries that registration's auth and needs no per-request secret.
 
 ```jsonc
 // projects.credentials

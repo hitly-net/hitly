@@ -12,7 +12,7 @@
 import assert from 'node:assert/strict'
 import { test, before, after } from 'node:test'
 import { eq } from 'drizzle-orm'
-import { projects } from '@hitly/db/schema'
+import { projects, projectEvents } from '@hitly/db/schema'
 import { buildStandardWebhookHeaders, verifyStandardWebhookSignature } from '@hitly/plugin-http'
 import { publicOriginFields, saveProjectConfig, type ProjectConfigInput } from './project-config'
 import {
@@ -262,9 +262,13 @@ test('rotating a secret replaces it in place; removing deletes the row', async (
   assert.equal(updated.callback.fingerprint.length, 8)
   assert.equal(listRegisteredCallbacks(await storedCredentials()).some((row) => row.fingerprint.length !== 8), false)
 
-  // Editing a URL onto another registered URL is a duplicate.
+  // Editing a URL onto another registered URL is a duplicate (S6: the edit
+  // must carry its own secret, so one is supplied here).
   const clash = await withTenant(fixture.workspaceId, () =>
-    updateRegisteredCallback(fixture.projectId, targetId, { url: 'https://hooks.example.com/other' }),
+    updateRegisteredCallback(fixture.projectId, targetId, {
+      url: 'https://hooks.example.com/other',
+      secret: ROTATED_SECRET,
+    }),
   )
   assert.ok('error' in clash && /already exists/.test(clash.error))
 
@@ -274,7 +278,7 @@ test('rotating a secret replaces it in place; removing deletes the row', async (
   )
   assert.ok('error' in missing && /not found/.test(missing.error))
   const badMode = await withTenant(fixture.workspaceId, () =>
-    updateRegisteredCallback(fixture.projectId, targetId, { authMode: 'magic' as never }),
+    updateRegisteredCallback(fixture.projectId, targetId, { authMode: 'magic' as never, secret: SECRET }),
   )
   assert.ok('error' in badMode && /Auth mode/.test(badMode.error))
 
@@ -285,6 +289,132 @@ test('rotating a secret replaces it in place; removing deletes the row', async (
   assert.equal(after.some((e) => e.id === targetId), false)
   const again = await withTenant(fixture.workspaceId, () => removeRegisteredCallback(fixture.projectId, targetId))
   assert.ok('error' in again && /not found/.test(again.error))
+})
+
+test('changing URL or auth mode requires a new secret (S6)', async () => {
+  await clearRegistry()
+  const added = await add({ authMode: 'bearer' })
+  assert.ok('ok' in added && added.ok)
+  const id = added.callback.id
+
+  // Re-pointing the URL with the stored credential must not be possible.
+  const rePointed = await withTenant(fixture.workspaceId, () =>
+    updateRegisteredCallback(fixture.projectId, id, { url: 'https://new-receiver.example.com/hook' }),
+  )
+  assert.ok('error' in rePointed, 'URL change without a secret is refused')
+  assert.match((rePointed as { error: string }).error, /requires a new secret/)
+
+  // Nor switching scheme: a bearer credential is not a webhook secret.
+  const reModeled = await withTenant(fixture.workspaceId, () =>
+    updateRegisteredCallback(fixture.projectId, id, { authMode: 'standard-webhooks' }),
+  )
+  assert.ok('error' in reModeled, 'auth-mode change without a secret is refused')
+  assert.match((reModeled as { error: string }).error, /requires a new secret/)
+
+  // Both refusals left the row untouched — still the original URL, mode, secret.
+  const untouched = parseStoredRegisteredCallbacks(await storedCredentials()).find((e) => e.id === id)!
+  assert.equal(untouched.url, URL_OK)
+  assert.equal(untouched.authMode, 'bearer')
+  assert.equal(untouched.secret, SECRET)
+
+  // With a secret supplied, the change goes through and the OLD credential is
+  // not carried over to the new endpoint.
+  const changed = await withTenant(fixture.workspaceId, () =>
+    updateRegisteredCallback(fixture.projectId, id, {
+      url: 'https://new-receiver.example.com/hook',
+      secret: 'sk_live_for_the_new_endpoint_0123456789',
+    }),
+  )
+  assert.ok('ok' in changed && changed.ok, `URL change with a secret succeeds: ${'error' in changed ? changed.error : ''}`)
+  const moved = parseStoredRegisteredCallbacks(await storedCredentials()).find((e) => e.id === id)!
+  assert.equal(moved.url, 'https://new-receiver.example.com/hook')
+  assert.equal(moved.secret, 'sk_live_for_the_new_endpoint_0123456789')
+  assert.notEqual(String(moved.secret), String(SECRET), 'the previous endpoint secret was not inherited')
+
+  // A no-op patch (same URL, only whitespace differs) is still allowed without
+  // a secret — it re-points nothing.
+  const noop = await withTenant(fixture.workspaceId, () =>
+    updateRegisteredCallback(fixture.projectId, id, { url: '  https://new-receiver.example.com/hook  ' }),
+  )
+  assert.ok('ok' in noop && noop.ok, `no-op URL patch is accepted: ${'error' in noop ? noop.error : ''}`)
+})
+
+test('secrets with newlines, control characters or non-ASCII are rejected at save time (S7)', async () => {
+  await clearRegistry()
+  const cases: Array<[string, string]> = [
+    ['embedded newline (header-splitting shape)', 'line1\nAuthorization: Bearer evil'],
+    ['tab', 'tab\there_and_it_is_long_enough'],
+    ['null byte', `nul\u0000${SECRET}`],
+    ['carriage return', `oops\r${SECRET}`],
+    ['non-ASCII letters', 'café_secret_value_long_enough'],
+    ['non-ASCII symbol', 'secret_with_emoji_🔥_long_enough'],
+    ['full-width digit', 'full_width_１２３４５６_long_enough'],
+  ]
+  for (const [label, secret] of cases) {
+    const result = await add({ url: `https://hooks.example.com/s7/${encodeURIComponent(label)}`, secret })
+    assert.ok('error' in result, `${label} rejected`)
+    assert.match((result as { error: string }).error, /printable ASCII/, label)
+  }
+  assert.equal(listRegisteredCallbacks(await storedCredentials()).length, 0, 'none of them were stored')
+
+  // Paste artifacts around the value are tolerated — only characters INSIDE
+  // the secret are a problem.
+  const pasted = await add({ secret: `  \t${SECRET}\n ` })
+  assert.ok('ok' in pasted && pasted.ok, `surrounding whitespace trimmed: ${'error' in pasted ? pasted.error : ''}`)
+  assert.equal(parseStoredRegisteredCallbacks(await storedCredentials())[0]!.secret, SECRET)
+
+  // Rotating onto such a secret is refused too.
+  const added = await add({ url: 'https://hooks.example.com/s7/rotate-target' })
+  assert.ok('ok' in added && added.ok)
+  const rotated = await withTenant(fixture.workspaceId, () =>
+    updateRegisteredCallback(fixture.projectId, added.callback.id, { secret: `${SECRET}\nbroken` }),
+  )
+  assert.ok('error' in rotated && /printable ASCII/.test(rotated.error), 'rotation enforces the same rule')
+
+  // Ordinary secrets — including the documented GitHub one with spaces and
+  // punctuation — still pass.
+  assert.ok('ok' in validateRegisteredCallback({ url: URL_OK, authMode: 'bearer', secret: "It's a Secret to Everybody" }))
+  assert.ok(
+    'ok' in
+      validateRegisteredCallback({ url: URL_OK, authMode: 'standard-webhooks', secret: 'whsec_MfKQ9r8GKYqrTwjUPD8ILBoZOmcl7kmhqg0bz+XVZY8=' }),
+  )
+})
+
+test('display and event log never carry a token embedded in the URL (S8)', async () => {
+  await clearRegistry()
+  const urlWithToken = 'https://hooks.example.com/hitly?token=super_secret_query_token_9137&user=ops'
+  const added = await add({ url: urlWithToken })
+  assert.ok('ok' in added && added.ok, `add succeeded: ${'error' in added ? added.error : ''}`)
+
+  // Matching still needs the real URL, so it is what stays stored...
+  const stored = parseStoredRegisteredCallbacks(await storedCredentials())[0]
+  assert.ok(stored)
+  assert.equal(stored.url, urlWithToken)
+
+  // ...while every read shows the redacted form.
+  const token = 'super_secret_query_token_9137'
+  for (const row of [...listRegisteredCallbacks(await storedCredentials()), added.callback]) {
+    assert.equal(row.url, 'https://hooks.example.com/hitly?***', 'query collapsed, path preserved')
+    assert.equal(row.url.includes(token), false)
+    assert.equal(JSON.stringify(row).includes(token), false)
+  }
+
+  // The audit trail is redacted as well.
+  const events = await fixture.db
+    .select()
+    .from(projectEvents)
+    .where(eq(projectEvents.projectId, fixture.projectId))
+    .orderBy(projectEvents.createdAt)
+  const relevant = events.filter((event) => String(event.message ?? '').includes('Registered callback'))
+  assert.ok(relevant.length >= 1, 'add was logged')
+  for (const event of relevant) {
+    const raw = JSON.stringify({ message: event.message, payload: event.payload })
+    assert.equal(raw.includes(token), false, 'the event log never carries the embedded token')
+    assert.equal(raw.includes(urlWithToken), false)
+  }
+  // The log is still actionable: the last add names the redacted URL.
+  const adds = events.filter((event) => /^Registered callback added:/.test(String(event.message ?? '')))
+  assert.match(String(adds[adds.length - 1]!.message), /hooks\.example\.com\/hitly\?\*\*\*/)
 })
 
 test('malformed registry rows are dropped, not thrown', async () => {

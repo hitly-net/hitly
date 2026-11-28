@@ -1,7 +1,7 @@
 import { describe, it, mock } from 'node:test'
 import { strict as assert } from 'node:assert'
 import type { OriginRef } from '@hitly/core'
-import { globalFetchTransport, setDestinationCheckTestHooks } from '@hitly/core/destination-check'
+import { DestinationCheckError, globalFetchTransport, setDestinationCheckTestHooks } from '@hitly/core/destination-check'
 import {
   buildSignatureHeaders,
   containsSecretValue,
@@ -398,6 +398,118 @@ describe('registered callback delivery (issue #222)', () => {
       } finally {
         mock.restoreAll()
       }
+    })
+  })
+
+  describe('SSRF and redirect refusals (S2)', () => {
+    /** Production policy: private, loopback and link-local destinations are refused. */
+    const prod = (fn: () => Promise<void>) => {
+      const prev = process.env.NODE_ENV
+      const prevFlag = process.env.HITLY_ALLOW_PRIVATE_EVIDENCE_SINKS
+      process.env.NODE_ENV = 'production'
+      delete process.env.HITLY_ALLOW_PRIVATE_EVIDENCE_SINKS
+      return fn().finally(() => {
+        process.env.NODE_ENV = prev
+        if (prevFlag === undefined) delete process.env.HITLY_ALLOW_PRIVATE_EVIDENCE_SINKS
+        else process.env.HITLY_ALLOW_PRIVATE_EVIDENCE_SINKS = prevFlag
+        setDestinationCheckTestHooks({
+          resolve: async () => [{ address: '203.0.113.10' }],
+          transport: globalFetchTransport,
+        })
+      })
+    }
+
+    const countingTransport = (): { transport: typeof globalFetchTransport; connects: number } => {
+      const state = { connects: 0 }
+      const transport = (async () => {
+        state.connects++
+        return { status: 200, statusText: 'OK', headers: new Headers(), body: new Uint8Array(0) }
+      }) as typeof globalFetchTransport
+      return Object.assign(transport, state) as typeof transport & typeof state
+    }
+
+    it('refuses a registered bearer callback to the metadata address before any connect', () => {
+      const transport = countingTransport()
+      setDestinationCheckTestHooks({
+        resolve: async () => [{ address: '169.254.169.254' }],
+        transport,
+      })
+      return prod(async () => {
+        await assert.rejects(
+          () =>
+            httpPlugin.resume(
+              origin('https://instance-metadata.example/resume'),
+              { decision: 'accept' },
+              registry({ url: 'https://instance-metadata.example/resume', authMode: 'bearer', secret: BEARER_SECRET }),
+            ),
+          (error: unknown) => error instanceof DestinationCheckError && error.code === 'refused',
+          'a registered URL that resolves to a link-local address must be refused',
+        )
+        assert.equal(transport.connects, 0, 'zero outbound requests: the secret never leaves the process')
+      })
+    })
+
+    it('does not follow a 302 from a registered callback, so the secret never reaches the redirect target', () => {
+      const seen: Array<{ url: string; authorization: string | undefined }> = []
+      setDestinationCheckTestHooks({
+        resolve: async () => [{ address: '203.0.113.10' }],
+        transport: async (request) => {
+          seen.push({ url: request.url.href, authorization: request.headers['authorization'] })
+          return {
+            status: 302,
+            statusText: 'Found',
+            headers: new Headers({ location: 'http://169.254.169.254/latest/meta-data/' }),
+            body: new Uint8Array(0),
+          }
+        },
+      })
+      return prod(async () => {
+        await assert.rejects(
+          () =>
+            deliverHttpCallback({
+              resumeUrl: REGISTERED_URL,
+              rawBody: RAW_BODY,
+              eventId: 'evt_redirect',
+              callbackAuth: { authMode: 'bearer', secret: BEARER_SECRET },
+              backoffMs: [0],
+            }),
+          (error: unknown) => error instanceof DestinationCheckError && error.code === 'redirect',
+          'redirects are refused outright, never followed',
+        )
+        assert.equal(seen.length, 1, 'the redirect target is never contacted')
+        assert.equal(seen[0]!.url, REGISTERED_URL)
+        assert.equal(seen[0]!.authorization, `Bearer ${BEARER_SECRET}`, 'the registered credential did reach its own URL')
+      })
+    })
+
+    it('keeps the registered secret out of every error string a refusal can produce', () => {
+      setDestinationCheckTestHooks({
+        resolve: async () => [{ address: '169.254.169.254' }],
+        transport: async () => ({ status: 200, statusText: 'OK', headers: new Headers(), body: new Uint8Array(0) }),
+      })
+      return prod(async () => {
+        const errors: string[] = []
+        for (const authMode of ['bearer', 'standard-webhooks', 'hub-signature-256'] as const) {
+          const secret = authMode === 'bearer' ? BEARER_SECRET : authMode === 'standard-webhooks' ? SW_SECRET : HUB_SECRET
+          try {
+            await deliverHttpCallback({
+              resumeUrl: REGISTERED_URL,
+              rawBody: RAW_BODY,
+              eventId: `evt_refused_${authMode}`,
+              cbAuthToken: PER_REQUEST_TOKEN,
+              callbackAuth: { authMode, secret },
+              backoffMs: [0],
+            })
+            assert.fail(`${authMode} must not deliver to a refused address`)
+          } catch (error) {
+            errors.push(`${error instanceof Error ? `${error.name}: ${error.message}` : String(error)}`)
+          }
+        }
+        const joined = JSON.stringify(errors)
+        for (const secret of [BEARER_SECRET, SW_SECRET, HUB_SECRET, PER_REQUEST_TOKEN]) {
+          assert.equal(joined.includes(secret), false, `a refusal message leaked "${secret}"`)
+        }
+      })
     })
   })
 

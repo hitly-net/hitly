@@ -30,9 +30,20 @@ import {
  * canonical string or the key derivation fails here rather than at a receiver.
  */
 const SW_SECRET = 'whsec_MfKQ9r8GKYqrTwjUPD8ILBoZOmcl7kmhqg0bz+XVZY8='
+/** The secret published in the Standard Webhooks specification itself. */
+const SW_SPEC_SECRET = 'whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw'
 const SW_VECTORS = [
   {
+    name: 'official spec vector',
+    secret: SW_SPEC_SECRET,
+    webhookId: 'msg_p5jXN8AQM9LWM0D4loKWxJek',
+    timestampSeconds: 1614265330,
+    rawBody: '{"test": 2432232314}',
+    signature: 'g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=',
+  },
+  {
     name: 'spec-shaped approval payload',
+    secret: SW_SECRET,
     webhookId: 'msg_p5jXN8AQM9LWM0D4jKW6VREo',
     timestampSeconds: 1615448874,
     rawBody: '{"event":"approval.decided","approved":true}',
@@ -40,6 +51,7 @@ const SW_VECTORS = [
   },
   {
     name: 'HITLy decided body',
+    secret: SW_SECRET,
     webhookId: 'evt_01HTLYDECIDED000000000',
     timestampSeconds: 1700000000,
     rawBody: '{"decision":"accept","id":"apr_1","metadata":{"runId":"run-1"}}',
@@ -47,12 +59,16 @@ const SW_VECTORS = [
   },
   {
     name: 'empty object body',
+    secret: SW_SECRET,
     webhookId: 'evt_empty',
     timestampSeconds: 1700000001,
     rawBody: '{}',
     signature: '1FBuyXol1mcKSFLISJgBUnHjxDtP7fU5ICVqRP9gDYs=',
   },
 ]
+
+/** One of our own vectors, for tests that must control the secret. */
+const SW_OWN_VECTOR = SW_VECTORS.find((vector) => vector.secret === SW_SECRET)!
 
 /** GitHub's published X-Hub-Signature-256 example. */
 const HUB_SECRET = "It's a Secret to Everybody"
@@ -79,7 +95,7 @@ describe('registered callback auth (issue #222)', () => {
     for (const vector of SW_VECTORS) {
       it(`signs the pinned reference vector: ${vector.name}`, () => {
         assert.equal(
-          standardWebhookSignature(SW_SECRET, vector.webhookId, vector.timestampSeconds, vector.rawBody),
+          standardWebhookSignature(vector.secret, vector.webhookId, vector.timestampSeconds, vector.rawBody),
           vector.signature,
         )
       })
@@ -88,7 +104,7 @@ describe('registered callback auth (issue #222)', () => {
     it('builds the three spec headers and verifies them', () => {
       for (const vector of SW_VECTORS) {
         const headers = buildStandardWebhookHeaders({
-          secret: SW_SECRET,
+          secret: vector.secret,
           webhookId: vector.webhookId,
           rawBody: vector.rawBody,
           timestampSeconds: vector.timestampSeconds,
@@ -99,7 +115,7 @@ describe('registered callback auth (issue #222)', () => {
         assert.equal(headers[HEADER_WEBHOOK_SIGNATURE], `${STANDARD_WEBHOOKS_SIGNATURE_VERSION},${vector.signature}`)
         assert.deepEqual(
           verifyStandardWebhookSignature({
-            secret: SW_SECRET,
+            secret: vector.secret,
             rawBody: vector.rawBody,
             webhookIdHeader: headers[HEADER_WEBHOOK_ID],
             timestampHeader: headers[HEADER_WEBHOOK_TIMESTAMP],
@@ -112,7 +128,7 @@ describe('registered callback auth (issue #222)', () => {
     })
 
     it('accepts the spec space-delimited signature list (key rotation)', () => {
-      const vector = SW_VECTORS[0]
+      const vector = SW_OWN_VECTOR
       assert.deepEqual(
         verifyStandardWebhookSignature({
           secret: SW_SECRET,
@@ -139,7 +155,7 @@ describe('registered callback auth (issue #222)', () => {
     })
 
     it('rejects a tampered body, id, secret, and out-of-window timestamps', () => {
-      const vector = SW_VECTORS[0]
+      const vector = SW_OWN_VECTOR
       const base = {
         secret: SW_SECRET,
         webhookIdHeader: vector.webhookId,
@@ -178,8 +194,8 @@ describe('registered callback auth (issue #222)', () => {
       assert.equal(standardWebhookKeyBytes(`  ${bare}  `).toString('base64'), bare)
       assert.equal(standardWebhookKeyBytes(SW_SECRET).length, 32)
       assert.equal(
-        standardWebhookSignature(bare, SW_VECTORS[0].webhookId, SW_VECTORS[0].timestampSeconds, SW_VECTORS[0].rawBody),
-        SW_VECTORS[0].signature,
+        standardWebhookSignature(bare, SW_OWN_VECTOR.webhookId, SW_OWN_VECTOR.timestampSeconds, SW_OWN_VECTOR.rawBody),
+        SW_OWN_VECTOR.signature,
         'the prefixed and unprefixed forms must produce identical signatures',
       )
     })

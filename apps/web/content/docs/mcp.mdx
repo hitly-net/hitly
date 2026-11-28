@@ -53,7 +53,7 @@ When the agent calls `request_approval` it passes `callback_url` (its own agent 
 If the connector plugin exposes a **webhook routine** for waking the bot, register that URL once instead of handing the bot a secret to pass on every request:
 
 1. Create the webhook routine in the Grok connector plugin and copy its URL and the signing secret the platform shows you.
-2. In HITLy, open **Project settings → Callbacks**, paste the URL, pick the auth mode the platform shows you (**Bearer token**, **Standard Webhooks**, or **GitHub X-Hub-Signature-256**), paste the secret, and save. The secret is write-only: it is stored encrypted and never displayed again, so keep the value the platform showed you.
+2. In HITLy, open **Project settings → Callbacks**, paste the URL, pick the auth mode the platform shows you (**Bearer token**, **Standard Webhooks**, or **GitHub X-Hub-Signature-256**), paste the secret, and save. The secret is write-only: it is never displayed again, so keep the value the platform showed you. It is stored with the project's credentials — encrypted at rest on HITLy Cloud, and in the credentials column as written on the open-source edition.
 3. Tell the bot to pass that same URL as `callback_url`. Because the URL is registered on the project, HITLy authenticates the delivery from the registration — no `cb_auth_token` needed.
 
 A `callback_url` that is *not* registered still needs `cb_auth_token` to arrive authenticated, and `get_decision` still confirms the outcome either way.

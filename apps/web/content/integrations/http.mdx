@@ -86,7 +86,7 @@ Notes:
 
 - Matching happens at **delivery** time, so registering a URL after an ask was created still authenticates its callback.
 - Registrations are per project — a URL registered elsewhere is never used, and an unregistered URL is delivered with no auth at all (as before).
-- The secret is write-only: encrypted at rest with the project's credentials, never returned by the API, never shown in the UI after saving (rows show a short fingerprint), and never written to a log, an approval row, or a resume response.
+- The secret is write-only: stored with the project's credentials, never returned by the API, never shown in the UI after saving (rows show a short fingerprint), and never written to a log, an approval row, or a resume response. The credential store is encrypted at rest where tenant encryption is enabled — HITLy Cloud encrypts it; the open-source edition keeps project credentials in the database column as written, so treat that database as holding the registered secrets.
 - URL registration requires `https` unless the deployment's destination policy explicitly allows loopback; every delivery still goes through the same SSRF / destination checks.
 - Verify receiver-side with `@hitly/plugin-http`: `verifyStandardWebhookSignature` and `verifyHubSignature256` (see the adapter README for snippets).
 
