@@ -14,10 +14,15 @@
  * - never throw out of the observer and never break the host page; every
  *   failure is a `console.warn`;
  * - render only server-approved, secret-free strings, and only via
- *   `textContent` — the card data is untrusted input to this DOM;
+ *   `textContent` — the card data is untrusted input to this DOM. The one
+ *   exception is the settings sheet, which injects the markup served by this
+ *   plugin's own org-admin-gated `…/settings/panel` endpoint (see
+ *   settings-ui.ts); nothing derived from card data ever reaches `innerHTML`;
  * - stay a no-op when the Connections screen (or its anchor) is not found, so
  *   a Factory version drift degrades to "no cards", never to a broken page.
  */
+
+import { hitlyToken } from './settings-theme.ts'
 
 export interface ConnectionsBootConfig {
   /** Plugin settings base, e.g. `/web/integrations/hitly/settings`. */
@@ -82,6 +87,7 @@ export function renderConnectionsBootScript(config: ConnectionsBootConfig): stri
   globalThis.__HITLY_CONNECTIONS_BOOTED__ = true;
   var OPT = ${JSON.stringify(options)};
   var CONTAINER_ID = ${JSON.stringify(CONTAINER_ID)};
+  var CHANGED_EVENT = 'hitly-settings-changed';
   function warn() {
     try { (console.warn || function () {}).apply(console, arguments); } catch (e) { /* ignore */ }
   }
@@ -109,6 +115,115 @@ export function renderConnectionsBootScript(config: ConnectionsBootConfig): stri
   function statusClass(status) {
     return 'hitly-card-status hitly-card-status-' + String(status || 'error').replace(/[^a-z0-9-]/g, '-');
   }
+  var BRAND = 'HITLy';
+  // The house wordmark: HITL with a subscript italic y, mirroring the React
+  // HitlyWordmark in @hitly/ui. Built from nodes (never markup), and appended
+  // as its own span so it never overwrites the host element's own role.
+  function appendWordmark(parent, label) {
+    var mark = document.createElement('span');
+    mark.className = 'hitly-brand';
+    mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', label);
+    mark.appendChild(document.createTextNode(label.slice(0, -1)));
+    var sub = document.createElement('sub');
+    sub.className = 'hitly-brand-y';
+    sub.setAttribute('aria-hidden', 'true');
+    sub.textContent = label.slice(-1);
+    mark.appendChild(sub);
+    parent.appendChild(mark);
+  }
+  var sheet = null;
+  function onSheetKeydown(event) {
+    if (event.key === 'Escape') closeSheet();
+  }
+  function closeSheet() {
+    if (!sheet) return;
+    document.removeEventListener('keydown', onSheetKeydown, true);
+    document.documentElement.removeAttribute('data-hitly-sheet-open');
+    var restore = sheet.restore;
+    sheet.host.remove();
+    sheet = null;
+    // Saving re-renders the cards in place, which can replace the button that
+    // opened the sheet. Fall back to a trigger that is still on screen so focus
+    // returns to the card region instead of the document body.
+    if (restore && !restore.isConnected) restore = document.querySelector('.hitly-card-settings');
+    if (restore && restore.focus) restore.focus();
+  }
+  function loadSheetApp(dialog) {
+    // Scripts inserted via innerHTML never run, so the behaviour script is
+    // attached as a real element once the fragment is in the document.
+    var script = document.createElement('script');
+    script.src = OPT.basePath + '/settings-app.js';
+    dialog.appendChild(script);
+  }
+  function openSheet(trigger) {
+    var href = trigger.getAttribute('data-settings-href') || OPT.basePath;
+    function fallbackToPage() {
+      closeSheet();
+      globalThis.location.assign(href);
+    }
+    try {
+      closeSheet();
+      injectStyles();
+      var host = document.createElement('div');
+      host.className = 'hitly-sheet-backdrop';
+      host.setAttribute('data-hitly-sheet', 'true');
+      var dialog = document.createElement('div');
+      dialog.className = 'hitly-sheet';
+      dialog.setAttribute('role', 'dialog');
+      dialog.setAttribute('aria-modal', 'true');
+      dialog.setAttribute('aria-label', BRAND + ' settings');
+      var head = document.createElement('div');
+      head.className = 'hitly-sheet-head';
+      var title = document.createElement('h2');
+      title.className = 'hitly-sheet-title';
+      // The visible title is the accessible name, spelled with the house mark.
+      appendWordmark(title, BRAND + ' settings');
+      head.appendChild(title);
+      var close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'hitly-sheet-close';
+      close.setAttribute('aria-label', 'Close settings');
+      close.textContent = '\\u00D7';
+      close.addEventListener('click', closeSheet);
+      head.appendChild(close);
+      var body = document.createElement('div');
+      body.className = 'hitly-sheet-body';
+      body.textContent = 'Loading\\u2026';
+      dialog.appendChild(head);
+      dialog.appendChild(body);
+      host.appendChild(dialog);
+      host.addEventListener('click', function (event) {
+        if (event.target === host) closeSheet();
+      });
+      document.body.appendChild(host);
+      document.documentElement.setAttribute('data-hitly-sheet-open', 'true');
+      document.addEventListener('keydown', onSheetKeydown, true);
+      sheet = { host: host, restore: trigger };
+      if (close.focus) close.focus();
+      fetch(OPT.basePath + '/panel', { credentials: 'same-origin', headers: { accept: 'text/html' } })
+        .then(function (res) {
+          if (!res.ok) throw new Error('settings panel returned ' + res.status);
+          return res.text();
+        })
+        .then(function (markup) {
+          // Trust boundary: this is this plugin's own org-admin-gated fragment,
+          // rendered server-side and secret-free (settings-ui.ts). Card data —
+          // the only untrusted input in this script — never reaches innerHTML.
+          body.innerHTML = markup;
+          loadSheetApp(dialog);
+          var first = dialog.querySelector('input,select,button');
+          if (first && first.focus) first.focus();
+        })
+        .catch(function (error) {
+          warn('hitly connections: settings sheet unavailable, opening the settings page', error);
+          fallbackToPage();
+        });
+    } catch (e) {
+      warn('hitly connections: settings sheet failed to open', e);
+      fallbackToPage();
+    }
+  }
   function buildCard(card) {
     var el = document.createElement('div');
     el.className = 'hitly-connection-card';
@@ -128,7 +243,8 @@ export function renderConnectionsBootScript(config: ConnectionsBootConfig): stri
     head.appendChild(icon);
     var name = document.createElement('span');
     name.className = 'hitly-card-name';
-    name.textContent = card.name || card.id || '';
+    if (String(card.name || '') === BRAND) appendWordmark(name, BRAND);
+    else name.textContent = card.name || card.id || '';
     head.appendChild(name);
     var status = document.createElement('span');
     status.className = statusClass(card.status);
@@ -138,11 +254,17 @@ export function renderConnectionsBootScript(config: ConnectionsBootConfig): stri
     if (card.description) add('p', 'hitly-card-description', card.description);
     if (card.detail) add('p', 'hitly-card-detail', card.detail);
     if (card.settingsPath) {
-      var link = document.createElement('a');
-      link.className = 'hitly-card-settings';
-      link.href = card.settingsPath;
-      link.textContent = 'Open settings';
-      el.appendChild(link);
+      // A button, not a link: the primary flow opens the settings sheet in place
+      // and stays on the Connections screen. The href is kept as the no-JS /
+      // fetch-failure destination.
+      var settings = document.createElement('button');
+      settings.type = 'button';
+      settings.className = 'hitly-card-settings';
+      settings.setAttribute('data-hitly-open-settings', 'true');
+      settings.setAttribute('data-settings-href', String(card.settingsPath));
+      settings.textContent = 'Open settings';
+      settings.addEventListener('click', function () { openSheet(settings); });
+      el.appendChild(settings);
     }
     return el;
   }
@@ -160,7 +282,20 @@ export function renderConnectionsBootScript(config: ConnectionsBootConfig): stri
       '.hitly-card-status-not-connected{color:#666;background:rgba(128,128,128,.12)}',
       '.hitly-card-status-error{color:#a11919;background:rgba(161,25,25,.1)}',
       '.hitly-card-description,.hitly-card-detail{margin:.3rem 0 0;font-size:.8rem;opacity:.85}',
-      '.hitly-card-settings{display:inline-block;margin-top:.45rem;font-size:.8rem}'
+      '.hitly-brand{font-weight:600;letter-spacing:-.01em}',
+      '.hitly-brand-y{font-style:italic;font-size:.65em;line-height:0}',
+      '.hitly-card-settings{display:inline-block;margin-top:.45rem;font-size:.8rem;font:inherit;background:none;border:0;padding:0;color:inherit;cursor:pointer;text-align:left}',
+      '.hitly-card-settings:hover{text-decoration:underline}',
+      'html[data-hitly-sheet-open]{overflow:hidden}',
+      // Token fallbacks are resolved at render time (this array is script source,
+      // so nothing may call back into the plugin), and every value is a
+      // var(--token, literal) so a live Factory token always wins.
+      '.hitly-sheet-backdrop{position:fixed;inset:0;z-index:1000;display:flex;justify-content:flex-end;background:${hitlyToken('--scrim', 'rgba(0,0,0,.75)')}}',
+      '.hitly-sheet{display:flex;flex-direction:column;width:100%;max-width:38rem;height:100%;overflow:auto;box-sizing:border-box;padding:1rem 1.25rem 1.5rem;background:${hitlyToken('--background-2', '#171717')};color:${hitlyToken('--foreground', '#eee')};border-left:1px solid ${hitlyToken('--border', 'rgba(128,128,128,.35)')};font-family:${hitlyToken('--font-body', 'system-ui, sans-serif')}}',
+      '.hitly-sheet-head{display:flex;align-items:center;gap:.5rem;position:sticky;top:0;margin-bottom:.5rem;background:inherit}',
+      '.hitly-sheet-title{margin:0;font-size:1.05rem;font-family:${hitlyToken('--font-display', 'system-ui, sans-serif')}}',
+      '.hitly-sheet-close{margin-left:auto;font:inherit;font-size:1.35rem;line-height:1;padding:.1rem .5rem;border-radius:${hitlyToken('--radius-md', '6px')};background:none;border:1px solid ${hitlyToken('--border', 'rgba(128,128,128,.35)')};color:inherit;cursor:pointer}',
+      '@media (max-width:40rem){.hitly-sheet{max-width:none;border-left:0;border-radius:0}}'
     ].join('\\n');
     document.head.appendChild(style);
   }
@@ -192,6 +327,17 @@ export function renderConnectionsBootScript(config: ConnectionsBootConfig): stri
   var pending = false;
   var lastCards = null;
   var lastFetchAt = 0;
+  // A save, test, or disconnect in the sheet makes the displayed statuses stale;
+  // drop the cache and let the next pass re-read the cards API in place.
+  function onSettingsChanged() {
+    try {
+      lastCards = null;
+      lastFetchAt = 0;
+      pending = false;
+      onDomChange();
+    } catch (e) { warn('hitly connections: card refresh failed', e); }
+  }
+  document.addEventListener(CHANGED_EVENT, onSettingsChanged);
   function onDomChange() {
     if (pending) return;
     if (Date.now() - lastFetchAt < OPT.pollMs) return;

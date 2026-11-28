@@ -18,6 +18,8 @@ import { HitlyClient } from './hitly-client.ts'
 import { collectConnectionCards } from './connection-cards.ts'
 import { renderConnectionsBootScript, anchorSelectorsWithEnv } from './connections-boot.ts'
 import { isFactoryUiPatchEnabled } from './patch-factory-ui.ts'
+import { renderSettingsDocument, renderSettingsFragment, settingsConnectionView, type SettingsRenderOptions } from './settings-ui.ts'
+import { renderSettingsAppScript } from './settings-app.ts'
 
 export const SETTINGS_BASE_PATH = '/web/integrations/hitly/settings'
 
@@ -64,15 +66,6 @@ function requestFrom(context: unknown): Request {
   const candidate = context as { req?: { raw?: unknown } } | null
   if (candidate?.req?.raw instanceof Request) return candidate.req.raw
   throw new TypeError('hitly settings: expected a Request or Hono context')
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
 }
 
 function maskSecret(value: string): string {
@@ -174,96 +167,46 @@ const defaultConnectionTester =
   }
 
 // ---------------------------------------------------------------------------
-// HTML
+// rendering inputs
 // ---------------------------------------------------------------------------
 
-function renderRow(conn: ResolvedConnection): string {
-  const v = connectionView(conn)
-  const label = v.factoryName ? `${escapeHtml(v.factoryName)} (${escapeHtml(v.factoryProjectId)})` : escapeHtml(v.factoryProjectId)
-  const badge =
-    v.source === 'env'
-      ? '<span class="badge env">env fallback</span>'
-      : '<span class="badge saved">connected</span>'
-  const error = v.lastError ? `<span class="error">${escapeHtml(v.lastError)}</span>` : ''
-  const callback = v.lastCallbackAt ? escapeHtml(v.lastCallbackAt) : '—'
-  return `<tr>
-<td>${label}</td>
-<td>${badge}</td>
-<td>${escapeHtml(v.hitlyBaseUrl)}<br><small>project ${escapeHtml(v.hitlyProjectId)} · key ${escapeHtml(v.apiKeyMasked)}</small></td>
-<td>${escapeHtml(Object.entries(v.gates).filter(([, on]) => on).map(([g]) => g).join(', ') || 'none')}</td>
-<td>${callback}${error ? `<br>${error}` : ''}</td>
-<td><button data-fpid="${escapeHtml(v.factoryProjectId)}" class="test">Test</button>
-<button data-fpid="${escapeHtml(v.factoryProjectId)}" class="disconnect">Disconnect</button></td>
-</tr>`
+/**
+ * `?factoryProjectId=` from a settings URL. The Connections card deep-links with it so
+ * the sheet opens with the right factory preselected.
+ */
+function queryFactoryProjectId(context: unknown): string | undefined {
+  try {
+    const param = new URL(requestFrom(context).url, 'http://localhost').searchParams.get('factoryProjectId')
+    return param && param.trim() ? param.trim() : undefined
+  } catch {
+    return undefined
+  }
 }
 
-function renderPage(conns: ResolvedConnection[], options: { orgProjects: Array<{ id: string; name?: string }>; envFallbackActive: boolean }): string {
-  const rows = conns.length
-    ? conns.map(renderRow).join('\n')
-    : '<tr><td colspan="6">No HITLy connections yet.</td></tr>'
-  const projectOptions = options.orgProjects.length
-    ? options.orgProjects
-        .map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name ?? p.id)}</option>`)
-        .join('')
-    : '<option value="">enter factory project id manually</option>'
-  const fallbackNote = options.envFallbackActive
-    ? '<p class="badge env">Environment fallback is active for factories without a saved connection.</p>'
-    : ''
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>HITLy Connections</title>
-<style>
-body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:64rem;color:#1a1a2e}
-table{border-collapse:collapse;width:100%}th,td{border:1px solid #d8d8e0;padding:.5rem .65rem;text-align:left;vertical-align:top}
-.badge{padding:.1rem .5rem;border-radius:.6rem;font-size:.8rem}
-.badge.saved{background:#e3f4e4;color:#1c6b24}.badge.env{background:#fdf1d7;color:#8a5b00}
-.error{color:#a11919;font-size:.85rem}
-button{cursor:pointer;padding:.25rem .6rem;margin-right:.3rem}
-form label{display:block;margin:.5rem 0 .15rem}form input{width:22rem;padding:.25rem}
-#result{white-space:pre-wrap;font-family:monospace;font-size:.85rem}
-</style></head><body>
-<h1>HITLy connections</h1>
-${fallbackNote}
-<table><thead><tr><th>Factory</th><th>Status</th><th>HITLy</th><th>Gates</th><th>Last callback</th><th></th></tr></thead>
-<tbody>
-${rows}
-</tbody></table>
-<h2>Add or update a connection</h2>
-<form id="connect">
-<label>Factory project<select name="factoryProjectId">${projectOptions}</select></label>
-<input name="factoryProjectIdText" placeholder="factory project id (if not listed)">
-<label>HITLy URL<input name="hitlyBaseUrl" placeholder="https://hitly.example.com" required></label>
-<label>API key<input name="hitlyApiKey" type="password" autocomplete="off" required></label>
-<label>HITLy project id<input name="projectId" required></label>
-<label>Webhook signing secret<input name="webhookSigningSecret" type="password" autocomplete="off" required></label>
-<button type="submit">Save connection</button>
-</form>
-<h3>Result</h3>
-<pre id="result"></pre>
-<script>
-const base = ${JSON.stringify(SETTINGS_BASE_PATH)};
-async function post(path, body){
-  const res = await fetch(base + path, { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify(body) });
-  let data; try { data = await res.json() } catch { data = { ok: res.ok } }
-  document.getElementById('result').textContent = (res.ok ? 'ok: ' : 'error: ') + JSON.stringify(data, null, 2);
-  if (res.ok) setTimeout(() => location.reload(), 600);
+/** The renderer options for one org, from the route's own data pulls. */
+function renderOptions(
+  conns: ResolvedConnection[],
+  orgProjects: Array<{ id: string; name?: string }>,
+  selectedFactoryProjectId?: string,
+): SettingsRenderOptions {
+  return {
+    connections: conns.map(settingsConnectionView),
+    orgProjects,
+    envFallbackActive: conns.some((conn) => conn.source === 'env'),
+    selectedFactoryProjectId,
+    basePath: SETTINGS_BASE_PATH,
+  }
 }
-document.querySelectorAll('button.test').forEach(b => b.addEventListener('click', () => post('/test', { factoryProjectId: b.dataset.fpid })));
-document.querySelectorAll('button.disconnect').forEach(b => b.addEventListener('click', () => {
-  if (confirm('Disconnect HITLy for this factory? New gates will not be created.')) post('/disconnect', { factoryProjectId: b.dataset.fpid });
-}));
-document.getElementById('connect').addEventListener('submit', ev => {
-  ev.preventDefault();
-  const f = new FormData(ev.target);
-  post('/connect', {
-    factoryProjectId: (f.get('factoryProjectIdText') || f.get('factoryProjectId') || '').toString().trim(),
-    hitlyBaseUrl: (f.get('hitlyBaseUrl') || '').toString(),
-    hitlyApiKey: (f.get('hitlyApiKey') || '').toString(),
-    projectId: (f.get('projectId') || '').toString(),
-    webhookSigningSecret: (f.get('webhookSigningSecret') || '').toString(),
-  });
-});
-</script>
-</body></html>`
+
+function staticAsset(body: string, contentType: string): Response {
+  return new Response(body, {
+    status: 200,
+    headers: {
+      'content-type': contentType,
+      // The Factory UI patch is removable at runtime, so stale assets must not linger.
+      'cache-control': 'no-store',
+    },
+  })
 }
 
 // ---------------------------------------------------------------------------
@@ -298,8 +241,29 @@ export function buildSettingsRoutes(deps: SettingsRoutesDeps): SettingsApiRoute[
         const authed = await authorize(deps, context)
         if (authed instanceof Response) return authed
         const { conns, orgProjects } = await listConnections(authed.orgId)
-        return html(renderPage(conns, { orgProjects, envFallbackActive: conns.some((conn) => conn.source === 'env') }))
+        return html(renderSettingsDocument(renderOptions(conns, orgProjects, queryFactoryProjectId(context))))
       },
+    },
+    {
+      // The same surface as injectable sheet content for Settings → Connections. Gated
+      // exactly like the page: it carries connection metadata, admin-only.
+      path: `${SETTINGS_BASE_PATH}/panel`,
+      method: 'GET',
+      requiresAuth: false,
+      handler: async (context) => {
+        const authed = await authorize(deps, context)
+        if (authed instanceof Response) return authed
+        const { conns, orgProjects } = await listConnections(authed.orgId)
+        return html(renderSettingsFragment(renderOptions(conns, orgProjects, queryFactoryProjectId(context))))
+      },
+    },
+    {
+      // Client behavior for both surfaces. Public, like boot.js: it is static,
+      // secret-free code, and every endpoint it calls is gated above.
+      path: `${SETTINGS_BASE_PATH}/settings-app.js`,
+      method: 'GET',
+      requiresAuth: false,
+      handler: async () => staticAsset(renderSettingsAppScript({ basePath: SETTINGS_BASE_PATH }), 'text/javascript; charset=utf-8'),
     },
     {
       path: `${SETTINGS_BASE_PATH}/api`,
