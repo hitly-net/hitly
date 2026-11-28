@@ -70,6 +70,26 @@ Optional on ingest: `cb_auth_token` (Bearer on every delivery; stored encrypted 
 
 When the project has a resume signing secret, HITLy also sends `X-HITLy-Timestamp`, `X-HITLy-Event-Id`, `X-HITLy-Key-Id` and `X-HITLy-Signature` (HMAC-SHA256 of `timestamp + "." + body`). Receivers MAY verify; a 5-minute timestamp window and event-id dedupe are recommended. See `@hitly/plugin-http` `verifyHttpSignature`.
 
+### Registered callbacks
+
+Instead of passing a per-request `cb_auth_token`, an operator can register a callback URL once under **Project settings → Callbacks**: the URL, a shared secret, and an auth mode. When an ingest's `resumeUrl` matches a registered URL **exactly** (scheme, host, port, path and query all significant) on that project, HITLy authenticates the delivery from the registration — no `cb_auth_token` is required, and the secret never travels with the ask.
+
+| Auth mode | Headers HITLy sends |
+| --- | --- |
+| `Bearer token` | `authorization: Bearer <secret>` |
+| `Standard Webhooks` | `webhook-id`, `webhook-timestamp`, `webhook-signature: v1,<base64 HMAC-SHA256 of "<webhook-id>.<timestamp>.<body>">` |
+| `GitHub X-Hub-Signature-256` | `x-hub-signature-256: sha256=<hex HMAC-SHA256 of the raw body>` |
+
+The `x-hitly-*` signature set is always sent **alongside** these headers, never instead of them, so existing first-party receivers keep working. `webhook-id` equals `x-hitly-event-id`, so a receiver dedupes on one value. A per-request `cb_auth_token` always keeps the `authorization` header; signature-mode registrations still add their headers.
+
+Notes:
+
+- Matching happens at **delivery** time, so registering a URL after an ask was created still authenticates its callback.
+- Registrations are per project — a URL registered elsewhere is never used, and an unregistered URL is delivered with no auth at all (as before).
+- The secret is write-only: encrypted at rest with the project's credentials, never returned by the API, never shown in the UI after saving (rows show a short fingerprint), and never written to a log, an approval row, or a resume response.
+- URL registration requires `https` unless the deployment's destination policy explicitly allows loopback; every delivery still goes through the same SSRF / destination checks.
+- Verify receiver-side with `@hitly/plugin-http`: `verifyStandardWebhookSignature` and `verifyHubSignature256` (see the adapter README for snippets).
+
 ## Related
 
 - Adapter: `@hitly/plugin-http`

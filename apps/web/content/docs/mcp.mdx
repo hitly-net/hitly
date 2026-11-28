@@ -50,6 +50,14 @@ A Grok Bot agent connects over Streamable HTTP by adding a custom MCP connector 
 
 When the agent calls `request_approval` it passes `callback_url` (its own agent webhook, e.g. `https://example.com/hooks/hitly`) and a `cb_auth_token` secret (see [Callbacks](#callbacks)), so it is woken when the human decides.
 
+If the connector plugin exposes a **webhook routine** for waking the bot, register that URL once instead of handing the bot a secret to pass on every request:
+
+1. Create the webhook routine in the Grok connector plugin and copy its URL and the signing secret the platform shows you.
+2. In HITLy, open **Project settings → Callbacks**, paste the URL, pick the auth mode the platform shows you (**Bearer token**, **Standard Webhooks**, or **GitHub X-Hub-Signature-256**), paste the secret, and save. The secret is write-only: it is stored encrypted and never displayed again, so keep the value the platform showed you.
+3. Tell the bot to pass that same URL as `callback_url`. Because the URL is registered on the project, HITLy authenticates the delivery from the registration — no `cb_auth_token` needed.
+
+A `callback_url` that is *not* registered still needs `cb_auth_token` to arrive authenticated, and `get_decision` still confirms the outcome either way.
+
 ### Claude Desktop / Claude Code
 
 Claude Desktop config (`claude_desktop_config.json`), via the `mcp-remote` stdio bridge:
@@ -268,11 +276,13 @@ Over REST the host's exact bodies are `{ "error": "project paused", "code": "pro
 - `callback_url` - an **https** URL that HITLy POSTs to when the request is **decided** (or answered). If you do **not** pass it, HITLy sends **no callback at all** and you poll `get_decision` instead.
 - `cb_auth_token` - a secret of **16-512 characters**. HITLy sends it back on every callback as `authorization: Bearer <your-callback-token>`, so you can verify the delivery is yours and only your endpoint accepts it. It is never echoed back to you. (If the tool reports your host does not support `cb_auth_token` yet, omit it and use `get_decision`.)
 
+**Registered callbacks (no per-request secret needed).** If the URL is registered under **Project settings → Callbacks** for the project, an operator stores the URL and its shared secret once and picks an auth mode - **Bearer token**, **Standard Webhooks** (`webhook-id`, `webhook-timestamp`, `webhook-signature: v1,<base64 HMAC>`), or **GitHub X-Hub-Signature-256** (`sha256=<hex HMAC of the body>`). When `callback_url` matches a registered URL exactly, HITLy authenticates the delivery from that registration and the request needs no `cb_auth_token`. The match is exact (scheme, host, port, path and query all significant) and per project; an unregistered URL behaves exactly as before and still needs `cb_auth_token` to be authenticated. The stored secret is never returned by the API or shown in the UI after saving. See [HTTP → Registered callbacks](/integrations/http) for the receiver-side verification of each scheme.
+
 **The callback is only a hint.** A callback tells you an outcome *may* exist. Always confirm with `get_decision` before acting - it is the source of truth, and callback delivery can fail (the read then reports `callbackDelivery: "failed"`).
 
 ### What the POST looks like
 
-Headers: `content-type: application/json`, plus `authorization: Bearer <your-callback-token>` when you passed one. When webhook signing is enabled for your project, four more headers arrive: `x-hitly-timestamp` (unix seconds), `x-hitly-signature` (hex HMAC-SHA256 over `"<timestamp>.<raw body>"`), `x-hitly-event-id` (dedupe on this - retries reuse it), and `x-hitly-key-id` (which signing key signed). Without a signing secret, only `x-hitly-event-id` is sent. Receivers should reject timestamps more than 5 minutes off.
+Headers: `content-type: application/json`, plus `authorization: Bearer <your-callback-token>` when you passed one (or when the URL is registered with the **Bearer token** mode). When webhook signing is enabled for your project, four more headers arrive: `x-hitly-timestamp` (unix seconds), `x-hitly-signature` (hex HMAC-SHA256 over `"<timestamp>.<raw body>"`), `x-hitly-event-id` (dedupe on this - retries reuse it), and `x-hitly-key-id` (which signing key signed). Without a signing secret, only `x-hitly-event-id` is sent. Receivers should reject timestamps more than 5 minutes off. A **Standard Webhooks** or **X-Hub-Signature-256** registration adds its own scheme headers alongside the `x-hitly-*` set, never instead of it.
 
 The JSON body for a decided approval:
 
@@ -300,7 +310,7 @@ The JSON body for a decided approval:
 
 Delivery semantics: any `2xx` counts as acceptance. `5xx`, `429`, `408` and `425` are retried (a short in-process schedule, then host-side retries over about 24 hours, always reusing the same `x-hitly-event-id`); other non-2xx answers fail the delivery immediately. **Redirects are not followed**: a `3xx` from your URL fails the delivery. Callback targets must be public https endpoints - private and loopback destinations are refused. A request whose callback ultimately fails shows `callbackDelivery: "failed"` on `get_decision`; the decision itself stands.
 
-Example: a Grok Bot agent passes its own agent webhook URL as `callback_url` (e.g. `https://example.com/hooks/hitly`) and a secret only it knows as `cb_auth_token`, then calls `get_decision` on waking to confirm the outcome.
+Example: a Grok Bot agent passes its own agent webhook URL as `callback_url` (e.g. `https://example.com/hooks/hitly`) and a secret only it knows as `cb_auth_token`, then calls `get_decision` on waking to confirm the outcome. If an operator has registered that same URL under **Project settings → Callbacks**, the agent omits `cb_auth_token` and HITLy authenticates the POST from the registration instead - the bot still calls `get_decision` to confirm.
 
 ## There is no decide tool
 
