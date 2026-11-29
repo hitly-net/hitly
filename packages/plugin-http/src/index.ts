@@ -12,6 +12,7 @@ import {
   parseAnswerSchema,
 } from '@hitly/core'
 import { deliverHttpCallback, resolveSigningKey } from './deliver.ts'
+import { matchRegisteredCallback } from './callback-auth.ts'
 import {
   buildDecidedBody,
   buildLifecycleBody,
@@ -49,6 +50,31 @@ export {
   type LifecycleEventType,
 } from './events.ts'
 export { deliverHttpCallback, DEFAULT_BACKOFF_MS, resolveSigningKey, resolveSigningSecret } from './deliver.ts'
+export {
+  buildHubSignatureHeaders,
+  buildRegisteredCallbackHeaders,
+  buildStandardWebhookHeaders,
+  CALLBACK_AUTH_MODES,
+  type CallbackAuthMode,
+  HEADER_HUB_SIGNATURE_256,
+  HEADER_WEBHOOK_ID,
+  HEADER_WEBHOOK_SIGNATURE,
+  HEADER_WEBHOOK_TIMESTAMP,
+  hubSignature256,
+  isCallbackAuthMode,
+  matchRegisteredCallback,
+  normalizeCallbackUrl,
+  parseRegisteredCallbacks,
+  type RegisteredCallback,
+  type RegisteredCallbackAuthHeaders,
+  STANDARD_WEBHOOKS_MIN_KEY_BYTES,
+  STANDARD_WEBHOOKS_SECRET_PREFIX,
+  STANDARD_WEBHOOKS_SIGNATURE_VERSION,
+  standardWebhookKeyBytes,
+  standardWebhookSignature,
+  verifyHubSignature256,
+  verifyStandardWebhookSignature,
+} from './callback-auth.ts'
 export { CB_AUTH_TOKEN_KEY, containsSecretValue, readCbAuthToken, redactSecrets, SECRET_HANDLE_KEYS } from './secrets.ts'
 
 function optionalString(value: unknown): string | undefined {
@@ -146,6 +172,13 @@ export type HttpDecisionPayload = DecisionPayload & {
  * - cb_auth_token / cbAuthToken: stored on resumeHandle (tenant-encrypted with origin),
  *   sent as Authorization Bearer, never echoed in resumeData / metadata / logs.
  * - lifecycleEvents: opt-in list among presented|opened|cancelled|expired.
+ *
+ * Registered callbacks (issue #222): when resumeUrl exactly matches a callback the
+ * operator registered in Project settings → Callbacks, delivery is authenticated
+ * with that callback's scheme (Bearer, Standard Webhooks, or X-Hub-Signature-256)
+ * and no per-request secret is needed. The secret lives on the project credentials
+ * bag and reaches this plugin through the `credentials` argument, so resolution is
+ * purely delivery-time. An unmatched URL behaves exactly as before.
  *
  * The stored create-once request is never mutated; editedArgs travel only in the
  * decision/response payload.
@@ -275,6 +308,7 @@ export const httpPlugin: HitlyPlugin = {
     })
     const rawBody = JSON.stringify(body)
     const signing = resolveSigningKey(credentials as Record<string, unknown> | undefined)
+    const registered = matchRegisteredCallback(credentials as Record<string, unknown> | undefined, resumeUrl)
     const result = await deliverHttpCallback({
       resumeUrl,
       rawBody,
@@ -282,6 +316,7 @@ export const httpPlugin: HitlyPlugin = {
       cbAuthToken: readCbAuthToken(handle),
       signingSecret: signing?.secret,
       signingKeyId: signing?.keyId,
+      callbackAuth: registered ? { authMode: registered.authMode, secret: registered.secret } : undefined,
     })
     result.response.resumeData = redactSecrets(result.response.resumeData)
     return result.response
@@ -325,6 +360,7 @@ export async function deliverHttpLifecycleEvent(args: {
   })
   const rawBody = JSON.stringify(body)
   const signing = resolveSigningKey(args.credentials as Record<string, unknown> | undefined)
+  const registered = matchRegisteredCallback(args.credentials as Record<string, unknown> | undefined, resumeUrl)
   const result = await deliverHttpCallback({
     resumeUrl,
     rawBody,
@@ -332,6 +368,7 @@ export async function deliverHttpLifecycleEvent(args: {
     cbAuthToken: readCbAuthToken(args.origin.resumeHandle),
     signingSecret: signing?.secret,
     signingKeyId: signing?.keyId,
+    callbackAuth: registered ? { authMode: registered.authMode, secret: registered.secret } : undefined,
   })
   result.response.resumeData = redactSecrets(result.response.resumeData)
   return result.response

@@ -31,6 +31,12 @@ import { requireDb, requireTenantWorkspaceId } from '@/lib/tenant'
 import { toTierLimitBlockedResult, type TierLimitBlockedResult } from '@/lib/tier-enforcement'
 import { toGateBlockedResult, type GateBlockedResult } from '@/lib/verified-gate'
 import { rotateProjectResumeSecret } from '@/lib/resume-secret'
+import {
+  addRegisteredCallback,
+  removeRegisteredCallback,
+  updateRegisteredCallback,
+  type RegisteredCallbackPublic,
+} from '@/lib/registered-callbacks'
 import { logProjectEvent } from '@/lib/events'
 import { headers } from 'next/headers'
 
@@ -263,6 +269,77 @@ export async function regenerateProjectResumeSecret(projectId: string): Promise<
     const blocked = toGateBlockedResult(error)
     if (blocked) return blocked
     throw error
+  }
+}
+
+/**
+ * Registered callbacks (issue #222) — Project settings → Callbacks.
+ *
+ * The secret is write-only in every direction: these actions accept it, the
+ * registry stores it in the project credentials, and the only thing that ever
+ * comes back is the public projection (fingerprint, no secret). Validation
+ * failures come back as `{ error }` so the panel can render them inline
+ * instead of tripping an error boundary; gate blocks keep the typed result.
+ */
+export type ProjectCallbackActionResult =
+  | { ok: true; callback: RegisteredCallbackPublic }
+  | { error: string }
+  | GateBlockedResult
+
+async function projectCallbackMutation(
+  projectId: string,
+  mutate: () => Promise<{ error: string } | { ok: true; callback: RegisteredCallbackPublic }>,
+): Promise<ProjectCallbackActionResult> {
+  try {
+    return await withAppTenant(async () => {
+      await requireProjectAdmin(projectId)
+      const result = await mutate()
+      if ('error' in result) return { error: result.error }
+      revalidatePath(`/projects/${projectId}/callbacks`)
+      return { ok: true as const, callback: result.callback }
+    })
+  } catch (error) {
+    return toGateBlockedResult(error) ?? { error: error instanceof Error ? error.message : 'Failed' }
+  }
+}
+
+export async function addProjectCallback(
+  projectId: string,
+  input: { url: string; authMode: string; secret: string },
+): Promise<ProjectCallbackActionResult> {
+  return projectCallbackMutation(projectId, async () => {
+    const result = await addRegisteredCallback(projectId, input)
+    if ('error' in result) return { error: result.error }
+    return { ok: true, callback: result.callback }
+  })
+}
+
+export async function rotateProjectCallbackSecret(
+  projectId: string,
+  id: string,
+  secret: string,
+): Promise<ProjectCallbackActionResult> {
+  return projectCallbackMutation(projectId, async () => {
+    const result = await updateRegisteredCallback(projectId, id, { secret })
+    if ('error' in result) return { error: result.error }
+    return { ok: true, callback: result.callback }
+  })
+}
+
+export async function removeProjectCallback(
+  projectId: string,
+  id: string,
+): Promise<{ ok: true } | { error: string } | GateBlockedResult> {
+  try {
+    return await withAppTenant(async () => {
+      await requireProjectAdmin(projectId)
+      const result = await removeRegisteredCallback(projectId, id)
+      if ('error' in result) return { error: result.error }
+      revalidatePath(`/projects/${projectId}/callbacks`)
+      return { ok: true as const }
+    })
+  } catch (error) {
+    return toGateBlockedResult(error) ?? { error: error instanceof Error ? error.message : 'Failed' }
   }
 }
 

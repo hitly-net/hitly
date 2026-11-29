@@ -3,6 +3,7 @@ import Link from 'next/link'
 const TABS = [
   { href: '', label: 'Items' },
   { href: '/config', label: 'Config' },
+  { href: '/callbacks', label: 'Callbacks' },
   { href: '/people', label: 'People' },
   { href: '/rules', label: 'Rules' },
   { href: '/channels', label: 'Channels' },

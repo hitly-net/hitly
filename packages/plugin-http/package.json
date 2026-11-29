@@ -22,7 +22,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./sign": "./src/sign.ts",
-    "./deliver": "./src/deliver.ts"
+    "./deliver": "./src/deliver.ts",
+    "./callback-auth": "./src/callback-auth.ts"
   },
   "scripts": {
     "test": "tsx --test src/**/*.test.ts",

@@ -73,6 +73,8 @@ The same outcome in spec form is what `get_decision` returns: a `hitl/response/v
 
 The callback is a **hint**; `get_decision` is the source of truth. If you don't pass `callback_url`, HITLy attempts **no callback at all** (no `resumeUrl` is stored and the create is not refused — `HITLY_MCP_PUBLIC_URL` is never used as a sink); the agent learns the decision with `get_decision`. Example: a Grok Bot agent passes its own agent webhook URL as `callback_url` (e.g. `https://example.com/hooks/hitly`) and a secret only it knows as `cb_auth_token`. `cb_auth_token` requires the host to advertise the `cb_auth_token` capability; the tool refuses with a clear error otherwise.
 
+**Registered callbacks — no per-request secret.** When the operator has registered that URL once under **Project settings → Callbacks** (URL + shared secret + an auth mode), the agent passes only `callback_url`: HITLy matches the URL **exactly** (scheme, host, port, path, query) against the project's registry at delivery time and authenticates from the registration. The three modes and the headers they add are `Bearer token` → `Authorization: Bearer <secret>`; `Standard Webhooks` → `webhook-id`, `webhook-timestamp`, `webhook-signature: v1,<base64 HMAC-SHA256 of "<webhook-id>.<timestamp>.<body>">`; `GitHub X-Hub-Signature-256` → `x-hub-signature-256: sha256=<hex HMAC-SHA256 of the raw body>`. The `x-hitly-*` set above is always sent **alongside** them, never instead, and `webhook-id` equals `x-hitly-event-id` so dedupe stays single-valued. This needs no `cb_auth_token` and no host capability, and the secret never travels with the ask — an agent that cannot be trusted with the secret can still use a registered URL. A `cb_auth_token` on a registered URL keeps the `Authorization` header (per-request wins); an **unregistered** URL is delivered exactly as before, so it still needs `cb_auth_token` to arrive authenticated. See `apps/web/content/integrations/http.mdx` for receiver-side verification.
+
 ## Worked examples
 
 `request_approval` call:
@@ -89,6 +91,8 @@ The callback is a **hint**; `get_decision` is the source of truth. If you don't 
 ```
 
 -> immediate response: `{ "requestId": "apr_…", "state": "pending", "replayed": false, "argsHash": "…", "deadline": "2026-11-11T09:00:00.000Z", "callback": true, "reviewUrl": "…/inbox/apr_…" }`.
+
+If the operator has registered `https://example.com/hooks/hitly` under **Project settings → Callbacks**, omit `cb_auth_token` from that call entirely: the same ask comes back identical, and the delivery is authenticated from the registration.
 
 `ask_user` call (one question per request):
 

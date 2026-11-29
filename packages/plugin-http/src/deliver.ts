@@ -8,6 +8,11 @@ import {
 } from '@hitly/core/destination-check'
 import type { ResumeResponse } from '@hitly/core'
 import { buildSignatureHeaders, pickActiveSigningKey, type SigningKeyEntry } from './sign.ts'
+import {
+  buildRegisteredCallbackHeaders,
+  type CallbackAuthMode,
+  type RegisteredCallbackAuthHeaders,
+} from './callback-auth.ts'
 import { readCbAuthToken, redactSecrets } from './secrets.ts'
 
 /** Default in-process backoff schedule (ms). Rows exhausting it land in `failed_resume`; convergence is the host's job (scheduled retry of the resume, or a reconciler that re-reads the recorded decision — e.g. @hitly/mastra-factory-plugin). */
@@ -42,6 +47,12 @@ export interface DeliverHttpArgs {
   signingSecret?: string
   /** Stored key id advertised in X-HITLy-Key-Id (defaults to the derived hk_ id). */
   signingKeyId?: string
+  /**
+   * Auth from an operator-registered callback for this exact URL (issue #222,
+   * Project settings → Callbacks). Never logged, never echoed: it is used only
+   * to build request headers.
+   */
+  callbackAuth?: { authMode: CallbackAuthMode; secret: string }
   backoffMs?: readonly number[]
   /** Inject sleep for tests. */
   sleep?: (ms: number) => Promise<void>
@@ -75,9 +86,43 @@ export async function deliverHttpCallback(args: DeliverHttpArgs): Promise<Delive
     const headers: Record<string, string> = {
       'content-type': 'application/json',
     }
+    const timestampSeconds = Math.floor(Date.now() / 1000)
     if (args.cbAuthToken) {
       headers.authorization = `Bearer ${args.cbAuthToken}`
     }
+
+    // Registered-callback auth (issue #222): when this URL is registered in
+    // Project settings → Callbacks, its configured scheme authenticates the
+    // delivery. A per-request cbAuthToken keeps ownership of `authorization`;
+    // the signature modes are additive alongside the HITLy headers below.
+    if (args.callbackAuth) {
+      let registered: RegisteredCallbackAuthHeaders
+      try {
+        registered = buildRegisteredCallbackHeaders({
+          callback: args.callbackAuth,
+          eventId: args.eventId,
+          rawBody: args.rawBody,
+          timestampSeconds,
+        })
+      } catch (error) {
+        // Fail closed: a stored secret this mode cannot use must not silently
+        // downgrade the delivery to an unauthenticated POST. Zero requests go out.
+        return {
+          attempts,
+          response: {
+            resumeData: redactSecrets(safeParse(args.rawBody)),
+            status: 0,
+            body: null,
+            error: destinationErrorMessage('HTTP resume', error, host),
+          },
+        }
+      }
+      for (const [name, value] of Object.entries(registered.headers)) {
+        if (name === 'authorization' && args.cbAuthToken) continue
+        headers[name] = value
+      }
+    }
+
     if (args.signingSecret) {
       Object.assign(
         headers,
@@ -86,6 +131,7 @@ export async function deliverHttpCallback(args: DeliverHttpArgs): Promise<Delive
           eventId: args.eventId,
           rawBody: args.rawBody,
           keyId: args.signingKeyId,
+          timestampSeconds,
         }),
       )
     } else {
