@@ -76,7 +76,7 @@ test('untrusted card text reaches the DOM as text, never as markup', () => {
   assert.match(script, /node\.textContent = value == null \? '' : String\(value\)/)
   assert.match(script, /text\(name, card\.name \|\| card\.id\)/, 'the name falls back to the id, still as text')
   assert.match(script, /text\(status, card\.label \|\| card\.status/)
-  assert.match(script, /shown \|\| card\.description \|\| ''/, 'the one-line description is server text too')
+  assert.match(script, /shown \|\| card\.detail \|\| card\.description \|\| ''/, 'the one-line description is server text too')
   assert.match(script, /path\.setAttribute\('d', spec\.d\)/, 'the HITLy mark is drawn from nodes, not markup')
 })
 

@@ -9,6 +9,7 @@ import {
 } from './connections-boot.ts'
 import { SETTINGS_BASE_PATH } from './settings-routes.ts'
 import { HITLY_CARD_ID } from './hitly-connection-card.ts'
+import type { ConnectionCardView } from './connection-cards.ts'
 
 /**
  * Where the card lands, and what it looks like once it is there
@@ -56,21 +57,32 @@ const SETTINGS_0_30 = `
 /** A heading-only page, the shape older Factory builds presented. */
 const HEADING_ONLY = '<main><h2>Connections</h2></main>'
 
-function card(overrides: Record<string, unknown> = {}) {
+/**
+ * The payload is the server's own `ConnectionCardView`, typed as such: the boot
+ * tests can only assert what `/cards/api` really sends. A fixture that grows a
+ * field the API does not have is how this file once passed while the row showed
+ * nothing. Realistic ids throughout — the Factory route carries `fproj_…`, the
+ * HITLy project `prj_…`, and the row must never confuse the two.
+ */
+function card(overrides: Partial<ConnectionCardView> = {}): ConnectionCardView {
   return {
     id: HITLY_CARD_ID,
     name: 'HITLy',
     description: 'Human-in-the-loop gates for planning, review, and questions.',
-    icon: '\u{1F91D}',
+    icon: '',
     settingsPath: SETTINGS_BASE_PATH,
     status: 'connected',
     label: 'Connected',
-    hitlyBaseUrl: 'https://hitly.example.com',
+    detail: 'https://hitly.example.com · project prj_672a1234abcd543e',
+    baseUrl: 'https://hitly.example.com',
     projectId: 'prj_672a1234abcd543e',
-    detail: 'https://hitly.example.com \u00B7 prj_672a1234abcd543e',
+    lastError: null,
     ...overrides,
   }
 }
+
+/** The factory whose settings page is open, as Factory 0.30.0 names it. */
+const FACTORY_ID = 'fproj_19abdee7d7b94b2bb472a4c3241e4c0d'
 
 interface Harness {
   document: Document
@@ -84,13 +96,13 @@ interface Harness {
 
 async function boot(
   body: string,
-  cards: unknown[] = [card()],
+  cards: ConnectionCardView[] = [card()],
   options: { url?: string; env?: Record<string, string | undefined> } = {},
 ): Promise<Harness> {
   const virtualConsole = new VirtualConsole()
   virtualConsole.on('jsdomError', () => {})
   const dom = new JSDOM(`<!doctype html><html><head></head><body>${body}</body></html>`, {
-    url: options.url ?? 'https://factory.example.com/factories/prj_672a1234abcd543e/settings/connections',
+    url: options.url ?? `https://factory.example.com/factories/${FACTORY_ID}/settings/connections`,
     virtualConsole,
     runScripts: 'outside-only',
   })
@@ -206,6 +218,9 @@ test('the row is built like Factory’s own settings rows', async () => {
     'hitly.example.com \u00B7 prj_672a\u2026543e',
     'host and a short project id, the full id stays on the settings page',
   )
+  // The two ids look alike and mean different things; only HITLy's belongs here.
+  assert.ok(!section.textContent!.includes(FACTORY_ID), 'the factory id never reaches the row')
+  assert.ok(!section.textContent!.includes('672a1234abcd'), 'the project id is shown shortened')
   assert.equal(row!.querySelector('.hitly-card-status-connected')?.textContent, 'Connected', 'the status pill')
   const actions = row!.querySelector(':scope > .hitly-card-actions')!
   assert.equal(actions.querySelector('button.hitly-card-settings')?.textContent, 'Open settings')
@@ -227,7 +242,9 @@ test('the HITLy mark is drawn as the house icon, not an emoji', async () => {
 })
 
 test('a non-HITLy card keeps its own glyph in the tile', async () => {
-  const h = await boot(SETTINGS_0_30, [card({ id: 'other', name: 'Other', icon: '\u{1F527}' })])
+  const h = await boot(SETTINGS_0_30, [
+    card({ id: 'other', name: 'Other', icon: '\u{1F527}', baseUrl: null, projectId: null, detail: null }),
+  ])
   assert.equal(h.document.querySelector('[data-slot="settings-item-icon"] svg'), null, 'no mark for a foreign card')
   assert.equal(h.document.querySelector('[data-slot="settings-item-icon"]')?.textContent, '\u{1F527}')
 })
@@ -235,8 +252,8 @@ test('a non-HITLy card keeps its own glyph in the tile', async () => {
 test('the cards request carries the factory project from the SPA route', async () => {
   const h = await boot(SETTINGS_0_30)
   assert.ok(
-    h.fetchCalls.some((url) => url === `${SETTINGS_BASE_PATH}/cards/api?factoryProjectId=prj_672a1234abcd543e`),
-    `the route's project id is passed through, got ${h.fetchCalls.join(', ')}`,
+    h.fetchCalls.some((url) => url === `${SETTINGS_BASE_PATH}/cards/api?factoryProjectId=${FACTORY_ID}`),
+    `the route's factory id is passed through, got ${h.fetchCalls.join(', ')}`,
   )
 })
 
@@ -248,11 +265,22 @@ test('off a factory route the card aggregates and the pill says org-wide', async
 
 test('a card reporting a failure shows it, and stays operable', async () => {
   const h = await boot(SETTINGS_0_30, [
-    card({ status: 'error', label: 'HITLy unreachable', hitlyBaseUrl: undefined, lastError: 'fetch failed' }),
+    card({ status: 'error', label: 'HITLy unreachable', baseUrl: null, projectId: null, lastError: 'fetch failed' }),
   ])
   assert.equal(h.section()!.querySelector('.hitly-card-status-error')?.textContent, 'HITLy unreachable')
   assert.equal(h.section()!.querySelector('.hitly-card-error')?.textContent, 'fetch failed', 'the row explains itself')
   assert.ok(h.section()!.querySelector('button.hitly-card-settings'), 'settings stay reachable')
+})
+
+test('a card without a structured identity falls back to its own one-liner', async () => {
+  // Not every card knows a host and a project id; the server's `detail` line is
+  // then the whole description, and it must still reach the row.
+  const h = await boot(SETTINGS_0_30, [
+    card({ id: 'other', name: 'Other', baseUrl: null, projectId: null, detail: '3 workspaces, 1 on env fallback' }),
+  ])
+  const row = h.rows()[0]!
+  assert.equal(row.querySelector('.hitly-card-desc')?.textContent, '3 workspaces, 1 on env fallback')
+  assert.ok(!row.textContent!.includes(FACTORY_ID), 'and the factory id is not offered as a substitute')
 })
 
 test('the styling is the native settings vocabulary, in Factory tokens', async () => {

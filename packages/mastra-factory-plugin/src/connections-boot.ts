@@ -229,8 +229,9 @@ export function renderConnectionsBootScript(config: ConnectionsBootConfig): stri
     } catch (e) { warn('hitly connections: mount lookup failed', e); }
     return null;
   }
-  // The project the open Factory settings page belongs to (/factories/<id>/settings/…).
-  // The cards API describes that factory when it knows it, and the row names it.
+  // The factory the open Factory settings page belongs to (/factories/<id>/settings/…).
+  // It scopes the cards query and the section's scope pill; it is never presented
+  // as the HITLy project id, which the server reports separately per card.
   function factoryProjectId() {
     try {
       var match = String(globalThis.location ? globalThis.location.pathname || '' : '')
@@ -250,21 +251,29 @@ export function renderConnectionsBootScript(config: ConnectionsBootConfig): stri
     if (raw.length <= 13) return raw;
     return raw.slice(0, 8) + '\\u2026' + raw.slice(-4);
   }
+  // What the row says, from the fields the server actually sends: the
+  // integration's host and a short id for the workspace there. The Factory
+  // route id in the URL is *not* one of these — it identifies the factory, not
+  // the HITLy project — so it never appears here.
   function cardDetail(card) {
-    var projectId = factoryProjectId() || card.projectId || '';
     var parts = [];
-    var host = hostLabel(card.hitlyBaseUrl);
+    var host = hostLabel(card.baseUrl);
     if (host) parts.push(host);
-    if (projectId) parts.push(shortId(projectId));
+    if (card.projectId) parts.push(shortId(card.projectId));
     return parts.join(' \\u00B7 ');
   }
   function cardTooltip(card) {
-    var projectId = factoryProjectId() || card.projectId || '';
     var parts = [];
     if (card.description) parts.push(String(card.description));
-    if (card.hitlyBaseUrl) parts.push(String(card.hitlyBaseUrl));
-    if (projectId) parts.push('project ' + projectId);
-    if (card.lastError) parts.push(String(card.lastError));
+    if (cardDetail(card)) {
+      if (card.baseUrl) parts.push(String(card.baseUrl));
+      if (card.projectId) parts.push('project ' + String(card.projectId));
+    } else if (card.detail) {
+      // Cards without a structured identity describe themselves in one line;
+      // the tooltip is where that line still shows.
+      parts.push(String(card.detail));
+    }
+    if (card.lastError) parts.push('last error: ' + String(card.lastError));
     return parts.join(' \\u00B7 ');
   }
   function statusClass(status) {
@@ -348,7 +357,7 @@ export function renderConnectionsBootScript(config: ConnectionsBootConfig): stri
     if (String(card.name || '') === BRAND) appendWordmark(name, BRAND);
     else text(name, card.name || card.id);
     var shown = cardDetail(card);
-    var detail = text(el('div', 'hitly-card-desc'), shown || card.description || '');
+    var detail = text(el('div', 'hitly-card-desc'), shown || card.detail || card.description || '');
     main.appendChild(name);
     main.appendChild(detail);
     row.appendChild(main);
@@ -384,8 +393,8 @@ export function renderConnectionsBootScript(config: ConnectionsBootConfig): stri
     var parts = [];
     for (var i = 0; i < cards.length; i++) {
       var card = cards[i] || {};
-      parts.push([card.id, card.name, card.status, card.label, cardDetail(card), card.description,
-        card.settingsPath, card.lastError].join('|'));
+      parts.push([card.id, card.name, card.icon, card.status, card.label, cardDetail(card), card.detail,
+        card.description, card.settingsPath, card.lastError].join('|'));
     }
     return parts.join(';');
   }
@@ -541,7 +550,7 @@ export function renderConnectionsBootScript(config: ConnectionsBootConfig): stri
     '#' + CONTAINER_ID + ' .hitly-action:hover{background:${hitlyToken('--fill-subtle-hover', 'rgba(255,255,255,0.09)')}}',
     '#' + CONTAINER_ID + ' .hitly-action:focus-visible{outline:2px solid ${hitlyToken('--ring', 'rgba(90,140,255,0.5)')};outline-offset:2px}',
     // One line at phone width, with the action dropping below the text.
-    '@media (max-width:639px){#' + CONTAINER_ID + ' .hitly-card-actions{flex:1 0 100%;justify-self:start}}',
+    '@media (max-width:40rem){#' + CONTAINER_ID + ' .hitly-card-actions{flex:1 0 100%;justify-self:start}}',
     // The house wordmark: HITL with a subscript italic y.
     '#' + CONTAINER_ID + ' .hitly-brand{font-family:${hitlyToken('--font-display', 'var(--font-sans)')};font-weight:600;letter-spacing:-.02em}',
     '#' + CONTAINER_ID + ' .hitly-brand-y{font-style:italic;font-size:.78em;line-height:0}',

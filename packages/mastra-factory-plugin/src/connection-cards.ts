@@ -36,6 +36,16 @@ export interface ConnectionCardResult {
   label?: string
   /** One-line context (e.g. `https://hitly.example.com · proj_1`). No secrets. */
   detail?: string
+  /**
+   * The integration's own base URL, when the card points at one (e.g.
+   * `https://hitly.example.com`). Structured so the row can show the host
+   * without parsing `detail`; the UI renders the host, never the scheme.
+   */
+  baseUrl?: string
+  /** The project/account id the integration knows this workspace by (`prj_…`). */
+  projectId?: string
+  /** Why the card is unavailable, for `status: 'error'`. No secrets. */
+  lastError?: string
 }
 
 export interface ConnectionCard {
@@ -66,6 +76,15 @@ export interface ConnectionCardView {
   status: ConnectionCardStatus
   label: string
   detail: string | null
+  /** See {@link ConnectionCardResult.baseUrl}. */
+  baseUrl: string | null
+  /**
+   * The id the *integration* knows this workspace by (HITLy's `prj_…`), not the
+   * Factory project id the caller asked about.
+   */
+  projectId: string | null
+  /** See {@link ConnectionCardResult.lastError}. */
+  lastError: string | null
 }
 
 export const DEFAULT_CARD_TIMEOUT_MS = 2000
@@ -154,6 +173,12 @@ function errorDetail(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+/** Optional one-way text for the view: trimmed, and empty/blank collapsed to null. */
+function optionalText(value: string | undefined): string | null {
+  const trimmed = typeof value === 'string' ? value.trim() : ''
+  return trimmed || null
+}
+
 /**
  * Resolve every registered card for one caller. A card that throws or stalls
  * is logged and omitted — it must never take the Connections screen down with
@@ -182,6 +207,9 @@ export async function collectConnectionCards(
             status: result.status,
             label: result.label ?? DEFAULT_STATUS_LABELS[result.status] ?? result.status,
             detail: result.detail ?? null,
+            baseUrl: optionalText(result.baseUrl),
+            projectId: optionalText(result.projectId),
+            lastError: optionalText(result.lastError),
           },
         }
       } catch (error) {
