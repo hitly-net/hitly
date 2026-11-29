@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto'
 import { and, eq } from 'drizzle-orm'
 import { projects } from '@hitly/db/schema'
+import { assertCreatorVerified } from './project-create'
+import { mutationBlockedForProjectStatus } from './project-lifecycle'
 import { requireDb, requireTenantWorkspaceId } from './tenant'
 import { decodeTenantJson, encodeTenantJson } from './tenant-crypto'
 
@@ -99,13 +101,13 @@ export async function ensureProjectWebhookSecret(project: { id: string; workspac
  * so in-flight callbacks remain verifiable with the old secret for a while.
  * Entries already past their window are dropped.
  */
-export async function rotateProjectWebhookSecret(
-  projectId: string,
-  opts?: { overlapSeconds?: number },
-): Promise<
-  | { ok: true; keyId: string; webhookSecret: string; overlapUntil: number; retainedKeys: number }
-  | { error: 'Project not found' }
-> {
+export async function rotateProjectWebhookSecret(args: {
+  projectId: string
+  /** Signed-in account performing the rotation; unverified accounts are refused when the flag is ON. */
+  actorUserId: string
+  overlapSeconds?: number
+}) {
+  const { projectId, actorUserId } = args
   const workspaceId = requireTenantWorkspaceId()
   const database = requireDb()
   const rows = await database
@@ -115,9 +117,15 @@ export async function rotateProjectWebhookSecret(
     .limit(1)
   const project = rows[0]
   if (!project) return { error: 'Project not found' as const }
+  const archived = mutationBlockedForProjectStatus(project.status)
+  if (archived) return { error: archived.error }
+  // Gated exactly like the resume-secret rotation: refuse BEFORE the stored
+  // credentials are rewritten, so a blocked rotation leaves the current
+  // webhook signing keys intact.
+  await assertCreatorVerified(actorUserId)
   const credentials = await decodeTenantJson(workspaceId, project.credentials)
   const now = Math.floor(Date.now() / 1000)
-  const overlapSeconds = Math.max(0, Math.floor(opts?.overlapSeconds ?? WEBHOOK_ROTATION_OVERLAP_SECONDS))
+  const overlapSeconds = Math.max(0, Math.floor(args.overlapSeconds ?? WEBHOOK_ROTATION_OVERLAP_SECONDS))
   const entries = parseStoredEntries(credentials)
   const retained = usableEntries(entries, now).map((entry) => ({ ...entry, validUntil: now + overlapSeconds }))
   const newestRetained = retained.reduce((max, entry) => Math.max(max, entry.createdAt), 0)

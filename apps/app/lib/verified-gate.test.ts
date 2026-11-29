@@ -307,6 +307,8 @@ describe('server actions convert a blocked create into the typed result (static 
       [projectsActions, 'createProjectApiKey', 'withAppTenant(', 'insertNewProjectApiKey('],
       [projectsActions, 'regenerateProjectApiKey', 'withAppTenant(', 'rotateProjectApiKeyRecord('],
       [projectsActions, 'regenerateProjectResumeSecret', 'withAppTenant(', 'rotateProjectResumeSecret('],
+      [projectsActions, 'regenerateProjectWebhookSecret', 'withAppTenant(', 'rotateProjectWebhookSecret('],
+      [projectsActions, 'revealProjectWebhookSecret', 'withAppTenant(', 'readActiveWebhookKey('],
       [teamActions, 'inviteToWorkspace', 'withTenant(', 'createAndSendWorkspaceInvite('],
       [teamActions, 'resendInvite', 'withTenant(', 'resendWorkspaceInvite('],
     ]
@@ -338,6 +340,27 @@ describe('server actions convert a blocked create into the typed result (static 
       'create path gates BEFORE the invite row is written')
     assert.match(invites, /async function resendWorkspaceInvite[\s\S]*?await assertActorEmailVerified\(args\.actorUserId, database\)[\s\S]*?update\(invites\)/,
       'resend gates BEFORE the token is rotated')
+  })
+
+  it('webhook signing secret reveal and rotate gate the actor BEFORE the credential is read or rewritten (issue #226)', () => {
+    assert.match(projectsActions, /rotateProjectWebhookSecret\(\{ projectId, actorUserId: user\.id \}\)/,
+      'rotate names the acting account to the lib')
+    const webhook = readFileSync(join(APP_ROOT, 'lib', 'webhook-secret.ts'), 'utf8')
+    const rotateIdx = webhook.indexOf('export async function rotateProjectWebhookSecret')
+    assert.notEqual(rotateIdx, -1, 'the single webhook rotation chokepoint exists')
+    const gateIdx = webhook.indexOf('assertCreatorVerified(actorUserId)', rotateIdx)
+    const writeIdx = webhook.indexOf('.update(projects)', rotateIdx)
+    assert.notEqual(gateIdx, -1, 'the rotate path calls the actor gate')
+    assert.notEqual(writeIdx, -1, 'the rotate path rewrites the signing-key registry')
+    assert.ok(gateIdx < writeIdx, 'the gate runs before the stored keys can be replaced')
+    // Reveal is a read path but must gate BEFORE the secret is decrypted:
+    // moving the gate below readActiveWebhookKey must fail this pin.
+    const reveal = actionBody(projectsActions, 'revealProjectWebhookSecret')
+    const revealGateIdx = reveal.indexOf('assertCreatorVerified(user.id)')
+    const revealReadIdx = reveal.indexOf('readActiveWebhookKey(')
+    assert.notEqual(revealGateIdx, -1, 'reveal calls the actor gate')
+    assert.notEqual(revealReadIdx, -1, 'reveal reads the active signing key')
+    assert.ok(revealGateIdx < revealReadIdx, 'the gate runs before the active secret can be read')
   })
 })
 

@@ -16,10 +16,12 @@
 import assert from 'node:assert/strict'
 import { before, beforeEach, describe, it, mock } from 'node:test'
 import {
+  eventFakes,
   fakeDb,
   projectCreateFakes,
   resumeSecretFakes,
   sim,
+  webhookSecretFakes,
   withFlag,
 } from '../lib/gate-action-test-harness'
 import { EMAIL_NOT_VERIFIED_CODE, VerifiedEmailRequiredError } from '../lib/verified-gate'
@@ -49,9 +51,8 @@ mock.module(new URL('../lib/tenant.ts', import.meta.url).href, {
 })
 mock.module(new URL('../lib/project-create.ts', import.meta.url).href, { namedExports: projectCreateFakes })
 mock.module(new URL('../lib/resume-secret.ts', import.meta.url).href, { namedExports: resumeSecretFakes })
-mock.module(new URL('../lib/events.ts', import.meta.url).href, {
-  namedExports: { logProjectEvent: async () => undefined },
-})
+mock.module(new URL('../lib/webhook-secret.ts', import.meta.url).href, { namedExports: webhookSecretFakes })
+mock.module(new URL('../lib/events.ts', import.meta.url).href, { namedExports: eventFakes })
 mock.module(new URL('../lib/rbac.ts', import.meta.url).href, {
   namedExports: {
     canManageWorkspace: () => true,
@@ -272,6 +273,107 @@ describe('unverified-email gate: action-path rollback (resume secret regenerate,
         (error: unknown) => error instanceof Error && !(error instanceof VerifiedEmailRequiredError),
       )
       assert.equal(sim.resumeSecrets.get('prj_rs4'), 'rs_original4')
+    })
+  })
+})
+
+describe('unverified-email gate: action-path rollback (webhook signing secret rotate)', () => {
+  it('flag ON + unverified: typed result, stored webhook key UNCHANGED, no rotate committed', async () => {
+    sim.verified.set(ACTOR, false)
+    sim.seedWebhookKey('prj_wh', 'whsec_original')
+    await withFlag('1', async () => {
+      const result = await actions.regenerateProjectWebhookSecret('prj_wh')
+      expectTypedBlocked(result)
+      assert.equal(sim.webhookKeys.get('prj_wh')!.secret, 'whsec_original', 'refused rotation rolled back; old key still stored')
+      assert.deepEqual(sim.committed.filter((op) => op.startsWith('rotate-webhook:')), [], 'no webhook rotate COMMITTED')
+      const call = sim.calls.find((c) => c.fn === 'rotateProjectWebhookSecret')
+      assert.equal(call?.args.actorUserId, ACTOR, 'rotation is gated on the acting user')
+    })
+  })
+
+  it('flag ON + verified: rotation commits a new key and audits without the secret value', async () => {
+    sim.verified.set(ACTOR, true)
+    sim.seedWebhookKey('prj_wh2', 'whsec_original2')
+    await withFlag('1', async () => {
+      const next = await actions.regenerateProjectWebhookSecret('prj_wh2')
+      const rotated = next as { webhookSecret?: string; keyId?: string }
+      assert.match(String(rotated.webhookSecret), /^whsec_rotated_/)
+      assert.notEqual(sim.webhookKeys.get('prj_wh2')!.secret, 'whsec_original2', 'verified rotate applied')
+      assert.ok(sim.committed.some((op) => op === 'rotate-webhook:prj_wh2'))
+      const event = sim.eventLog.find((row) => row.message === 'Rotated webhook signing secret')
+      assert.ok(event, 'audit row committed')
+      assert.equal(event.projectId, 'prj_wh2')
+      assert.ok(
+        !sim.eventLog.some((row) => JSON.stringify(row).includes('whsec_')),
+        'the audit trail never carries the secret value',
+      )
+    })
+  })
+
+  it('flag OFF + unverified: rotation behaves exactly as before', async () => {
+    sim.verified.set(ACTOR, false)
+    sim.seedWebhookKey('prj_wh3', 'whsec_original3')
+    const next = await actions.regenerateProjectWebhookSecret('prj_wh3')
+    assert.equal(typeof (next as { webhookSecret?: string }).webhookSecret, 'string')
+    assert.notEqual(sim.webhookKeys.get('prj_wh3')!.secret, 'whsec_original3')
+  })
+
+  it('a text-preserving plain throw from the rotate chokepoint propagates and rolls back', async () => {
+    sim.verified.set(ACTOR, false)
+    sim.plainTextThrow = true
+    sim.seedWebhookKey('prj_wh4', 'whsec_original4')
+    await withFlag('1', async () => {
+      await assert.rejects(
+        () => actions.regenerateProjectWebhookSecret('prj_wh4'),
+        (error: unknown) => error instanceof Error && !(error instanceof VerifiedEmailRequiredError),
+      )
+      assert.equal(sim.webhookKeys.get('prj_wh4')!.secret, 'whsec_original4')
+    })
+  })
+})
+
+describe('unverified-email gate: action-path rollback (webhook signing secret reveal)', () => {
+  function seedProjectRow(projectId: string) {
+    sim.seedWebhookKey(projectId, 'whsec_active')
+    sim.nextRows = [{ workspaceId: sim.ctx.workspace.id, credentials: { simProjectId: projectId } }]
+  }
+
+  it('flag ON + unverified: typed result, no reveal audit committed, gate on the acting user', async () => {
+    sim.verified.set(ACTOR, false)
+    seedProjectRow('prj_rev')
+    await withFlag('1', async () => {
+      const result = await actions.revealProjectWebhookSecret('prj_rev')
+      expectTypedBlocked(result)
+      assert.deepEqual(
+        sim.committed.filter((op) => op.includes('Revealed webhook signing secret')),
+        [],
+        'a refused reveal commits no audit row (transaction rolled back)',
+      )
+      assert.equal(sim.eventLog.length, 0, 'no event rows applied')
+      const gateCall = sim.calls.find((c) => c.fn === 'assertCreatorVerified')
+      assert.equal(gateCall?.args.userId, ACTOR, 'reveal is gated on the acting user')
+    })
+  })
+
+  it('flag ON + verified: returns the active key once and commits the audit row', async () => {
+    sim.verified.set(ACTOR, true)
+    seedProjectRow('prj_rev2')
+    await withFlag('1', async () => {
+      const result = await actions.revealProjectWebhookSecret('prj_rev2')
+      assert.equal((result as { webhookSecret?: string }).webhookSecret, 'whsec_active')
+      assert.equal((result as { keyId?: string }).keyId, 'whk_sim')
+      assert.ok(sim.committed.some((op) => op.includes('Revealed webhook signing secret')))
+      assert.equal(sim.eventLog[0]?.message, 'Revealed webhook signing secret')
+    })
+  })
+
+  it('project without an active key: no_active_key, no audit row', async () => {
+    sim.verified.set(ACTOR, true)
+    sim.nextRows = [{ workspaceId: sim.ctx.workspace.id, credentials: { simProjectId: 'prj_missing' } }]
+    await withFlag('1', async () => {
+      const result = await actions.revealProjectWebhookSecret('prj_missing')
+      assert.deepEqual(result, { error: 'no_active_key' })
+      assert.equal(sim.eventLog.length, 0, 'nothing to reveal, nothing audited')
     })
   })
 })

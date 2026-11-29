@@ -10,6 +10,7 @@ import {
   projectChannels,
   projectMemberships,
   projectRules,
+  projects,
   users,
 } from '@hitly/db/schema'
 import { cancelApproval, decideApproval, parseDecisionBody, retryResume } from '@/lib/approvals'
@@ -17,7 +18,7 @@ import { getAppContext, withAppTenant } from '@/lib/context'
 import { parseAnswerField } from '@/lib/answer-form-helpers'
 import { guardProjectAdminChange } from '@/lib/member-guard'
 import { newId } from '@/lib/ids'
-import { insertNewProject, insertNewProjectApiKey, rotateProjectApiKeyRecord } from '@/lib/project-create'
+import { assertCreatorVerified, insertNewProject, insertNewProjectApiKey, rotateProjectApiKeyRecord } from '@/lib/project-create'
 import { parseProjectConfig, saveProjectConfig } from '@/lib/project-config'
 import { saveMastraFactoryConfig } from '@/lib/mastra-factory-config'
 import {
@@ -37,6 +38,7 @@ import {
   updateRegisteredCallback,
   type RegisteredCallbackPublic,
 } from '@/lib/registered-callbacks'
+import { readActiveWebhookKey, rotateProjectWebhookSecret } from '@/lib/webhook-secret'
 import { logProjectEvent } from '@/lib/events'
 import { headers } from 'next/headers'
 
@@ -340,6 +342,68 @@ export async function removeProjectCallback(
     })
   } catch (error) {
     return toGateBlockedResult(error) ?? { error: error instanceof Error ? error.message : 'Failed' }
+  }
+}
+
+export type WebhookSecretRotateResult = {
+  keyId: string
+  webhookSecret: string
+  overlapUntil: number
+  retainedKeys: number
+}
+
+export async function regenerateProjectWebhookSecret(
+  projectId: string,
+): Promise<GateBlockedResult | WebhookSecretRotateResult> {
+  // Same rollback contract as the resume-secret rotation: the gate error
+  // throws OUT of withAppTenant (transaction discarded, stored keys
+  // untouched), and the typed result is produced only outside it.
+  try {
+    return await withAppTenant(async ({ user }) => {
+      await requireProjectAdmin(projectId)
+      const result = await rotateProjectWebhookSecret({ projectId, actorUserId: user.id })
+      if ('error' in result) throw new Error(result.error)
+      // Audit the rotation, never the secret value.
+      await logProjectEvent({ projectId, type: 'config', message: 'Rotated webhook signing secret' })
+      revalidatePath(`/projects/${projectId}`)
+      revalidatePath(`/projects/${projectId}/config`)
+      return result
+    })
+  } catch (error) {
+    const blocked = toGateBlockedResult(error)
+    if (blocked) return blocked
+    throw error
+  }
+}
+
+export type WebhookSecretRevealResult = { keyId: string; webhookSecret: string } | { error: 'no_active_key' }
+
+export async function revealProjectWebhookSecret(
+  projectId: string,
+): Promise<GateBlockedResult | WebhookSecretRevealResult> {
+  // Reveal READS, does not write; it still passes the admin check and the
+  // verified-email gate — a credential exfiltration path is as privileged as
+  // a mutation path. Every successful reveal writes an audit row.
+  try {
+    return await withAppTenant(async ({ user }) => {
+      await requireProjectAdmin(projectId)
+      await assertCreatorVerified(user.id)
+      const rows = await requireDb()
+        .select({ workspaceId: projects.workspaceId, credentials: projects.credentials })
+        .from(projects)
+        .where(and(eq(projects.id, projectId), eq(projects.workspaceId, requireTenantWorkspaceId())))
+        .limit(1)
+      const project = rows[0]
+      if (!project) return { error: 'no_active_key' as const }
+      const active = await readActiveWebhookKey({ workspaceId: project.workspaceId, credentials: project.credentials as Record<string, unknown> })
+      if (!active) return { error: 'no_active_key' as const }
+      await logProjectEvent({ projectId, type: 'config', message: 'Revealed webhook signing secret' })
+      return { keyId: active.keyId, webhookSecret: active.secret }
+    })
+  } catch (error) {
+    const blocked = toGateBlockedResult(error)
+    if (blocked) return blocked
+    throw error
   }
 }
 

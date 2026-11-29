@@ -114,7 +114,7 @@ test('decide auto-provisions a dedicated webhook key and signs with it, never th
 
 test('rotation switches signing to the new key and keeps the old one verifiable inside the overlap window', async () => {
   const rotation = await withTenant(fixture.workspaceId, () =>
-    rotateProjectWebhookSecret(fixture.projectId, { overlapSeconds: 3600 }),
+    rotateProjectWebhookSecret({ projectId: fixture.projectId, actorUserId: fixture.reviewerId, overlapSeconds: 3600 }),
   )
   if ('error' in rotation) throw new Error(`rotation should succeed: ${rotation.error}`)
   const rot = rotation
