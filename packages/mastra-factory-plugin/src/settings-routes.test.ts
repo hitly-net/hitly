@@ -5,6 +5,7 @@ import {
   clearConnectionCards,
   registerConnectionCard,
   type ConnectionCardResult,
+  type ConnectionCardView,
 } from './connection-cards.ts'
 import { HITLY_CARD_ID, registerHitlyConnectionCard } from './hitly-connection-card.ts'
 import {
@@ -322,16 +323,10 @@ test('settings: env-fallback factories are listed and badged distinctly', async 
 
 // ─── Connections card API (hitly-net/hitly#218) ──────────────────────────────
 
-interface Card {
-  id: string
-  name: string
-  description: string
-  icon: string
-  settingsPath: string | null
-  status: string
-  label: string
-  detail: string | null
-}
+// The payload the bootstrap actually receives. This is the server's own view
+// type, not a hand-written lookalike: a harness that defines its own shape is
+// how the boot tests came to assert against fields the API never sends.
+type Card = ConnectionCardView
 
 async function cardsOf(t: { call: (m: 'GET', p: string, o?: { anon?: boolean }) => Promise<{ body: string }> }) {
   const res = await t.call('GET', `${SETTINGS_BASE_PATH}/cards/api`)
@@ -348,6 +343,11 @@ test('cards: hitly card reports not-connected with no saved connection', async (
     assert.equal(cards[0]!.status, 'not-connected')
     assert.equal(cards[0]!.label, 'Not connected')
     assert.equal(cards[0]!.settingsPath, SETTINGS_BASE_PATH)
+    assert.deepEqual(
+      { baseUrl: cards[0]!.baseUrl, projectId: cards[0]!.projectId, lastError: cards[0]!.lastError },
+      { baseUrl: null, projectId: null, lastError: null },
+      'nothing to identify yet, so no host or project is claimed',
+    )
   } finally {
     clearConnectionCards()
   }
@@ -363,12 +363,17 @@ test('cards: a saved connection shows as connected, without leaking the api key 
     assert.equal(cards[0]!.status, 'connected')
     assert.equal(cards[0]!.label, 'Connected')
     assert.match(cards[0]!.detail ?? '', /1 factory connected/, 'aggregate counts the connected factories')
+    assert.equal(cards[0]!.baseUrl, 'https://hitly.example.com', 'one host across the org, so the row can name it')
+    assert.equal(cards[0]!.projectId, null, 'aggregated across factories there is no single HITLy project')
 
     const perFactory = await t.call('GET', `${SETTINGS_BASE_PATH}/cards/api?factoryProjectId=fproj_1`)
     const single = JSON.parse(perFactory.body) as { cards: Card[] }
     assert.equal(single.cards[0]!.status, 'connected')
     assert.ok(single.cards[0]!.detail?.includes('https://hitly.example.com'), 'per-factory detail names the HITLy project')
     assert.ok(single.cards[0]!.detail?.includes('prj_1'))
+    assert.equal(single.cards[0]!.baseUrl, 'https://hitly.example.com', 'structured, so the row needs no parsing')
+    assert.equal(single.cards[0]!.projectId, 'prj_1', "HITLy's own project id, not the factory's fproj_1")
+    assert.equal(single.cards[0]!.lastError, null)
     assert.ok(!res.body.includes(SECRET_API_KEY), 'the card payload never carries the api key')
     assert.ok(!res.body.includes(SECRET_SIGNING), 'nor the webhook signing secret')
   } finally {
@@ -387,6 +392,8 @@ test('cards: an env-fallback factory is badged as such, per factory and in aggre
     const perFactory = await t.call('GET', `${SETTINGS_BASE_PATH}/cards/api?factoryProjectId=fproj_1`)
     const single = JSON.parse(perFactory.body) as { cards: Card[] }
     assert.equal(single.cards[0]!.status, 'env-fallback')
+    assert.equal(single.cards[0]!.baseUrl, 'https://hitly.example.com', 'an env-fallback row still names its host')
+    assert.equal(single.cards[0]!.projectId, 'prj_env', 'the project it falls back to')
 
     const unknown = await t.call('GET', `${SETTINGS_BASE_PATH}/cards/api?factoryProjectId=fproj_missing`)
     const missing = JSON.parse(unknown.body) as { cards: Card[] }

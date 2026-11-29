@@ -110,11 +110,45 @@ test('collect serves the fields the bootstrap renders, with default labels', asy
         status: 'env-fallback',
         label: DEFAULT_STATUS_LABELS['env-fallback'],
         detail: '2 factories on env fallback',
+        baseUrl: null,
+        projectId: null,
+        lastError: null,
       })
       assert.equal(views[1]!.icon, '')
       assert.equal(views[1]!.settingsPath, null)
       assert.equal(views[1]!.detail, null)
       assert.equal(views[2]!.label, 'HITLy unreachable', 'a card may override the copy')
+    },
+  )
+})
+
+test('collect surfaces the structured identity the row renders', async () => {
+  await withCards(
+    [
+      card({
+        id: 'hitly',
+        status: async () => ({
+          status: 'connected',
+          detail: 'https://hitly.example.com · project prj_672a1234abcd543e',
+          baseUrl: 'https://hitly.example.com',
+          projectId: 'prj_672a1234abcd543e',
+        }),
+      }),
+      // Whitespace is as good as absent; the row must not render an empty host.
+      card({ id: 'blank', status: async () => ({ status: 'error', baseUrl: '  ', projectId: '', lastError: '' }) }),
+    ],
+    async () => {
+      const views = await collectConnectionCards(CONTEXT)
+      const hitly = views.find((v) => v.id === 'hitly')!
+      const blank = views.find((v) => v.id === 'blank')!
+      assert.equal(hitly!.baseUrl, 'https://hitly.example.com', 'the host the row shows')
+      assert.equal(hitly!.projectId, 'prj_672a1234abcd543e', 'the id the integration knows this workspace by')
+      assert.equal(hitly!.lastError, null)
+      assert.deepEqual(
+        { baseUrl: blank!.baseUrl, projectId: blank!.projectId, lastError: blank!.lastError },
+        { baseUrl: null, projectId: null, lastError: null },
+        'blank identity fields never reach the view',
+      )
     },
   )
 })

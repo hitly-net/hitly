@@ -4,6 +4,7 @@ import { JSDOM, VirtualConsole } from 'jsdom'
 import { renderConnectionsBootScript } from './connections-boot.ts'
 import { SETTINGS_BASE_PATH } from './settings-routes.ts'
 import { HITLY_CARD_ID } from './hitly-connection-card.ts'
+import type { ConnectionCardView } from './connection-cards.ts'
 
 /**
  * Behavioural tests for the settings sheet the bootstrap opens on the Factory
@@ -14,16 +15,20 @@ import { HITLY_CARD_ID } from './hitly-connection-card.ts'
 
 const PANEL_MARKUP = `<div class="hitly-settings" data-hitly-settings data-hitly-mode="panel"><form data-hitly-form><input name="hitlyApiKey"></form></div>`
 
-function cardResult(overrides: Record<string, unknown> = {}) {
+/** A real `/cards/api` entry; the mount test pins the shape this must match. */
+function cardResult(overrides: Partial<ConnectionCardView> = {}): ConnectionCardView {
   return {
     id: HITLY_CARD_ID,
     name: 'HITLy',
     description: 'Human-in-the-loop gates for planning, review, and questions.',
-    icon: '\u{1F91D}',
+    icon: '',
     settingsPath: SETTINGS_BASE_PATH,
     status: 'connected',
     label: 'Connected',
-    detail: 'https://hitly.example.com \u00B7 prj_1',
+    detail: 'https://hitly.example.com \u00B7 project prj_672a1234abcd543e',
+    baseUrl: 'https://hitly.example.com',
+    projectId: 'prj_672a1234abcd543e',
+    lastError: null,
     ...overrides,
   }
 }
@@ -48,7 +53,7 @@ async function boot(
   const virtualConsole = new VirtualConsole()
   virtualConsole.on('jsdomError', () => {}) // navigation-not-implemented and friends
   const dom = new JSDOM('<!doctype html><html><head></head><body><main><h2>Connections</h2></main></body></html>', {
-    url: 'https://factory.example.com/factories/fp_1/settings/connections',
+    url: 'https://factory.example.com/factories/fproj_19abdee7d7b94b2bb472a4c3241e4c0d/settings/connections',
     virtualConsole,
     runScripts: 'outside-only',
   })
@@ -58,10 +63,10 @@ async function boot(
   win.console.warn = (...args: unknown[]) => warns.push(args)
   win.fetch = async (url: string) => {
     fetchCalls.push(String(url))
-    if (String(url).endsWith('/cards/api')) {
+    if (String(url).includes('/cards/api')) {
       return { ok: true, status: 200, json: async () => ({ cards }) }
     }
-    if (String(url).endsWith('/panel')) {
+    if (String(url).includes('/panel')) {
       const status = options.panelStatus ?? 200
       return {
         ok: status < 400,
@@ -77,8 +82,8 @@ async function boot(
     document: dom.window.document,
     fetchCalls,
     warns,
-    renderCount: () => dom.window.document.querySelectorAll('.hitly-connection-card').length,
-    fetchCards: () => fetchCalls.filter((url) => url.endsWith('/cards/api')).length,
+    renderCount: () => dom.window.document.querySelectorAll('[data-slot="settings-item"]').length,
+    fetchCards: () => fetchCalls.filter((url) => url.includes('/cards/api')).length,
     openButton: () => dom.window.document.querySelector('[data-hitly-open-settings]') ?? undefined,
     settingsChanged: () => {
       // What settings-app does after a save: the event the bootstrap listens for,
