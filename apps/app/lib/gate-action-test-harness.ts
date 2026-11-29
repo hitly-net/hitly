@@ -40,6 +40,10 @@ export const sim = {
   invites: [] as SimInvite[],
   /** Stored resume secret per project id (fake project.credentials.resumeSecret). */
   resumeSecrets: new Map<string, string>(),
+  /** Stored active webhook signing key per project id (fake credentials.webhookSigningSecrets). */
+  webhookKeys: new Map<string, { keyId: string; secret: string }>(),
+  /** projectEvents rows committed by the journaling logProjectEvent fake. */
+  eventLog: [] as Array<{ projectId: string; type: string; message: string }>,
   /** Existing accounts by email (findUserByEmail fake). */
   usersByEmail: new Map<string, { id: string; email: string }>(),
   /** Membership rows written by the addExistingUserToWorkspace fake. */
@@ -63,6 +67,8 @@ export const sim = {
     sim.keys = new Map()
     sim.invites = []
     sim.resumeSecrets = new Map()
+    sim.webhookKeys = new Map()
+    sim.eventLog = []
     sim.usersByEmail = new Map()
     sim.memberships = []
     sim.addedMailCount = 0
@@ -122,6 +128,9 @@ export const sim = {
   seedResumeSecret(projectId: string, secret: string) {
     sim.resumeSecrets.set(projectId, secret)
   },
+  seedWebhookKey(projectId: string, secret: string, keyId = 'whk_sim') {
+    sim.webhookKeys.set(projectId, { keyId, secret })
+  },
   seedUserByEmail(email: string, user: { id: string; email: string }) {
     sim.usersByEmail.set(email, user)
   },
@@ -144,6 +153,10 @@ function isNextRedirect(error: unknown): boolean {
  * surfaces as a committed row, which is exactly what the tests forbid.
  */
 export const projectCreateFakes = {
+  async assertCreatorVerified(userId: string): Promise<void> {
+    sim.calls.push({ fn: 'assertCreatorVerified', args: { userId } })
+    if (sim.gateBlocks(userId)) throw sim.gateError()
+  },
   async insertNewProject(args: { userId: string; name: unknown; description: unknown; plugin: unknown }): Promise<string> {
     sim.calls.push({ fn: 'insertNewProject', args: { ...args } })
     const id = `prj_sim_${++sim.seq}`
@@ -229,6 +242,47 @@ export const resumeSecretFakes = {
     sim.record(`rotate-resume:${args.projectId}`, () => sim.resumeSecrets.set(args.projectId, raw))
     if (sim.gateBlocks(args.actorUserId)) throw sim.gateError()
     return { ok: true as const, resumeSecret: raw }
+  },
+}
+
+/** Fakes for lib/webhook-secret.ts rotate + active-key read, same mutant ordering. */
+export const webhookSecretFakes = {
+  async rotateProjectWebhookSecret(args: { projectId: string; actorUserId: string; overlapSeconds?: number }): Promise<
+    { error: string } | { ok: true; keyId: string; webhookSecret: string; overlapUntil: number; retainedKeys: number }
+  > {
+    sim.calls.push({ fn: 'rotateProjectWebhookSecret', args: { ...args } })
+    if (!sim.webhookKeys.has(args.projectId)) return { error: 'Project not found' }
+    const raw = `whsec_rotated_${++sim.seq}`
+    sim.record(`rotate-webhook:${args.projectId}`, () => sim.webhookKeys.set(args.projectId, { keyId: `whk_sim_${sim.seq}`, secret: raw }))
+    if (sim.gateBlocks(args.actorUserId)) throw sim.gateError()
+    return { ok: true as const, keyId: `whk_sim_${sim.seq}`, webhookSecret: raw, overlapUntil: 0, retainedKeys: 0 }
+  },
+  /**
+   * Mirror of the real read: the action hands us the (fake-loaded) credentials;
+   * tests seed via seedWebhookKey and point sim.nextRows credentials at the
+   * project id with `simProjectId`.
+   */
+  async readActiveWebhookKey(project: {
+    workspaceId: string
+    credentials: Record<string, unknown>
+  }): Promise<{ keyId: string; secret: string; createdAt: number; validUntil: number | null } | null> {
+    sim.calls.push({ fn: 'readActiveWebhookKey', args: { workspaceId: project.workspaceId } })
+    const projectId = (project.credentials as { simProjectId?: unknown } | null)?.simProjectId
+    const stored = typeof projectId === 'string' ? sim.webhookKeys.get(projectId) : undefined
+    if (!stored) return null
+    return { keyId: stored.keyId, secret: stored.secret, createdAt: 0, validUntil: null }
+  },
+}
+
+/**
+ * Journaling fake for lib/events.ts logProjectEvent: the write lands in the
+ * pending journal (like a real in-transaction insert) so a rolled-back
+ * transaction commits no audit row, and a mutant that logs BEFORE gating
+ * surfaces as a committed event row.
+ */
+export const eventFakes = {
+  async logProjectEvent(args: { projectId: string; type: string; message: string }): Promise<void> {
+    sim.record(`event:${args.type}:${args.message}`, () => sim.eventLog.push({ ...args }))
   },
 }
 

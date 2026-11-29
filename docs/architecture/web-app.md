@@ -42,7 +42,13 @@ hosted-only behavior (see [cloud.md](cloud.md)).
 - Decision dispatch: `lib/approvals.ts` records the decision, appends
   evidence (fail-closed on sink errors), then calls the plugin's `resume`.
   `ensureProjectResumeSecret` / `ensureProjectWebhookSecret` provision the
-  per-project signing credentials used by outbound callbacks.
+  per-project signing credentials used by outbound callbacks: the resume
+  secret (origin → HITLy) and the webhook signing secret (HITLy → origin
+  callback HMAC — a distinct credential, revealed/rotated on the config
+  page and copied to the origin as `HITLY_WEBHOOK_SIGNING_SECRETS`). A
+  third, separate credential — the per-registration secret on the Callbacks
+  page — authenticates deliveries to operator-registered ask callback URLs
+  (`lib/registered-callbacks.ts`).
 - Auth: Better Auth mounted at `/api/auth/[...all]` with email/password,
   email verification, MFA (TOTP + recovery codes + challenges), email change.
 
@@ -118,13 +124,31 @@ but:
   web-only action; there is no REST `/api/v1` or MCP resume-secret
   regeneration surface today, and any future one must go through the same
   chokepoint.
+- revealing or rotating a project webhook signing secret is gated the same
+  way: the gate runs in `rotateProjectWebhookSecret` (`lib/webhook-secret.ts`)
+  before the stored `webhookSigningSecrets` registry is rewritten, and in
+  the reveal action before the active key is read, so a refused rotate
+  leaves the current keys intact and a refused reveal discloses nothing.
+  Both are web-only actions on the project config page, audited as project
+  events; the raw secret is never in the page source (reveal and post-
+  rotate copy-now are the only disclosures, each an explicit admin action).
+  The webhook signing secret (HITLy → origin decision callbacks, first-party
+  `x-hitly-*` HMAC) is one of three distinct per-project credentials, next to
+  the resume secret (origin → HITLy polling) and the per-registration secret
+  on the Callbacks page (`lib/registered-callbacks.ts`, Bearer / Standard
+  Webhooks / X-Hub-Signature-256 for operator-registered ask callback URLs):
+  the origin copies the webhook signing secret as
+  `HITLY_WEBHOOK_SIGNING_SECRETS` for
+  `@hitly/plugin-http` to verify callbacks, and rotation keeps the previous
+  key verifying for a bounded overlap window while the origin picks up the
+  new value.
 - work-item notifications are suppressed for the unverified recipient: no
   decision email, no push (`lib/notify.ts`).
 - the signed-in app shell shows a banner naming what the gate holds with a
   resend-verification link; the resend reuses the existing rate-limited
   signed-in endpoint `POST /api/session/resend-email-verification`.
 - a gate-blocked web create (project, API key, invite send/resend, resume
-  secret regenerate) is NOT a
+  secret regenerate, webhook secret reveal/rotate) is NOT a
   crash: the server action returns the typed result
   `{ status: 'error', code: 'email_not_verified', message }` and the client
   renders the shared "Verify your email to continue" state with the same

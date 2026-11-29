@@ -1,10 +1,11 @@
 import { and, eq } from 'drizzle-orm'
 import { redirect } from 'next/navigation'
-import { projectApiKeys, projectMemberships, users } from '@hitly/db/schema'
+import { projectApiKeys, projectMemberships, projects, users } from '@hitly/db/schema'
 import { ProjectConfigForm } from '@/components/project-config-form'
 import { AppShell } from '@/components/app-shell'
 import { ProjectApiKeys } from '@/components/project-api-keys'
 import { ProjectResumeSecret } from '@/components/project-resume-secret'
+import { ProjectWebhookSecret } from '@/components/project-webhook-secret'
 import { ProjectTabs } from '@/components/project-tabs'
 import { TestEvidenceSink } from '@/components/test-evidence-sink'
 import { ProjectLifecyclePanel } from '@/components/project-lifecycle-panel'
@@ -16,6 +17,7 @@ import { publicOriginFields } from '@/lib/project-config'
 import { parseMastraFactoryConfig } from '@/lib/mastra-factory-config'
 import { ProjectMastraFactoryConfig } from '@/components/project-mastra-factory-config'
 import { ensureProjectResumeSecret } from '@/lib/resume-secret'
+import { ensureProjectWebhookSecret, WEBHOOK_ROTATION_OVERLAP_SECONDS } from '@/lib/webhook-secret'
 import { resumeSecretPrefix } from '@/lib/keys'
 import { requireDb, requireTenantWorkspaceId } from '@/lib/tenant'
 import { withAppTenant } from '@/lib/context'
@@ -67,6 +69,15 @@ export default async function ProjectConfigPage({ params }: { params: Promise<{ 
   const credentials = project.credentials as Record<string, unknown>
   const sinkConfig = project.evidenceSinkConfig ? await decodeTenantJson(project.workspaceId, project.evidenceSinkConfig as Record<string, unknown>) : {}
   const appUrl = process.env.BETTER_AUTH_URL ?? 'http://localhost:3001'
+  // The webhook ensure reads the RAW stored credentials and may provision a
+  // key: re-read the row so it can never rewrite credentials from the stale
+  // pre-provision copy if the resume ensure above just wrote a new secret.
+  const [freshForWebhook] = await requireDb()
+    .select({ id: projects.id, workspaceId: projects.workspaceId, credentials: projects.credentials })
+    .from(projects)
+    .where(and(eq(projects.id, id), eq(projects.workspaceId, workspaceId)))
+    .limit(1)
+  const { activeKey: webhookKey } = await ensureProjectWebhookSecret(freshForWebhook ?? loaded)
 
   return (
     <AppShell project={{ id: project.id, name: project.name }}>
@@ -142,6 +153,18 @@ export default async function ProjectConfigPage({ params }: { params: Promise<{ 
       </p>
       <ProjectResumeSecret projectId={id} secret={resumeSecret} readOnly={archived} />
 
+      <h2 className="mt-10 text-lg font-semibold">Webhook signing secret</h2>
+      <p className="mt-1 text-sm text-zinc-500">
+        HITLy HMAC-signs decision callbacks to the origin with this secret ({'HITLY_WEBHOOK_SIGNING_SECRETS'} on the
+        origin side). It is a different credential from the resume secret: origin → HITLy polls use the resume secret,
+        HITLy → origin callbacks use this one, and rotating one never affects the other. It is also not the
+        Callbacks-page registration secret, which authenticates deliveries to operator-registered ask callback URLs
+        (Bearer / Standard Webhooks / X-Hub-Signature-256). Reveal is audited. Rotating keeps the previous key
+        verifying for {Math.round(WEBHOOK_ROTATION_OVERLAP_SECONDS / 3600)}h so in-flight
+        callbacks still verify; update the origin and restart before that window closes.
+      </p>
+      <ProjectWebhookSecret projectId={id} keyId={webhookKey?.keyId ?? null} readOnly={archived} />
+
       {showLifecycle ? (
         <ProjectLifecyclePanel
           projectId={id}
@@ -153,12 +176,13 @@ export default async function ProjectConfigPage({ params }: { params: Promise<{ 
 
       <h2 className="mt-10 text-lg font-semibold">Origin .env</h2>
       <p className="mt-1 text-sm text-zinc-500">
-        Paste into the origin. Reveal or copy the resume secret above; API keys are shown once when created.
+        Paste into the origin. Reveal or copy the resume and webhook secrets above; API keys are shown once when created.
       </p>
       <pre className="mt-3 max-w-xl overflow-auto rounded-md border border-zinc-200 bg-zinc-50 p-3 text-xs dark:border-zinc-800 dark:bg-zinc-900">{`HITLY_API_URL=${appUrl}
 HITLY_PROJECT_ID=${project.id}
 HITLY_API_KEY=hitly_…
-HITLY_RESUME_SECRET=${resumeSecretPrefix(resumeSecret)}…`}</pre>
+HITLY_RESUME_SECRET=${resumeSecretPrefix(resumeSecret)}…
+HITLY_WEBHOOK_SIGNING_SECRETS=whsec_…`}</pre>
     </AppShell>
   )
   })
