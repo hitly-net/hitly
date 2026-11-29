@@ -23,7 +23,9 @@ function cardResult(overrides: Record<string, unknown> = {}) {
     settingsPath: SETTINGS_BASE_PATH,
     status: 'connected',
     label: 'Connected',
-    detail: 'https://hitly.example.com \u00B7 prj_1',
+    hitlyBaseUrl: 'https://hitly.example.com',
+    projectId: 'prj_672a1234abcd543e',
+    detail: 'https://hitly.example.com \u00B7 prj_672a1234abcd543e',
     ...overrides,
   }
 }
@@ -58,10 +60,10 @@ async function boot(
   win.console.warn = (...args: unknown[]) => warns.push(args)
   win.fetch = async (url: string) => {
     fetchCalls.push(String(url))
-    if (String(url).endsWith('/cards/api')) {
+    if (String(url).includes('/cards/api')) {
       return { ok: true, status: 200, json: async () => ({ cards }) }
     }
-    if (String(url).endsWith('/panel')) {
+    if (String(url).includes('/panel')) {
       const status = options.panelStatus ?? 200
       return {
         ok: status < 400,
@@ -77,8 +79,8 @@ async function boot(
     document: dom.window.document,
     fetchCalls,
     warns,
-    renderCount: () => dom.window.document.querySelectorAll('.hitly-connection-card').length,
-    fetchCards: () => fetchCalls.filter((url) => url.endsWith('/cards/api')).length,
+    renderCount: () => dom.window.document.querySelectorAll('[data-slot="settings-item"]').length,
+    fetchCards: () => fetchCalls.filter((url) => url.includes('/cards/api')).length,
     openButton: () => dom.window.document.querySelector('[data-hitly-open-settings]') ?? undefined,
     settingsChanged: () => {
       // What settings-app does after a save: the event the bootstrap listens for,

@@ -54,7 +54,7 @@ export function createHitlyConnectionCard(deps: HitlyCardDeps): ConnectionCard {
     id: HITLY_CARD_ID,
     name: 'HITLy',
     description: 'Human-in-the-loop gates for planning, review, and questions.',
-    icon: '🤝',
+    // No glyph: the Connections bootstrap draws the HITLy mark for this card.
     settingsPath: deps.settingsPath ?? SETTINGS_BASE_PATH,
     order: 10,
     status: (context) => statusFor(context, deps),
