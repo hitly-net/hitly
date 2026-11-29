@@ -162,6 +162,35 @@ export function extractFactoryProjectId(request: Request): string | undefined {
   }
 }
 
+/**
+ * Fallback factory id for callbacks still posted to the legacy bare resume
+ * URL (#223): HITLy echoes the approval's gate metadata on the callback body,
+ * so the body names the factory whose connection must authenticate the
+ * signature. This value is UNTRUSTED until the HMAC verifies — a forged id
+ * only selects which saved connection's secret and bearer are checked, and
+ * the per-approval bearer plus the cross-factory guard still have to pass.
+ */
+export function factoryProjectIdFromCallbackBody(rawBody: string): string | undefined {
+  try {
+    const parsed = JSON.parse(rawBody) as { metadata?: Record<string, unknown> }
+    const value = parsed?.metadata?.[METADATA_KEYS.projectId]
+    return typeof value === 'string' && value ? value : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** The HITLy callback `error` field for telemetry, with a safe default. */
+async function rejectionReason(response: Response): Promise<string> {
+  try {
+    const body = (await response.clone().json()) as { error?: unknown }
+    if (typeof body?.error === 'string' && body.error) return body.error
+  } catch {
+    // body wasn't JSON — the status still tells us enough
+  }
+  return 'unauthorized'
+}
+
 const VALID_GATES: readonly Gate[] = ['plan', 'review', 'ask_user']
 
 function snapshotFromDispatch(cmd: import('./resume.ts').ResumeDispatch): ApprovalSnapshot | null {
@@ -306,7 +335,12 @@ export class HitlyMastraFactoryPlugin {
 
   private async handleResume(request: Request): Promise<Response> {
     const rawBody = await request.text()
-    const factoryProjectId = extractFactoryProjectId(request)
+    // The factory id arrives either as the URL segment or — for callbacks
+    // still posted to the legacy bare resume URL — in the callback body's
+    // gate metadata (#223). Whenever we know the factory id and a registry is
+    // wired, the connection MUST come from the registry: the deployment env
+    // config is never a silent HMAC fallback for a known factory.
+    const factoryProjectId = extractFactoryProjectId(request) ?? factoryProjectIdFromCallbackBody(rawBody)
     let conn: ResolvedConnection | null = null
     if (factoryProjectId && this.options.registry) {
       conn = await this.options.registry.resolveByFactoryProjectId(factoryProjectId)
@@ -357,9 +391,19 @@ export class HitlyMastraFactoryPlugin {
       config: conn ? conn.config : this.options.config,
       deps,
     })
-    if (conn && this.options.registry && response.ok) {
+    if (conn && this.options.registry) {
+      // Callback telemetry (#223): "Last callback" must show that HITLy
+      // reached us even when we rejected the callback — a wrong stored
+      // signing secret previously left the field empty forever. Only 401s
+      // that carried a bearer are recorded, so anonymous probes can't
+      // hammer the settings store.
       try {
-        await this.options.registry.touchCallback(conn.orgId, conn.factoryProjectId)
+        if (response.ok) {
+          await this.options.registry.touchCallback(conn.orgId, conn.factoryProjectId)
+        } else if (response.status === 401 && request.headers.get('authorization')) {
+          const reason = await rejectionReason(response)
+          await this.options.registry.touchCallback(conn.orgId, conn.factoryProjectId, `callback rejected: ${reason}`)
+        }
       } catch {
         // Status telemetry only.
       }

@@ -185,13 +185,39 @@ export class HitlyConnectionRegistry {
     return null
   }
 
-  /** Resume-route lookup: the URL carries only the factoryProjectId. */
+  /**
+   * Resume-route lookup: the URL carries only the factoryProjectId.
+   * Resolution order (#223): directory rows → saved-settings scan → env
+   * fallback last. The scan matters because a missing or stale reverse-lookup
+   * row must never hide a saved Settings connection behind env secrets, and
+   * every storage read is guarded so a storage hiccup degrades to the next
+   * tier instead of throwing (a resume route 500 would hide the connection
+   * just as badly).
+   */
   async resolveByFactoryProjectId(factoryProjectId: string): Promise<ResolvedConnection | null> {
-    const rows = await this.deps.directory.listByTarget(directoryTargetKeyFor(factoryProjectId))
-    for (const row of rows) {
-      const conn = await this.resolve(row.orgId, factoryProjectId)
-      if (conn && conn.source === 'saved') return conn
+    let rows: Array<{ id: string; orgId: string }> = []
+    try {
+      rows = await this.deps.directory.listByTarget(directoryTargetKeyFor(factoryProjectId))
+    } catch (error) {
+      this.deps.log?.('warn', 'hitly: connection directory lookup failed', {
+        factoryProjectId,
+        message: String(error),
+      })
     }
+    for (const row of rows) {
+      try {
+        const conn = await this.resolve(row.orgId, factoryProjectId)
+        if (conn && conn.source === 'saved') return conn
+      } catch (error) {
+        this.deps.log?.('warn', 'hitly: saved connection lookup failed', {
+          factoryProjectId,
+          orgId: row.orgId,
+          message: String(error),
+        })
+      }
+    }
+    const scanned = await this.resolveSavedFromSettingsScan(factoryProjectId)
+    if (scanned) return scanned
     if (this.deps.envConfig && envFallbackCovers(this.deps.envFallback, factoryProjectId)) {
       const project = (await this.safeListAllProjects()).find((p) => p.id === factoryProjectId)
       return {
@@ -204,6 +230,30 @@ export class HitlyConnectionRegistry {
       }
     }
     return null
+  }
+
+  /**
+   * Saved-settings scan (#223): the settings store has no enumerate API, so
+   * locate the factory's org via the project list and read its encrypted row
+   * directly — the same join the settings page performs. Only `saved` rows
+   * qualify here; env fallback stays the caller's last tier.
+   */
+  private async resolveSavedFromSettingsScan(factoryProjectId: string): Promise<ResolvedConnection | null> {
+    const project = (await this.safeListAllProjects()).find((p) => p.id === factoryProjectId)
+    if (!project) return null
+    try {
+      const conn = await this.resolve(project.orgId, factoryProjectId)
+      if (!conn || conn.source !== 'saved') return null
+      conn.factoryName = project.name
+      return conn
+    } catch (error) {
+      this.deps.log?.('warn', 'hitly: saved connection scan failed', {
+        factoryProjectId,
+        orgId: project.orgId,
+        message: String(error),
+      })
+      return null
+    }
   }
 
   /** Persist (encrypted) connection + non-secret directory row; invalidates the client cache. */
@@ -292,9 +342,17 @@ export class HitlyConnectionRegistry {
     return out
   }
 
-  /** Per-connection status write for resume callbacks (best-effort). */
-  async touchCallback(orgId: string, factoryProjectId: string): Promise<void> {
-    await this.patchStatus(orgId, factoryProjectId, { lastCallbackAt: new Date().toISOString(), lastError: null })
+  /**
+   * Per-connection status write for resume callbacks (best-effort). Always
+   * stamps `lastCallbackAt`; pass `error` to record a REJECTED callback
+   * (#223) so a wrong signing secret surfaces in the UI instead of leaving
+   * "Last callback" silently empty.
+   */
+  async touchCallback(orgId: string, factoryProjectId: string, error?: string): Promise<void> {
+    await this.patchStatus(orgId, factoryProjectId, {
+      lastCallbackAt: new Date().toISOString(),
+      lastError: error ? error.slice(0, 500) : null,
+    })
   }
 
   /** Per-connection status write for worker/callback failures (best-effort). */

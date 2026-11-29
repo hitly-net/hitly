@@ -440,7 +440,7 @@ async function openPlanApproval(t: ReturnType<typeof makeRegistryPlugin>) {
 
 function resumeRequest(
   body: Record<string, unknown>,
-  opts: { secret?: string; bearer?: string | null; eventId?: string; factoryProjectId?: string } = {},
+  opts: { secret?: string; bearer?: string | null; eventId?: string; factoryProjectId?: string | null } = {},
 ) {
   const rawBody = JSON.stringify(body)
   const timestamp = Math.floor(Date.now() / 1000)
@@ -450,8 +450,9 @@ function resumeRequest(
   headers.set(HEADER_SIGNATURE, signBody(opts.secret ?? FACTORY_SECRET, timestamp, rawBody))
   headers.set(HEADER_EVENT_ID, opts.eventId ?? (body.event_id as string) ?? 'evt_r1')
   headers.set(HEADER_KEY_ID, 'key_1')
-  const fpid = opts.factoryProjectId ?? 'fproj_1'
-  return new Request(`https://factory.example.com${RESUME_PATH}/${fpid}`, { method: 'POST', headers, body: rawBody })
+  // factoryProjectId: null = legacy bare resume URL, string = :factoryProjectId route.
+  const path = opts.factoryProjectId === null ? RESUME_PATH : `${RESUME_PATH}/${opts.factoryProjectId ?? 'fproj_1'}`
+  return new Request(`https://factory.example.com${path}`, { method: 'POST', headers, body: rawBody })
 }
 
 function planAuthorityMetadata(factoryProjectId = 'fproj_1'): Record<string, unknown> {
@@ -574,6 +575,101 @@ test('registry: disconnect stops new asks immediately', async () => {
   await openPlanApproval(t)
   assert.equal(t.globalClient.created.length, 0)
   assert.equal(t.factoryClient()?.created.length ?? 0, 0)
+})
+
+// ─── Registry mode: resume must never fall back to env secrets (#223) ────────
+
+type StatusRow = { lastCallbackAt?: string | null; lastError?: string | null }
+const statusRowOf = (t: ReturnType<typeof makeRegistryPlugin>) =>
+  t.settingsRows.get('org_1|factory:fproj_1') as StatusRow
+
+test('registry: resume verifies with the SAVED secret when the directory row is gone and env fallback covers the factory (#223)', async () => {
+  const t = makeRegistryPlugin({ envFallback: 'all' })
+  await t.connect()
+  await openPlanApproval(t)
+  // The non-secret reverse-lookup index is lost; the encrypted Settings row
+  // remains. Env fallback covers this factory — it must NOT win.
+  t.directoryRows.length = 0
+  const fc = t.factoryClient()!
+  const body = fc.created[0]!.body as Record<string, unknown>
+  fc.approvals = { apv_1: { id: 'apv_1', status: 'decided', decision: 'accept', metadata: planAuthorityMetadata() } }
+  const claim = { id: 'apv_1', event_id: 'evt_env', type: 'decided', cbAuthToken: body.cbAuthToken }
+  const envSigned = await t.resumeRoute().handler(resumeRequest(claim, { secret: baseEnv.HITLY_WEBHOOK_SIGNING_SECRETS }))
+  assert.equal(envSigned.status, 401, 'deployment env secrets must not authenticate a saved connection')
+  const savedSigned = await t.resumeRoute().handler(resumeRequest({ ...claim, event_id: 'evt_saved' }))
+  assert.equal(savedSigned.status, 200)
+  assert.equal(t.parked.length, 1)
+  const row = statusRowOf(t)
+  assert.ok(row.lastCallbackAt, 'the delivered callback stamps Last callback')
+  assert.equal(row.lastError, null, 'a successful callback clears the earlier rejection')
+})
+
+test('registry: callback to the bare resume URL resolves the saved connection from body metadata (#223)', async () => {
+  const t = makeRegistryPlugin({ envFallback: 'all' })
+  await t.connect()
+  await openPlanApproval(t)
+  t.directoryRows.length = 0
+  const fc = t.factoryClient()!
+  const body = fc.created[0]!.body as Record<string, unknown>
+  fc.approvals = { apv_1: { id: 'apv_1', status: 'decided', decision: 'accept', metadata: planAuthorityMetadata() } }
+  const bareRoute = () => t.plugin.routes!({} as never).find((r) => r.path === RESUME_PATH)!
+  // HITLy echoes the approval's gate metadata on the callback: that names the
+  // factory, so the registry (never the env config) must resolve it.
+  const claim = { id: 'apv_1', event_id: 'evt_bare', type: 'decided', cbAuthToken: body.cbAuthToken, metadata: planAuthorityMetadata() }
+  const envSigned = await bareRoute().handler(resumeRequest(claim, { secret: baseEnv.HITLY_WEBHOOK_SIGNING_SECRETS, factoryProjectId: null }))
+  assert.equal(envSigned.status, 401, 'even on the legacy URL, env secrets never authenticate a known factory')
+  const savedSigned = await bareRoute().handler(resumeRequest({ ...claim, event_id: 'evt_bare_ok' }, { factoryProjectId: null }))
+  assert.equal(savedSigned.status, 200)
+  assert.equal(t.parked.length, 1, 'the decision dispatched through the saved connection')
+})
+
+test('registry: a signature-rejected callback still records Last callback with the reason (#223)', async () => {
+  const t = makeRegistryPlugin()
+  await t.connect()
+  await openPlanApproval(t)
+  const fc = t.factoryClient()!
+  const body = fc.created[0]!.body as Record<string, unknown>
+  fc.approvals = { apv_1: { id: 'apv_1', status: 'decided', decision: 'accept', metadata: planAuthorityMetadata() } }
+  const res = await t.resumeRoute().handler(
+    resumeRequest({ id: 'apv_1', event_id: 'evt_bad', type: 'decided', cbAuthToken: body.cbAuthToken }, { secret: 'whsec_wrong' }),
+  )
+  assert.equal(res.status, 401)
+  assert.equal(t.parked.length, 0)
+  const row = statusRowOf(t)
+  assert.ok(row.lastCallbackAt, 'a rejected callback must still prove HITLy reached us')
+  assert.match(String(row.lastError), /callback rejected: invalid_signature/)
+})
+
+test('registry: anonymous resume probes are rejected without touching callback telemetry (#223)', async () => {
+  const t = makeRegistryPlugin()
+  await t.connect()
+  await openPlanApproval(t)
+  const fc = t.factoryClient()!
+  const body = fc.created[0]!.body as Record<string, unknown>
+  const res = await t.resumeRoute().handler(
+    resumeRequest({ id: 'apv_1', event_id: 'evt_anon', type: 'decided', cbAuthToken: body.cbAuthToken }, { bearer: null }),
+  )
+  assert.equal(res.status, 401)
+  const row = statusRowOf(t)
+  assert.equal(row.lastCallbackAt ?? null, null, 'anonymous probes must not spam the settings store')
+  assert.equal(row.lastError ?? null, null)
+})
+
+test('registry: bare resume without usable body metadata keeps the legacy env-config wiring', async () => {
+  const t = makeRegistryPlugin({ envFallback: 'all' })
+  await openPlanApproval(t) // env-fallback factory, no saved connection
+  assert.equal(t.envClient()?.created.length, 1, 'the ask went out through the env-fallback connection')
+  const body = t.envClient()!.created[0]!.body as Record<string, unknown>
+  // conn-less (legacy) resume reads authority through the plugin-level client.
+  t.globalClient.approvals = { apv_1: { id: 'apv_1', status: 'decided', decision: 'accept', metadata: planAuthorityMetadata('fproj_1') } }
+  const bare = t.plugin.routes!({} as never).find((r) => r.path === RESUME_PATH)!
+  // No factory id in the URL and none in the body: pre-#223 wiring is kept
+  // for hosts that never adopted the per-factory URL.
+  const res = await bare.handler(
+    resumeRequest({ id: 'apv_1', event_id: 'evt_legacy', type: 'decided', cbAuthToken: body.cbAuthToken }, { secret: baseEnv.HITLY_WEBHOOK_SIGNING_SECRETS, factoryProjectId: null }),
+  )
+  assert.equal(res.status, 200)
+  assert.equal(t.parked.length, 1)
 })
 
 // ─── Registry mode: per-connection reconciliation (#211 Phase 4) ─────────────
