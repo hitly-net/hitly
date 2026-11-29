@@ -51,15 +51,43 @@ test('it finds the Connections screen by selector first, heading text second', (
 })
 
 test('untrusted card text reaches the DOM as text, never as markup', () => {
-  assert.ok(!/innerHTML|outerHTML|document\.write|insertAdjacentHTML/.test(script), 'no HTML sinks at all')
+  // Exactly one HTML sink is allowed: the settings sheet's fragment, which is
+  // this plugin's own org-admin-gated, secret-free markup (settings-ui.ts).
+  const sinks = script.match(/\.innerHTML/g) ?? []
+  assert.equal(sinks.length, 1, 'only the trusted panel fragment is parsed as markup')
+  assert.match(script, /body\.innerHTML = markup;/)
+  assert.ok(!/outerHTML|document\.write|insertAdjacentHTML/.test(script), 'no other HTML sinks')
   assert.match(script, /node\.textContent = text == null \? '' : String\(text\)/)
   assert.match(script, /name\.textContent = card\.name \|\| card\.id/, 'the name falls back to the id, still as text')
   assert.match(script, /status\.textContent = card\.label \|\| card\.status/)
 })
 
-test('the settings link is only rendered when the server supplied a path', () => {
-  assert.match(script, /if \(card\.settingsPath\) \{[\s\S]*?link\.href = card\.settingsPath/)
+test('the card name is the house wordmark when the server says HITLy', () => {
+  // Built from nodes, like the React HitlyWordmark: HITL + a subscript italic y.
+  assert.match(script, /if \(String\(card\.name \|\| ''\) === BRAND\) appendWordmark\(name, BRAND\)/)
+  assert.match(script, /document\.createElement\('sub'\)/)
+  assert.match(script, /hitly-brand-y/)
+  assert.match(script, /setAttribute\('aria-label', label\)/, 'the mark still reads as the product name to a screen reader')
+})
+
+test('Open settings opens a sheet in place, with the page as its fallback', () => {
+  assert.match(script, /if \(card\.settingsPath\) \{[\s\S]*?document\.createElement\('button'\)/, 'a real button, so it is keyboard-operable')
+  assert.match(script, /setAttribute\('data-settings-href', String\(card\.settingsPath\)\)/, 'the page path is kept as the fallback')
   assert.ok(!script.includes('href="#"'), 'no dead link is rendered for a card without a settings page')
+  assert.match(script, /setAttribute\('role', 'dialog'\)/)
+  assert.match(script, /setAttribute\('aria-modal', 'true'\)/)
+  assert.match(script, /OPT\.basePath \+ '\/panel'/, 'the sheet content comes from the gated panel endpoint')
+  assert.match(script, /event\.key === 'Escape'/, 'Esc closes it')
+  assert.match(script, /event\.target === host\) closeSheet\(\)/, 'a backdrop click closes it')
+  assert.match(script, /setAttribute\('aria-label', 'Close settings'\)/, 'and there is a visible close control')
+  assert.match(script, /globalThis\.location\.assign\(href\)/, 'a failed fetch falls back to opening the page')
+})
+
+test('a save in the sheet refreshes the card statuses without a reload', () => {
+  assert.match(script, /var CHANGED_EVENT = 'hitly-settings-changed'/)
+  assert.match(script, /document\.addEventListener\(CHANGED_EVENT, onSettingsChanged\)/)
+  assert.match(script, /function onSettingsChanged\(\)[\s\S]*?lastCards = null/, 'the cached statuses are dropped')
+  assert.ok(!script.includes('location.reload'), 'the Factory SPA is never reloaded from the card')
 })
 
 test('every host-page interaction is guarded, so a broken observer cannot take Factory down', () => {

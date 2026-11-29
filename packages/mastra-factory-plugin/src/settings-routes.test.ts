@@ -154,6 +154,7 @@ function makeSetup(opts: SetupOptions = {}) {
 
 for (const [label, path, method] of [
   ['page', SETTINGS_BASE_PATH, 'GET'],
+  ['panel', `${SETTINGS_BASE_PATH}/panel`, 'GET'],
   ['api', `${SETTINGS_BASE_PATH}/api`, 'GET'],
   ['cards', `${SETTINGS_BASE_PATH}/cards/api`, 'GET'],
   ['connect', `${SETTINGS_BASE_PATH}/connect`, 'POST'],
@@ -171,6 +172,7 @@ test('settings: non-admin gets 403 on every route', async () => {
   const t = makeSetup({ admin: false })
   for (const [method, path] of [
     ['GET', SETTINGS_BASE_PATH],
+    ['GET', `${SETTINGS_BASE_PATH}/panel`],
     ['GET', `${SETTINGS_BASE_PATH}/api`],
     ['GET', `${SETTINGS_BASE_PATH}/cards/api`],
     ['POST', `${SETTINGS_BASE_PATH}/connect`],
@@ -459,4 +461,62 @@ test('boot.js: 404 while the Factory UI patch is switched off', async () => {
   } finally {
     delete process.env.HITLY_FACTORY_UI_PATCH
   }
+})
+
+// ─── sheet fragment and client script (hitly-net/hitly#221) ──────────────────
+
+test('panel: same org-admin gate as the page', async () => {
+  const anonymous = makeSetup()
+  assert.equal((await anonymous.call('GET', `${SETTINGS_BASE_PATH}/panel`, { anon: true })).status, 401)
+  const noAuth = makeSetup({ withAuth: false })
+  assert.equal((await noAuth.call('GET', `${SETTINGS_BASE_PATH}/panel`)).status, 503)
+})
+
+test('panel: injectable fragment, not a document, and secret-free', async () => {
+  const t = makeSetup()
+  await t.connect()
+  const res = await t.call('GET', `${SETTINGS_BASE_PATH}/panel`)
+  assert.equal(res.status, 200)
+  assert.match(res.response.headers.get('content-type') ?? '', /text\/html/)
+  assert.ok(res.body.includes('data-hitly-mode="panel"'), 'sheet content, not a page')
+  assert.ok(!res.body.includes('<!doctype'), 'no document wrapper for the dialog to inject')
+  assert.ok(!res.body.includes('<header'), 'the dialog supplies its own title')
+  assert.ok(res.body.includes('••••1234'), 'the masked key still shows')
+  assert.ok(!res.body.includes(SECRET_API_KEY) && !res.body.includes(SECRET_SIGNING), 'never the secrets themselves')
+})
+
+test('panel: ?factoryProjectId= preselects the factory the card was opened from', async () => {
+  const t = makeSetup()
+  const res = await t.call('GET', `${SETTINGS_BASE_PATH}/panel?factoryProjectId=fproj_1`)
+  assert.ok(res.body.includes('value="fproj_1" selected'), 'the select is preselected')
+  assert.ok(res.body.includes('value="fproj_1"'), 'and the manual field is prefilled')
+})
+
+test('panel: an anonymous visitor never sees the connection list', async () => {
+  const t = makeSetup()
+  await t.connect()
+  const res = await t.call('GET', `${SETTINGS_BASE_PATH}/panel`, { anon: true })
+  assert.equal(res.status, 401)
+  assert.ok(!res.body.includes('data-hitly-row'), 'no connection data in the response')
+})
+
+test('page: the standalone document is themed and self-sufficient', async () => {
+  const t = makeSetup()
+  const res = await t.call('GET', SETTINGS_BASE_PATH)
+  assert.ok(res.body.includes('<meta name="viewport"'), 'mobile layout is possible at all')
+  assert.ok(res.body.includes('mastracode.theme'), 'the Factory theme mode is mirrored before paint')
+  assert.ok(res.body.includes(':where(html.light){'), 'with mirrored light-theme tokens')
+  assert.ok(res.body.includes(`${SETTINGS_BASE_PATH}/settings-app.js`), 'behaviour is loaded, not inlined')
+  assert.ok(!res.body.includes('confirm('), 'no native dialogs')
+})
+
+test('settings-app.js: public javascript, no-store, pointed at the settings base', async () => {
+  const t = makeSetup()
+  const res = await t.call('GET', `${SETTINGS_BASE_PATH}/settings-app.js`)
+  assert.equal(res.status, 200)
+  assert.match(res.response.headers.get('content-type') ?? '', /javascript/)
+  assert.equal(res.response.headers.get('cache-control'), 'no-store', 'the patch is removable at runtime')
+  assert.ok(res.body.includes(SETTINGS_BASE_PATH))
+  const anon = await t.call('GET', `${SETTINGS_BASE_PATH}/settings-app.js`, { anon: true })
+  assert.equal(anon.status, 200, 'static code is not admin-gated; the endpoints it calls are')
 })
