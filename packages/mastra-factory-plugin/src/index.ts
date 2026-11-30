@@ -11,12 +11,20 @@ import {
   type GateStateStore,
 } from './gate-state.ts'
 import { HitlyReconciler, type OpenApproval } from './worker.ts'
+import { cbTokenMatches, createMemoryCbTokenStore, hashCbToken, type CbTokenStore } from './cb-tokens.ts'
 import type { FactoryProjectLister, HitlyConnectionRegistry, ResolvedConnection } from './connections.ts'
 import { buildSettingsRoutes, type SettingsRouteAuth } from './settings-routes.ts'
 import { registerHitlyConnectionCard } from './hitly-connection-card.ts'
 import type { ApprovalSnapshot, Gate, PluginRuntimeConfig } from './types.ts'
 
 export { DEFAULT_POLL_INTERVAL_MS, parseRuntimeConfig, parseDeploymentConfig, type HitlyDeploymentConfig } from './config.ts'
+export {
+  createMemoryCbTokenStore,
+  hashCbToken,
+  cbTokenMatches,
+  DEFAULT_CB_TOKEN_MAX,
+  type CbTokenStore,
+} from './cb-tokens.ts'
 
 // Interim Factory Connections card registry (hitly-net/hitly#218). Other
 // plugins register their own card with these until upstream ships the
@@ -91,6 +99,14 @@ export interface HitlyPluginOptions {
    * a restart; the default is process-local.
    */
   gateStore?: GateStateStore
+  /**
+   * Per-approval resume-callback bearer hashes (the cbAuthToken generated at
+   * create). The Factory host wires a durable store so decision callbacks —
+   * including HITLy's Retry Resume of a failed_resume approval — still
+   * authenticate after a restart (hitly-net/hitly#224); the default is
+   * process-local. Stores only SHA-256 hashes, never the bearer itself.
+   */
+  cbTokenStore?: CbTokenStore
   /**
    * Which Factory surface answered a gate (`ui` | `mcp` | `auto-approve`). The
    * resumed tool output carries no channel metadata, so the host supplies it
@@ -239,11 +255,12 @@ export class HitlyMastraFactoryPlugin {
   private readonly seenEvents = new Map<string, number>()
   private readonly appliedDecisions = new Set<string>()
   private readonly openApprovals = new Map<string, OpenApproval>()
-  /** approvalId → cbAuthToken generated at create, verified on resume callbacks. */
-  private readonly cbAuthTokens = new Map<string, string>()
-  /** runId → generated token held between create start and create resolve. */
+  /** runId → generated token held between create start and create resolve;
+   *  once HITLy assigns the approval id the hash goes to `cbTokenStore`. */
   private readonly pendingCbAuthTokens = new Map<string, string>()
   private readonly gateStore: GateStateStore
+  /** approvalId → SHA-256 of the resume-callback bearer, durable via the host. */
+  private readonly cbTokenStore: CbTokenStore
   /** Per-gate-key serialization of observer passes: the resume pass must see
    *  the record the suspend pass wrote. */
   private readonly observerQueue = new Map<string, Promise<void>>()
@@ -257,6 +274,7 @@ export class HitlyMastraFactoryPlugin {
     this.gates = { ...options.config.gates, ...(options.gateOverrides ?? {}) }
     this.mergeAfterAccept = options.mergeAfterAcceptOverride ?? options.config.mergeAfterAccept
     this.gateStore = options.gateStore ?? createMemoryGateStateStore()
+    this.cbTokenStore = options.cbTokenStore ?? createMemoryCbTokenStore()
     // Interim Settings → Connections card (hitly-net/hitly#218) until upstream
     // ships the extension point (#211). Status is resolved lazily, so the card
     // is right whether the registry came in with these options or arrived later
@@ -364,7 +382,8 @@ export class HitlyMastraFactoryPlugin {
         check: (eventId) => this.seenEvents.has(eventScope + eventId),
         remember: (eventId) => this.remember(this.seenEvents, eventScope + eventId),
       },
-      bearerFor: (approvalId) => this.cbAuthTokens.get(approvalId),
+      verifyBearer: async (approvalId, bearer) =>
+        cbTokenMatches(bearer, await this.cbTokenStore.lookupHash(approvalId)),
       fetchApprovalState: async (approvalId) => {
         if (!client.getApproval) throw Object.assign(new Error('no approval read path'), { status: 502 })
         const state = await client.getApproval(approvalId)
@@ -582,7 +601,13 @@ export class HitlyMastraFactoryPlugin {
       )
       const token = this.pendingCbAuthTokens.get(request.runId)
       this.pendingCbAuthTokens.delete(request.runId)
-      if (token) this.cbAuthTokens.set(ref.id, token)
+      if (token) {
+        // Hand the hash to the (durable, via the host) token store keyed by
+        // the approval id HITLy assigned, so resume callbacks — and Retry
+        // Resume of a failed_resume item — still authenticate after a
+        // restart (#224). The store degrades to memory-only internally.
+        await this.cbTokenStore.remember(ref.id, hashCbToken(token), conn?.orgId ?? session.orgId)
+      }
       this.openApprovals.set(this.openKey(conn, ref.id), {
         approvalId: ref.id,
         gate,
@@ -675,7 +700,7 @@ export class HitlyMastraFactoryPlugin {
     })
     if (outcome !== 'retry') {
       this.openApprovals.delete(this.openKey(conn, record.approvalId))
-      this.cbAuthTokens.delete(record.approvalId)
+      await this.cbTokenStore.forget(record.approvalId)
     }
     return outcome
   }
@@ -754,7 +779,7 @@ export class HitlyMastraFactoryPlugin {
       listOpen: () => [...this.openApprovals.values()],
       closeOpen: (approvalId) => {
         this.openApprovals.delete(this.openKey(undefined, approvalId))
-        this.cbAuthTokens.delete(approvalId)
+        void this.cbTokenStore.forget(approvalId).catch(() => {})
       },
       getApproval: async (approvalId) => {
         if (!this.options.client.getApproval) throw Object.assign(new Error('no approval read path'), { status: 502 })
@@ -833,7 +858,7 @@ export class HitlyMastraFactoryPlugin {
             .map(([, entry]) => entry),
         closeOpen: (approvalId) => {
           this.openApprovals.delete(`${prefix}${approvalId}`)
-          this.cbAuthTokens.delete(approvalId)
+          void this.cbTokenStore.forget(approvalId).catch(() => {})
         },
         getApproval: async (approvalId) => {
           if (!client.getApproval) throw Object.assign(new Error('no approval read path'), { status: 502 })

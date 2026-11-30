@@ -11,6 +11,7 @@ import type { FactoryIntegration, IntegrationContext } from '@mastra/factory/int
 import type { ApplySeams, HitlyPluginOptions, SessionTargetSeams } from './index.ts'
 import { HitlyMastraFactoryPlugin } from './index.ts'
 import { createMemoryGateStateStore, type GateRecord, type GateStateStore } from './gate-state.ts'
+import { createMemoryCbTokenStore, type CbTokenStore } from './cb-tokens.ts'
 import { HitlyClient } from './hitly-client.ts'
 import { attemptSquashMerge, createGitHubApi, parsePrUrl } from './merge.ts'
 import {
@@ -161,6 +162,109 @@ export function createSubscriptionGateStateStore(
         log?.('warn', 'hitly gate store: durable write failed, memory only until the next save', {
           key: record.key,
           status: record.status,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    },
+  }
+}
+
+/** Row shape persisted under `hitly-cb:` targets. Only ever the hash. */
+interface CbTokenRow {
+  approvalId: string
+  tokenHash: string
+  orgId?: string
+  createdAt: string
+}
+
+const CB_TARGET_PREFIX = 'hitly-cb:'
+
+/**
+ * Durable per-approval callback-bearer store over the host's generic
+ * integration storage, keyed by HITLy approval id — the only key a resume
+ * callback carries (hitly-net/hitly#224). Same shape as the gate store:
+ * in-process memory in front, rows under `hitly-cb:${approvalId}` behind,
+ * writes create the new row before deleting the old (duplicates read as the
+ * newest, never a gap), and storage failures degrade to memory-only.
+ *
+ * Rows hold the SHA-256 hash of the bearer, never the bearer itself: a
+ * reader of Factory storage cannot replay a decision callback with it.
+ */
+export function createSubscriptionCbTokenStore(
+  ref: HostContextRef,
+  log?: (level: string, message: string, meta?: Record<string, unknown>) => void,
+): CbTokenStore {
+  const memory = createMemoryCbTokenStore()
+
+  function handle(): SubscriptionHandle | null {
+    const storage = ref.current?.storage as { generic?: { subscriptions?: unknown } } | undefined
+    return (storage?.generic?.subscriptions as SubscriptionHandle | undefined) ?? null
+  }
+
+  return {
+    async remember(approvalId: string, tokenHash: string, orgId?: string): Promise<void> {
+      await memory.remember(approvalId, tokenHash)
+      const subscriptions = handle()
+      if (!subscriptions) return
+      if (!orgId) {
+        // No org to attach the row to (single-project wiring without a
+        // session org): memory-only, i.e. today's behavior.
+        log?.('debug', 'hitly cb store: no org for approval, not persisted', { approvalId })
+        return
+      }
+      const targetKey = `${CB_TARGET_PREFIX}${approvalId}`
+      try {
+        const existing = await subscriptions.listByTarget(targetKey)
+        await subscriptions.create({
+          orgId,
+          targetKey,
+          status: 'active',
+          data: { approvalId, tokenHash, orgId, createdAt: new Date().toISOString() } satisfies CbTokenRow,
+        })
+        for (const row of existing) await subscriptions.delete(row.id)
+      } catch (error) {
+        log?.('warn', 'hitly cb store: durable write failed, memory only', {
+          approvalId,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
+    },
+
+    async lookupHash(approvalId: string): Promise<string | null> {
+      const local = await memory.lookupHash(approvalId)
+      if (local) return local
+      const subscriptions = handle()
+      if (!subscriptions) return null
+      try {
+        const rows = await subscriptions.listByTarget(`${CB_TARGET_PREFIX}${approvalId}`)
+        let best: SubscriptionRow | undefined
+        for (const row of rows) {
+          if (!best || (row.updatedAt && best.updatedAt && row.updatedAt > best.updatedAt)) best = row
+        }
+        const stored = best?.data as CbTokenRow | undefined
+        // Trust only the row data over the (callback-supplied) target key.
+        if (!stored || stored.approvalId !== approvalId || typeof stored.tokenHash !== 'string') return null
+        await memory.remember(approvalId, stored.tokenHash)
+        return stored.tokenHash
+      } catch (error) {
+        log?.('warn', 'hitly cb store: durable read failed, using memory only', {
+          approvalId,
+          error: error instanceof Error ? error.message : String(error),
+        })
+        return null
+      }
+    },
+
+    async forget(approvalId: string): Promise<void> {
+      await memory.forget(approvalId)
+      const subscriptions = handle()
+      if (!subscriptions) return
+      try {
+        const rows = await subscriptions.listByTarget(`${CB_TARGET_PREFIX}${approvalId}`)
+        for (const row of rows) await subscriptions.delete(row.id)
+      } catch (error) {
+        log?.('warn', 'hitly cb store: durable delete failed', {
+          approvalId,
           error: error instanceof Error ? error.message : String(error),
         })
       }
@@ -399,8 +503,11 @@ export function createHitlyIntegration(options: HitlyIntegrationOptions): HitlyM
     applySeams,
     attemptMerge,
     // Durable by default: gate state survives a restart through the host's
-    // integration storage, with a memory layer in front.
+    // integration storage, with a memory layer in front. Same for the
+    // per-approval resume-callback bearer hashes (#224), so decision
+    // callbacks and Retry Resume still authenticate after a restart.
     gateStore: options.gateStore ?? createSubscriptionGateStateStore(hostRef, options.log),
+    cbTokenStore: options.cbTokenStore ?? createSubscriptionCbTokenStore(hostRef, options.log),
   })
 
   const bind = integration as HitlyMastraFactoryPlugin & {

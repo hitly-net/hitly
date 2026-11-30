@@ -12,6 +12,7 @@ import { parseRuntimeConfig } from './config.ts'
 import { applyDecision } from './apply.ts'
 import type { Gate } from './types.ts'
 import { createMemoryGateStateStore, gateStateKey, type GateStateStore } from './gate-state.ts'
+import { createMemoryCbTokenStore, type CbTokenStore } from './cb-tokens.ts'
 
 const baseEnv = {
   HITLY_API_URL: 'https://hitly.example.com',
@@ -389,7 +390,7 @@ function makeRegistry(opts: { envConfig?: ReturnType<typeof parseRuntimeConfig> 
   return { registry, clients, settingsRows, directoryRows }
 }
 
-function makeRegistryPlugin(opts: { useEnvConfig?: boolean; envFallback?: string; projects?: Array<{ id: string; orgId: string; name: string }> } = {}) {
+function makeRegistryPlugin(opts: { useEnvConfig?: boolean; envFallback?: string; projects?: Array<{ id: string; orgId: string; name: string }>; cbTokenStore?: CbTokenStore } = {}) {
   const config = parseRuntimeConfig(baseEnv)
   const { registry, clients, settingsRows, directoryRows } = makeRegistry({
     // In production createHitlyIntegration always passes the deployment env
@@ -402,23 +403,33 @@ function makeRegistryPlugin(opts: { useEnvConfig?: boolean; envFallback?: string
   const parked: Array<Record<string, unknown>> = []
   const signals: Array<Record<string, unknown>> = []
   const logs: Array<{ level: string; message: string; meta?: Record<string, unknown> }> = []
-  const plugin = new HitlyMastraFactoryPlugin({
-    config,
-    client: globalClient,
-    seams: fakeSeams,
-    registry,
-    applySeams: {
-      answerParked: async (args) => {
-        parked.push(args as unknown as Record<string, unknown>)
+  const buildPlugin = (cbTokenStore?: CbTokenStore) =>
+    new HitlyMastraFactoryPlugin({
+      config,
+      client: globalClient,
+      seams: fakeSeams,
+      registry,
+      cbTokenStore: cbTokenStore ?? opts.cbTokenStore,
+      applySeams: {
+        answerParked: async (args) => {
+          parked.push(args as unknown as Record<string, unknown>)
+        },
+        deliverSignal: async (args) => {
+          signals.push(args as unknown as Record<string, unknown>)
+        },
       },
-      deliverSignal: async (args) => {
-        signals.push(args as unknown as Record<string, unknown>)
+      log: (level, message, meta) => {
+        logs.push({ level, message, meta })
       },
-    },
-    log: (level, message, meta) => {
-      logs.push({ level, message, meta })
-    },
-  })
+    })
+  let plugin = buildPlugin()
+  // Simulated restart: a fresh plugin instance (all in-process state lost)
+  // over the same registry, clients and — when supplied — the same durable
+  // token store, which stands in for host integration storage (#224).
+  const restart = (cbTokenStore?: CbTokenStore) => {
+    plugin = buildPlugin(cbTokenStore)
+    return plugin
+  }
   const factoryClient = () => clients.get(`${FACTORY_BASE_URL}|${FACTORY_API_KEY}|${FACTORY_PROJECT_ID}`)
   const envClient = () => clients.get(`${baseEnv.HITLY_API_URL}|${baseEnv.HITLY_API_KEY}|${baseEnv.HITLY_PROJECT_ID}`)
   const connect = () =>
@@ -429,7 +440,7 @@ function makeRegistryPlugin(opts: { useEnvConfig?: boolean; envFallback?: string
       webhookSigningSecret: FACTORY_SECRET,
     })
   const resumeRoute = () => plugin.routes!({} as never).find((r) => r.path === `${RESUME_PATH}/:factoryProjectId`)!
-  return { plugin, globalClient, registry, clients, settingsRows, directoryRows, parked, signals, logs, factoryClient, envClient, connect, resumeRoute }
+  return { plugin, globalClient, registry, clients, settingsRows, directoryRows, parked, signals, logs, factoryClient, envClient, connect, resumeRoute, restart }
 }
 
 async function openPlanApproval(t: ReturnType<typeof makeRegistryPlugin>) {
@@ -566,6 +577,79 @@ test('registry: duplicate event id is applied once', async () => {
   assert.equal(first.status, 200)
   assert.equal(second.status, 200)
   assert.equal(t.parked.length, 1)
+})
+
+// ─── Resume bearer tokens survive a restart (#224) ───────────────────────────
+//
+// The per-approval cbAuthToken is verified at callback time. Before #224 it
+// lived only in a process-local map, so a plugin/host restart turned every
+// decision callback (and HITLy's Retry Resume) into a 401. The hash is now
+// recorded in the CbTokenStore, which the host wires to durable integration
+// storage; a shared store across two plugin instances simulates that
+// durability across a restart.
+
+test('registry: decision callback with the original bearer authenticates after a restart', async () => {
+  const durable = createMemoryCbTokenStore() // stands in for host integration storage
+  const t = makeRegistryPlugin({ cbTokenStore: durable })
+  await t.connect()
+  await openPlanApproval(t)
+  const fc = t.factoryClient()!
+  const body = fc.created[0]!.body as Record<string, unknown>
+  fc.approvals = { apv_1: { id: 'apv_1', status: 'decided', decision: 'accept', metadata: planAuthorityMetadata() } }
+  t.restart() // fresh instance: all in-process maps lost, durable store kept
+  const res = await t.resumeRoute().handler(
+    resumeRequest({ id: 'apv_1', event_id: 'evt_after_restart', type: 'decided', cbAuthToken: body.cbAuthToken }),
+  )
+  assert.equal(res.status, 200)
+  assert.equal(t.parked.length, 1)
+  assert.equal(t.parked[0]!.decision, 'approve')
+  assert.equal(t.parked[0]!.sessionId, 'sess-1')
+})
+
+test('registry: without a durable token store the restarted plugin fails the bearer closed', async () => {
+  const t = makeRegistryPlugin() // default store is process-local — it dies with the process
+  await t.connect()
+  await openPlanApproval(t)
+  const fc = t.factoryClient()!
+  const body = fc.created[0]!.body as Record<string, unknown>
+  fc.approvals = { apv_1: { id: 'apv_1', status: 'decided', decision: 'accept', metadata: planAuthorityMetadata() } }
+  t.restart() // fresh default store: the token was never recorded durably
+  const res = await t.resumeRoute().handler(
+    resumeRequest({ id: 'apv_1', event_id: 'evt_after_restart', type: 'decided', cbAuthToken: body.cbAuthToken }),
+  )
+  assert.equal(res.status, 401)
+  assert.equal(t.parked.length, 0)
+})
+
+test('registry: missing bearer is still rejected 401 after a restart', async () => {
+  const durable = createMemoryCbTokenStore()
+  const t = makeRegistryPlugin({ cbTokenStore: durable })
+  await t.connect()
+  await openPlanApproval(t)
+  const fc = t.factoryClient()!
+  fc.approvals = { apv_1: { id: 'apv_1', status: 'decided', decision: 'accept', metadata: planAuthorityMetadata() } }
+  t.restart()
+  const res = await t.resumeRoute().handler(
+    resumeRequest({ id: 'apv_1', event_id: 'evt_no_bearer', type: 'decided' }, { bearer: null }),
+  )
+  assert.equal(res.status, 401)
+  assert.equal(t.parked.length, 0)
+})
+
+test('registry: wrong bearer is rejected 401 after a restart even with the durable store', async () => {
+  const durable = createMemoryCbTokenStore()
+  const t = makeRegistryPlugin({ cbTokenStore: durable })
+  await t.connect()
+  await openPlanApproval(t)
+  const fc = t.factoryClient()!
+  const body = fc.created[0]!.body as Record<string, unknown>
+  fc.approvals = { apv_1: { id: 'apv_1', status: 'decided', decision: 'accept', metadata: planAuthorityMetadata() } }
+  t.restart()
+  const res = await t.resumeRoute().handler(
+    resumeRequest({ id: 'apv_1', event_id: 'evt_wrong_bearer', type: 'decided' }, { bearer: `not-${body.cbAuthToken}` }),
+  )
+  assert.equal(res.status, 401)
+  assert.equal(t.parked.length, 0)
 })
 
 test('registry: disconnect stops new asks immediately', async () => {
