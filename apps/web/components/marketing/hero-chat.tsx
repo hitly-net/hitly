@@ -1,13 +1,15 @@
 const messages = [
   { side: 'left', text: 'Pause the agent.' },
   { side: 'right', text: 'HITLy is an approval inbox for agent work' },
-  { side: 'right', text: 'for Mastra, Hermes, HTTP, LangGraph, and Temporal.' },
   { side: 'right', text: 'Frameworks pause' },
   { side: 'left', text: 'Review the action.' },
   { side: 'right', text: 'your team decides or delegates' },
   { side: 'left', text: 'Resume the run.' },
   { side: 'right', text: 'HITLy resumes the original workflow.' },
 ] as const
+
+const FRAMEWORK_FOOTER =
+  'Supports any framework: Mastra, Hermes, HTTP, LangGraph, Temporal and more'
 
 export function HeroChat() {
   return (
@@ -27,6 +29,7 @@ export function HeroChat() {
           </p>
         )
       })}
+      <p className="text-xs text-zinc-500 dark:text-zinc-400">{FRAMEWORK_FOOTER}</p>
     </div>
   )
 }
