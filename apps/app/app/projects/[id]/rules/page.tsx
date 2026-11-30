@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm'
 import { redirect } from 'next/navigation'
 import { projectRules } from '@hitly/db/schema'
-import { createProjectRule, deleteProjectRule } from '@/actions/projects'
+import { deleteProjectRule } from '@/actions/projects'
 import { AppShell } from '@/components/app-shell'
 import { ProjectTabs } from '@/components/project-tabs'
 import { ProjectHeading, ProjectStatusBanner } from '@/components/project-status-banner'
@@ -27,47 +27,14 @@ export default async function ProjectRulesPage({ params }: { params: Promise<{ i
       <ProjectHeading name={project.name} status={project.status} />
       <ProjectTabs projectId={id} current="Rules" />
       <ProjectStatusBanner status={project.status} />
-      <p className="mt-4 text-sm text-zinc-500">
-        First matching rule wins. Assignee overrides are ignored until team routing; SLA and channel still apply.
-      </p>
-
-      <form action={createProjectRule.bind(null, id)} className="mt-6 grid max-w-xl gap-2">
-        <input
-          name="name"
-          required
-          placeholder="Rule name"
-          className="h-10 rounded-md border border-zinc-200 px-3 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-        />
-        <input
-          name="actionName"
-          placeholder="Match action name (glob, e.g. send-*)"
-          className="h-10 rounded-md border border-zinc-200 px-3 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-        />
-        <input
-          name="workflowId"
-          placeholder="Match workflow id"
-          className="h-10 rounded-md border border-zinc-200 px-3 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-        />
-        <input
-          name="slaMinutes"
-          type="number"
-          placeholder="SLA minutes (optional)"
-          className="h-10 rounded-md border border-zinc-200 px-3 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-        />
-        <input
-          name="priority"
-          type="number"
-          defaultValue={100}
-          placeholder="Priority (lower runs first)"
-          className="h-10 rounded-md border border-zinc-200 px-3 text-sm dark:border-zinc-700 dark:bg-zinc-900"
-        />
-        <button
-          type="submit"
-          className="h-10 rounded-md bg-zinc-900 text-sm font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
-        >
-          Add rule
-        </button>
-      </form>
+      <div className="mt-4 max-w-xl">
+        <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">Planned — Rules are not fully built yet.</p>
+        <p className="mt-1 text-sm text-zinc-500">
+          Matching rules already apply to new requests: they set the reviewer SLA and the notification channel.
+          Assignee overrides do nothing yet. Creating new rules is disabled; existing rules below still apply and can
+          be deleted.
+        </p>
+      </div>
 
       <ul className="mt-8 max-w-xl divide-y divide-zinc-200 dark:divide-zinc-800">
         {rules.length === 0 ? (

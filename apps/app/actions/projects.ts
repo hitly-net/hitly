@@ -475,33 +475,11 @@ export async function removeProjectMember(projectId: string, membershipId: strin
 }
 
 export async function createProjectRule(projectId: string, formData: FormData) {
-  return withAppTenant(async ({ workspace }) => {
-    await requireProjectAdmin(projectId)
-    const name = String(formData.get('name') ?? '').trim()
-    const actionName = String(formData.get('actionName') ?? '').trim()
-    const workflowId = String(formData.get('workflowId') ?? '').trim()
-    const slaMinutes = Number(formData.get('slaMinutes') ?? '')
-    const priority = Number(formData.get('priority') ?? 100)
-    if (!name) throw new Error('Name is required')
-    const database = requireDb()
-    await database.insert(projectRules).values({
-      id: newId('rul').slice(0, 36),
-      workspaceId: workspace.id,
-      projectId,
-      name,
-      priority: Number.isFinite(priority) ? priority : 100,
-      match: {
-        ...(actionName ? { actionName } : {}),
-        ...(workflowId ? { workflowId } : {}),
-      },
-      actions: {
-        ...(Number.isFinite(slaMinutes) && slaMinutes > 0 ? { slaMinutes } : {}),
-        channelTypes: ['email'],
-      },
-      enabled: true,
-    })
-    revalidatePath(`/projects/${projectId}/rules`)
-  })
+  // Rules are Planned (issue #234): creation is refused outright. Thrown before
+  // requireProjectAdmin so the refusal cannot be bypassed, and it leaks nothing
+  // about the project. withTenant rolls the transaction back on throw, so no
+  // row can be written. Existing rules stay deletable (deleteProjectRule).
+  throw new Error('Rules are planned and cannot be created yet.')
 }
 
 export async function deleteProjectRule(projectId: string, ruleId: string) {
