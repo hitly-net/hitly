@@ -1,4 +1,3 @@
-import { timingSafeEqual } from 'node:crypto'
 import { verifyHttpSignature, HEADER_EVENT_ID, HEADER_KEY_ID, HEADER_SIGNATURE, HEADER_TIMESTAMP } from '@hitly/plugin-http'
 import type { ApplyOutcome, PluginRuntimeConfig } from './types.ts'
 
@@ -34,8 +33,13 @@ export interface ResumeDispatch {
 
 export interface ResumeDeps {
   dedupe: SeenEventStore
-  /** Expected callback bearer for this approval (the cbAuthToken sent at create). Undefined → reject. */
-  bearerFor(approvalId: string): string | undefined
+  /**
+   * Does the presented bearer match the cbAuthToken recorded for this
+   * approval at create time? Backed by the durable CbTokenStore (hash
+   * comparison), so it keeps answering true across a restart (#224).
+   * Unknown approval or mismatch → false → reject.
+   */
+  verifyBearer(approvalId: string, bearer: string): Promise<boolean>
   fetchApprovalState(approvalId: string): Promise<ApprovalAuthorityState>
   apply(cmd: ResumeDispatch): Promise<ApplyOutcome>
   log?(level: string, message: string, meta?: Record<string, unknown>): void
@@ -53,20 +57,13 @@ function bearerOf(headers: Headers): string {
   return header.startsWith('Bearer ') ? header.slice(7).trim() : ''
 }
 
-function bearerEquals(value: string, expected: string | undefined): boolean {
-  if (!value || !expected) return false
-  const a = Buffer.from(value, 'utf8')
-  const b = Buffer.from(expected, 'utf8')
-  return a.length === b.length && timingSafeEqual(a, b)
-}
-
 /**
  * HITLy decided/answered callback receiver.
  *
  * Auth order (all failures are 401, nothing dispatched):
  *  1. Bearer token present — rejects anonymous probes before any parsing.
- *  2. Bearer equals the per-approval cbAuthToken sent at create time
- *     (resolved from the body's approval id; unknown approvals reject).
+ *  2. Bearer matches the per-approval cbAuthToken hash recorded at create
+ *     time (resolved from the body's approval id; unknown approvals reject).
  *  3. HMAC-SHA256 signature over `timestamp.rawBody`, 5-min skew window,
  *     verifying against every configured project webhook signing secret
  *     (rotation = overlap window).
@@ -112,7 +109,7 @@ export async function handleResumeRequest(args: {
 
   // Per-approval binding: HITLy echoes the cbAuthToken we generated at
   // create time. A bearer that is valid for another (or no) approval fails.
-  if (!bearerEquals(bearerOf(headers), deps.bearerFor(approvalId))) {
+  if (!(await deps.verifyBearer(approvalId, bearerOf(headers)))) {
     deps.log?.('warn', 'hitly resume: bearer rejected', { approvalId })
     return json(401, { error: 'unauthorized' })
   }
