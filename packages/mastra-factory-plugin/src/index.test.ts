@@ -1020,3 +1020,77 @@ test('a review verdict is mirrored but has no Factory-side resolution to detect'
   await plugin.drainObserverQueue()
   assert.equal(client.cancels.length, 0, 'a recorded verdict is not somebody answering the gate')
 })
+
+// --- #225: tool-call identity when the host supplies no toolCallId ---------
+
+function noIdEvent(toolName: string, input: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) {
+  return toolEvent(toolName, input, { toolCallId: undefined, ...extra })
+}
+
+test('#225 two distinct plan suspends without a host tool-call id create two HITLy items', async () => {
+  const { plugin, client } = harness()
+  await plugin.postToolObserver(noIdEvent('submit_plan', { plan: 'first' }).args as never)
+  await plugin.drainObserverQueue()
+  await plugin.postToolObserver(noIdEvent('submit_plan', { plan: 'second' }).args as never)
+  await plugin.drainObserverQueue()
+
+  assert.equal(client.created.length, 2, 'one item per suspend, not one per session')
+  const keys = client.created.map((c) => c.key)
+  assert.equal(new Set(keys).size, 2, 'create-once keys must differ')
+  for (const key of keys) {
+    assert.doesNotMatch(key, /:unknown/, 'the literal `unknown` fallback is gone')
+    assert.match(key, /hitly-synth:/, 'minted ids are namespaced as synthetic')
+  }
+  const ids = client.created.map((c) => (c.body.metadata as Record<string, string>)['net.hitly/factory/tool-call-id'])
+  assert.equal(new Set(ids).size, 2)
+  assert.equal(plugin.diagnostics().openApprovals, 2)
+})
+
+test('#225 the same suspend observed twice without a host id still creates ONE item', async () => {
+  const { plugin, client } = harness()
+  const suspend = noIdEvent('submit_plan', { plan: 'x' })
+  // No drain between the two posts: both passes are queued while the first is
+  // still in flight, so an unstable mint would double-create here.
+  await plugin.postToolObserver(suspend.args as never)
+  await plugin.postToolObserver(suspend.args as never)
+  await plugin.drainObserverQueue()
+  await plugin.postToolObserver(suspend.args as never)
+  await plugin.drainObserverQueue()
+  assert.equal(client.created.length, 1)
+})
+
+test('#225 declining a plan in Factory and re-requesting the identical plan opens a NEW item', async () => {
+  const { plugin, client } = harness()
+  const suspend = noIdEvent('submit_plan', { plan: 'same steps' })
+  await plugin.postToolObserver(suspend.args as never)
+  await plugin.drainObserverQueue()
+  assert.equal(client.created.length, 1)
+
+  // Decided on the Factory side: the resume pass carries the rejection.
+  await plugin.postToolObserver(
+    noIdEvent('submit_plan', { plan: 'same steps' }, { output: planResumeOutput('rejected') }).args as never,
+  )
+  await plugin.drainObserverQueue()
+  assert.equal(client.cancels.length, 1, 'the declined item is closed')
+
+  // The agent re-requests approval with a byte-identical plan: new suspend,
+  // new identity — not a create-once replay of the declined item.
+  await plugin.postToolObserver(suspend.args as never)
+  await plugin.drainObserverQueue()
+  assert.equal(client.created.length, 2, 'the re-request is its own HITLy item')
+  assert.notEqual(client.created[0]!.key, client.created[1]!.key)
+})
+
+test('#225 a host tool-call id nested in the execute context is used verbatim', async () => {
+  const { plugin, client, gateStore } = harness()
+  const context = { get: (_k: string) => undefined, agent: { toolCallId: 'tc-nested-1' } }
+  await plugin.postToolObserver(noIdEvent('submit_plan', { plan: 'p' }, { context }).args as never)
+  await plugin.drainObserverQueue()
+
+  assert.equal(client.created.length, 1)
+  const { body, key } = client.created[0]!
+  assert.equal((body.metadata as Record<string, string>)['net.hitly/factory/tool-call-id'], 'tc-nested-1')
+  assert.equal(key, 'hitly-mf:sess-1:tc-nested-1', 'no mint when the host gave a real id')
+  const record = await gateStore.load(gateStateKey('sess-1', 'tc-nested-1', 'plan'))
+  assert.ok(record, 'durable record is keyed by the real id')
+})

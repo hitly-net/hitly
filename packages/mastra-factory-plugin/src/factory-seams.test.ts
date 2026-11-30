@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createSubscriptionGateStateStore, createHitlyIntegration, type HostContextRef } from './factory-seams.ts'
+import { createApplySeams, createSubscriptionGateStateStore, createHitlyIntegration, type HostContextRef } from './factory-seams.ts'
 import { gateStateKey, type GateRecord } from './gate-state.ts'
 import { parseRuntimeConfig } from './config.ts'
 import { HitlyConnectionRegistry } from './connections.ts'
@@ -335,4 +335,189 @@ test('a registry supplied by the host is never replaced by binding', () => {
   const { logs, settingsMounted } = bindingIntegration({ registry: supplied as never })
   assert.ok(settingsMounted(context030(stores)))
   assert.ok(!logs.some((l) => l.message.includes('registry bound')), 'first-wins: the supplied registry stays in place')
+})
+
+// ---------------------------------------------------------------------------
+// createApplySeams.answerParked: recovering the parked call when the observer
+// never saw a host toolCallId (hitly-net/hitly#225). The host matches waiting
+// calls by exact toolCallId, so a synthetic (or legacy `unknown`) id must
+// never be sent to it as an address.
+// ---------------------------------------------------------------------------
+
+const DECISION_SCHEMA = JSON.stringify({
+  properties: { action: { enum: ['approved', 'rejected'] } },
+  required: ['action'],
+})
+
+function fakeLive(opts: {
+  approvals?: Array<{ toolCallId: string; toolName: string }>
+  suspensions?: Array<{ toolCallId: string; toolName: string; resumesOnDecision?: boolean }>
+  notFound?: boolean
+}) {
+  const approvals = opts.approvals ?? []
+  const suspensions = new Map<
+    string,
+    { toolCallId: string; toolName: string; resumeSchema: string; claim: unknown }
+  >()
+  for (const suspension of opts.suspensions ?? []) {
+    suspensions.set(suspension.toolCallId, {
+      toolCallId: suspension.toolCallId,
+      toolName: suspension.toolName,
+      resumeSchema: suspension.resumesOnDecision === false ? '{}' : DECISION_SCHEMA,
+      claim: null,
+    })
+  }
+  const answered: Array<Record<string, unknown>> = []
+  const live = {
+    suspensions,
+    approval: { list: () => approvals.map((call) => ({ ...call })) },
+    displayState: { get: () => ({ pendingSuspensions: suspensions }) },
+    respondToToolApproval(args: { toolCallId: string }) {
+      answered.push({ channel: 'gate', ...args })
+      return { accepted: approvals.some((call) => call.toolCallId === args.toolCallId) }
+    },
+    claimToolSuspension(address: string) {
+      const entry = suspensions.get(address)
+      return entry ? { accepted: true as const, address, claimKey: `claim-${address}` } : { accepted: false as const }
+    },
+    async respondToToolSuspension(args: { address: string; resumeData: unknown }) {
+      answered.push({ channel: 'resume', ...args })
+      suspensions.delete(args.address)
+    },
+    releaseToolResponse() {},
+  }
+  const controller = {
+    async getSession(sessionId: string) {
+      return opts.notFound ? undefined : Object.assign({ id: sessionId }, live)
+    },
+  }
+  return { controller, answered }
+}
+
+function seamsFor(controller: unknown) {
+  const ref: HostContextRef = { current: { controller } as never }
+  return createApplySeams(ref)
+}
+
+const SYNTH = 'hitly-synth:0123456789abcdef:1'
+
+test('answerParked recovers the real parked-call id for a synthetic gate id', async () => {
+  const { controller, answered } = fakeLive({ approvals: [{ toolCallId: 'tc-real', toolName: 'submit_plan' }] })
+  await seamsFor(controller).answerParked({
+    sessionId: 'sess-1',
+    orgId: 'org_1',
+    userId: 'user_1',
+    toolCallId: SYNTH,
+    gate: 'plan',
+    decision: 'approve',
+    reason: 'approved in HITLy',
+  })
+  assert.equal(answered.length, 1)
+  assert.equal(answered[0]!.channel, 'gate')
+  assert.equal(answered[0]!.toolCallId, 'tc-real', 'the host gets its own id, never the synthetic one')
+})
+
+test('answerParked recovers a legacy "unknown" id across the resume channel too', async () => {
+  const { controller, answered } = fakeLive({
+    suspensions: [{ toolCallId: 'tc-susp', toolName: 'submit_plan' }],
+  })
+  await seamsFor(controller).answerParked({
+    sessionId: 'sess-1',
+    toolCallId: 'unknown',
+    gate: 'plan',
+    decision: 'decline',
+    reason: 'not this way',
+  })
+  assert.equal(answered.length, 1)
+  assert.equal(answered[0]!.channel, 'resume')
+  assert.equal(answered[0]!.address, 'tc-susp')
+  assert.deepEqual(answered[0]!.resumeData, { action: 'rejected', feedback: 'not this way' })
+})
+
+test('a real host toolCallId is passed through untouched', async () => {
+  const { controller, answered } = fakeLive({
+    approvals: [
+      { toolCallId: 'tc-a', toolName: 'submit_plan' },
+      { toolCallId: 'tc-b', toolName: 'other_tool' },
+    ],
+  })
+  await seamsFor(controller).answerParked({
+    sessionId: 'sess-1',
+    toolCallId: 'tc-b',
+    gate: 'plan',
+    decision: 'approve',
+    reason: 'ok',
+  })
+  assert.equal(answered.length, 1)
+  assert.equal(answered[0]!.toolCallId, 'tc-b')
+})
+
+test('the gate filter picks the right call when several wait', async () => {
+  const { controller, answered } = fakeLive({
+    approvals: [{ toolCallId: 'tc-plan', toolName: 'submit_plan' }],
+    suspensions: [{ toolCallId: 'tc-review', toolName: 'factory_record_review_verdict' }],
+  })
+  await seamsFor(controller).answerParked({
+    sessionId: 'sess-1',
+    toolCallId: SYNTH,
+    gate: 'review',
+    decision: 'approve',
+    reason: 'ok',
+  })
+  assert.equal(answered.length, 1)
+  assert.equal(answered[0]!.channel, 'resume')
+  assert.equal(answered[0]!.address, 'tc-review', 'the plan gate call is left alone')
+})
+
+test('no recovery candidate leaves the host to report nothing waiting', async () => {
+  const { controller } = fakeLive({})
+  await assert.rejects(
+    () =>
+      seamsFor(controller).answerParked({
+        sessionId: 'sess-1',
+        toolCallId: SYNTH,
+        gate: 'plan',
+        decision: 'approve',
+        reason: 'ok',
+      }),
+    /is not waiting on an approval/,
+  )
+})
+
+test('an unresolvable recovery lets the host refuse with the candidate list', async () => {
+  const { controller, answered } = fakeLive({
+    approvals: [
+      { toolCallId: 'tc-a', toolName: 'submit_plan' },
+      { toolCallId: 'tc-b', toolName: 'other_tool' },
+    ],
+  })
+  // gate: 'ask_user' matches neither waiting tool, so recovery stays undefined
+  // and the host refuses rather than guessing.
+  await assert.rejects(
+    () =>
+      seamsFor(controller).answerParked({
+        sessionId: 'sess-1',
+        toolCallId: SYNTH,
+        gate: 'ask_user',
+        decision: 'approve',
+        reason: 'ok',
+      }),
+    /waits on 2 approvals/,
+  )
+  assert.equal(answered.length, 0, 'nothing was answered behind the refusal')
+})
+
+test('a missing session answers nothing and reports the host error', async () => {
+  const { controller } = fakeLive({ notFound: true })
+  await assert.rejects(
+    () =>
+      seamsFor(controller).answerParked({
+        sessionId: 'gone',
+        toolCallId: SYNTH,
+        gate: 'plan',
+        decision: 'approve',
+        reason: 'ok',
+      }),
+    /is not waiting on an approval/,
+  )
 })

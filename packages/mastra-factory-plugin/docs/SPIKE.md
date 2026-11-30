@@ -50,3 +50,26 @@ All three PASS.
 Full `new Mastra(prepare()) + finalize()` boot with a real project/session and a parked
 tool is heavier than a spike (sandbox + auth + DB). Phase 3–5 unit tests use the fakes
 proven here; the pilot validates end-to-end on the Mastra cloud Factory.
+
+## Observer tool-call identity (hitly-net/hitly#225)
+
+- The `postToolObserver` hook context does **not** carry a top-level
+  `toolCallId` on the Factory code-sdk path. The real host id lives in the
+  tool execute context: `toolContext.context?.toolCallId` or, for agent
+  tools, `toolContext.context?.agent?.toolCallId` (`workspace-*.js` reads
+  `context?.agent?.toolCallId`). `src/tool-call-identity.ts` extracts from
+  those sites and is the only place that decides identity.
+- Never fall back to a shared literal (`'unknown'`): gate-state keys and the
+  HITLy create-once idempotency key both embed the id, so a shared value
+  collapses every suspend in a session into one item. When no host id is
+  available, the observer synthesizes `hitly-synth:<sha256(input)>:<nonce>`,
+  probing the durable gate store so repeat passes of the same suspend reuse
+  the nonce and a settled suspend (e.g. a declined plan) yields a fresh one.
+  Non-stringifiable input falls back to `hitly-synth:<uuid>`.
+- Synthetic ids are plugin bookkeeping, not host addresses.
+  `answerParkedCall` matches waiting calls by exact `toolCallId`, so
+  `createApplySeams.answerParked` enumerates the session's waiting calls
+  (the host's own `waitingApprovals` shape: `live.approval.list()` +
+  decision-resumable `pendingSuspensions`) filtered by the gate's tool name
+  and answers the unique match — otherwise it omits the id and lets the
+  host's single-waiting/ambiguity rules decide.

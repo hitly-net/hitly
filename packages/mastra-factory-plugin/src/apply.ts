@@ -9,6 +9,7 @@ export interface ApplyDeps {
     orgId?: string
     userId?: string
     toolCallId?: string
+    gate?: Gate
     decision: 'approve' | 'decline'
     reason: string
   }): Promise<void>
@@ -47,6 +48,7 @@ function answerParked(deps: ApplyDeps, snapshot: ApprovalSnapshot, decision: 'ap
     orgId: id.orgId,
     userId: id.userId,
     toolCallId: id.toolCallId,
+    gate: snapshot.gate,
     decision,
     reason,
   })

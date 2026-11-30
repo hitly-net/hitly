@@ -10,11 +10,13 @@ import type { ApplyOutcome, ApprovalSnapshot, Gate } from './types.ts'
 const VALID_GATES: readonly Gate[] = ['plan', 'review', 'ask_user']
 
 /**
- * answerParkedCall throws this when the parked call is already answered (or
- * its run ended) — see @mastra/factory approval-tools. On the reconciler
- * path it means "already delivered", not "failed".
+ * answerParkedCall throws one of these when there is nothing left to answer
+ * (the parked call was already answered, its run ended, or — with no
+ * toolCallId — the session waits on nothing / on several calls we could not
+ * pin down) — see @mastra/factory approval-tools. On the reconciler path it
+ * means "already delivered" or "nothing to deliver", not "failed".
  */
-const NOTHING_WAITING_ON_TOOL_CALL = /nothing is waiting on that tool call/i
+const NOTHING_WAITING_ON_TOOL_CALL = /nothing is waiting on that tool call|is not waiting on an approval/i
 
 export interface OpenApproval {
   approvalId: string

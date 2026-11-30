@@ -15,6 +15,8 @@ import type { FactoryProjectLister, HitlyConnectionRegistry, ResolvedConnection 
 import { buildSettingsRoutes, type SettingsRouteAuth } from './settings-routes.ts'
 import { registerHitlyConnectionCard } from './hitly-connection-card.ts'
 import type { ApprovalSnapshot, Gate, PluginRuntimeConfig } from './types.ts'
+import { extractToolCallId, inputFingerprint, syntheticToolCallId, SYNTHETIC_TOOL_CALL_PREFIX } from './tool-call-identity.ts';
+import { randomUUID } from 'node:crypto';
 
 export { DEFAULT_POLL_INTERVAL_MS, parseRuntimeConfig, parseDeploymentConfig, type HitlyDeploymentConfig } from './config.ts'
 
@@ -63,6 +65,8 @@ export interface ApplySeams {
     orgId?: string
     userId?: string
     toolCallId?: string
+    /** Gate the decision belongs to. Lets the seam recover a synthetic toolCallId. */
+    gate?: Gate
     decision: 'approve' | 'decline'
     reason: string
   }): Promise<void>
@@ -107,6 +111,8 @@ export interface HitlyPluginOptions {
 
 const SEEN_TTL_MS = 10 * 60 * 1000
 const SEEN_MAX = 2000
+// Probe budget for the durable nonce ledger in synthesizeToolCallId (#225).
+const MAX_SYNTHETIC_NONCE = 50
 const GITHUB_PR_URL = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+/
 
 function extractPr(output: unknown): { url: string; headSha?: string } | undefined {
@@ -397,14 +403,31 @@ export class HitlyMastraFactoryPlugin {
       const gates = conn ? conn.config.gates : this.gates
       const gate = detectGate(toolContext.toolName, gates)
       if (!gate) return
-      const toolCallId = typeof toolContext.toolCallId === 'string' && toolContext.toolCallId ? toolContext.toolCallId : 'unknown'
-      const key = gateStateKey(session.sessionId, toolCallId, gate)
+      // The host never supplies a top-level `toolCallId` (see
+      // tool-call-identity.ts): extract the real nested id when present and
+      // mint a durable synthetic one otherwise. The literal `'unknown'`
+      // fallback collapsed every suspend of a session into one HITLy item (#225).
+      const realToolCallId = extractToolCallId(toolContext)
+      const fingerprint = realToolCallId === undefined ? inputFingerprint(toolContext.input) : undefined
+      // Without a real id, queue by *fingerprint*, not by the minted id: the
+      // suspend and resume passes of one call must share a queue slot while
+      // the nonce probe runs inside it, or two concurrent passes could mint
+      // two ids for one suspend.
+      const queueKey = realToolCallId
+        ? gateStateKey(session.sessionId, realToolCallId, gate)
+        : fingerprint !== undefined
+          ? `${session.sessionId}:synth-fp:${fingerprint}:${gate}`
+          : `${session.sessionId}:synth-instable:${gate}:${randomUUID()}`
 
       // One tool call is observed once per pass (suspend, then resume). The
       // passes must not overlap: the resume pass has to see the record the
       // suspend pass wrote, or it would mirror an already-answered call.
-      const queued = (this.observerQueue.get(key) ?? Promise.resolve())
-        .then(() => this.observeGate({ gate, toolCallId, session, conn, toolContext }))
+      const queued = (this.observerQueue.get(queueKey) ?? Promise.resolve())
+        .then(async () => {
+          const toolCallId =
+            realToolCallId ?? (await this.synthesizeToolCallId(session.sessionId, gate, fingerprint))
+          await this.observeGate({ gate, toolCallId, session, conn, toolContext })
+        })
         .catch((error: unknown) => {
           this.options.log?.('error', 'hitly: postToolObserver pass failed', {
             gate,
@@ -413,9 +436,9 @@ export class HitlyMastraFactoryPlugin {
           })
         })
         .finally(() => {
-          if (this.observerQueue.get(key) === queued) this.observerQueue.delete(key)
+          if (this.observerQueue.get(queueKey) === queued) this.observerQueue.delete(queueKey)
         })
-      this.observerQueue.set(key, queued)
+      this.observerQueue.set(queueKey, queued)
       // Deliberately NOT awaited. Factory awaits this observer around every
       // gated tool call, so awaiting HITLy here would put a remote round-trip
       // — or a hung connection — inside the tool pipeline. A pass that dies
@@ -428,6 +451,38 @@ export class HitlyMastraFactoryPlugin {
         error: error instanceof Error ? error.message : String(error),
       })
     }
+  }
+
+  /**
+   * Mint the identity for a suspend the host gave no tool-call id for
+   * (#225). The durable gate store is the nonce ledger, so the mint is
+   * stable across passes, restarts and processes:
+   *
+   * - nonce whose record is still `open` → same suspend observed again
+   *   (repeat suspend pass, or the resume pass of the same call);
+   * - settled record → that suspend is done, keep probing: the next free
+   *   nonce is a *new* suspend, even when the agent re-requests a
+   *   byte-identical plan after a decline;
+   * - nothing found → first suspend with this input.
+   *
+   * Beyond the probe budget, or for inputs that cannot be stably serialized,
+   * fall back to a random nonce: distinctness is guaranteed, cross-pass
+   * stability is not — the better failure mode versus collapsing everything
+   * onto one shared id.
+   */
+  private async synthesizeToolCallId(
+    sessionId: string,
+    gate: Gate,
+    fingerprint: string | undefined,
+  ): Promise<string> {
+    if (fingerprint === undefined) return `${SYNTHETIC_TOOL_CALL_PREFIX}${randomUUID()}`
+    for (let nonce = 1; nonce <= MAX_SYNTHETIC_NONCE; nonce += 1) {
+      const candidate = syntheticToolCallId(fingerprint, nonce)
+      const record = await this.gateStore.load(gateStateKey(sessionId, candidate, gate))
+      if (!record) return candidate
+      if (record.status === 'open') return candidate
+    }
+    return `${SYNTHETIC_TOOL_CALL_PREFIX}${fingerprint}:${randomUUID()}`
   }
 
   /**
