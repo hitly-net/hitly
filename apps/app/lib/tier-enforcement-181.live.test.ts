@@ -15,7 +15,13 @@
  * as committed repo tests (plan-to-cap resolution, NULL checkQuota,
  * member-add seat gate, monthly decisions window). Those four are expected
  * green on a #175-inclusive baseline and must fail under the named mutant.
+ *
+ * Runs under the CLOUD edition (./tier-cloud-edition pins it): on the OSS
+ * edition every gate passes without a table read (#233), so gate refusals
+ * are only observable as Cloud. The self-hosted-plan "never refuse" cases
+ * hold on both editions — there by short-circuit, not by NULL caps.
  */
+import { useCloudEdition } from './tier-cloud-edition'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { after, afterEach, before, describe, it } from 'node:test'
@@ -133,6 +139,7 @@ async function seedSecondProject(id: string, workspaceId = fx.workspaceId): Prom
 }
 
 before(async () => {
+  await useCloudEdition()
   const admin = new pg.Client({ connectionString: BASE_URL })
   await admin.connect()
   await admin.query(`DROP DATABASE IF EXISTS ${DB}`)

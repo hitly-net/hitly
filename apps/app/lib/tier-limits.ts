@@ -14,14 +14,21 @@
  * value-free log line. Gates cover NEW use only: state created under a
  * richer plan stays readable, exportable and deletable after a downgrade.
  *
+ * Exception (hitly-net/hitly#233): unlimited workspaces — the OSS edition
+ * or the self-hosted plan (see lib/tier-unlimited.ts) — always read
+ * unlimited WITHOUT consulting this table, so self-hosted never depends on
+ * seeded rows or a healthy tier table. An unknown key still denies even
+ * there: that is a coding error, not tier data.
+ *
  * Rows are cached for HITLY_TIER_LIMITS_TTL_MS using the same parsing rules
  * as the entitlements cache (default 10s, 0 disables, clamp 300s max).
  */
-import { limitFromMap, buildLimitsMap, withinLimit, type LimitRead, type LimitsMap } from '@hitly/core'
+import { limitFromMap, buildLimitsMap, withinLimit, isTierLimitKey, type LimitRead, type LimitsMap } from '@hitly/core'
 import { tierLimits } from '@hitly/db/schema'
 import { db } from './db'
 import { requireApiWorkspace } from './api-session'
 import { parseTtlMs } from './tier-entitlements'
+import { tiersAreUnlimited } from './tier-unlimited'
 
 const LOG_PREFIX = '[hitly tier limits]'
 
@@ -56,12 +63,24 @@ async function loadMap(): Promise<LimitsMap | null> {
 }
 
 /**
- * The one helper every numeric cap check goes through. Returns 'ok' with the
- * configured value (null = unlimited), or 'denied' for unknown keys, removed
- * rows, unknown plans, and a missing database (all fail-closed).
+ * The one helper every numeric cap check goes through. Unlimited
+ * workspaces (OSS edition / self-hosted plan) always read unlimited
+ * without a table read. Everyone else: 'ok' with the configured value
+ * (null = unlimited), or 'denied' for unknown keys, removed rows, unknown
+ * plans, and a missing database (all fail-closed).
  */
 export async function limit(workspace: { plan: string }, key: string): Promise<LimitRead> {
   const log = (line: string) => console.warn(line)
+  if (tiersAreUnlimited(workspace)) {
+    // Self-hosted skip (#233): the tier table is never consulted. An
+    // unknown key still denies with the same line limitFromMap would have
+    // produced — a coding error must never silently pass, even on OSS.
+    if (!isTierLimitKey(key)) {
+      log(`${LOG_PREFIX} unknown_key; blocked "${key}" for plan`)
+      return { status: 'denied', reason: 'unknown_key' }
+    }
+    return { status: 'ok', value: null }
+  }
   const map = await loadMap()
   if (!map) {
     log(`${LOG_PREFIX} database unavailable; blocked "${key}"`)

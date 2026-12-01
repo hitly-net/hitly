@@ -6,12 +6,21 @@
  *
  * Only this file mutates tier_limits (each test file runs in its own
  * process); mutations restore the seed row in a finally.
+ *
+ * Runs under the CLOUD edition (./tier-cloud-edition pins it): the OSS
+ * edition would short-circuit every read to unlimited without touching the
+ * table (#233), which is pinned in tier-unlimited.oss.live.test.ts instead.
  */
+import { useCloudEdition } from './tier-cloud-edition'
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import pg from 'pg'
 import { TIER_LIMIT_SEED } from '@hitly/core'
-import { checkQuota, invalidateTierLimitsCache, limit } from './tier-limits'
+// The tier helper is loaded in `before()` — after the Cloud-edition mock is
+// registered — so this file sees the Cloud code path, not the OSS stub.
+let checkQuota: typeof import('./tier-limits').checkQuota
+let invalidateTierLimitsCache: () => void
+let limit: typeof import('./tier-limits').limit
 
 process.env.HITLY_TIER_LIMITS_TTL_MS ??= '0'
 
@@ -34,6 +43,8 @@ async function restoreSeedRow(plan: string, key: string) {
 }
 
 before(async () => {
+  await useCloudEdition()
+  ;({ checkQuota, invalidateTierLimitsCache, limit } = await import('./tier-limits'))
   client = new pg.Client({ connectionString: DATABASE_URL })
   await client.connect()
   invalidateTierLimitsCache()

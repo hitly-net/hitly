@@ -28,6 +28,23 @@ export function isCloudPlan(plan: string): plan is CloudPlan {
   return (CLOUD_PLANS as readonly string[]).includes(plan)
 }
 
+/**
+ * Workspace plans that carry no tier caps and no feature gating: the
+ * self-hosted plan is unlimited by product rule, on any edition. The tier
+ * read helpers (`limit()`, `can()` in apps/app/lib) short-circuit to
+ * allowed/unlimited for these plans WITHOUT reading the `tier_limits` /
+ * `tier_entitlements` tables, so self-hosted never depends on seed rows or
+ * a healthy tier table. The OSS edition is unlimited for every workspace
+ * (see `tiersAreUnlimited` in apps/app/lib/tier-unlimited.ts).
+ */
+export const UNLIMITED_PLANS = ['self-hosted'] as const
+export type UnlimitedPlan = (typeof UNLIMITED_PLANS)[number]
+
+/** Array-`.includes` lookup: the guard test forbids literal plan-name comparisons. */
+export function isUnlimitedPlan(plan: string): plan is UnlimitedPlan {
+  return (UNLIMITED_PLANS as readonly string[]).includes(plan)
+}
+
 /** `null` means keep completed items forever (self-hosted / unknown plan). */
 export function completedRetentionDaysForPlan(plan: string): number | null {
   return isCloudPlan(plan) ? COMPLETED_RETENTION_DAYS[plan] : null

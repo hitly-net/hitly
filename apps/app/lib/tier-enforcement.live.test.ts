@@ -8,7 +8,13 @@
  *
  * Caps are moved with plain UPDATEs (the tier_limits contract: no code
  * change), and each block restores what it changed.
+ *
+ * Runs under the CLOUD edition (./tier-cloud-edition pins it): on the OSS
+ * edition every gate passes without a table read (#233), so these refusals
+ * exist only as Cloud. The self-hosted-plan pass-through (gateSeat below)
+ * holds on both editions.
  */
+import { useCloudEdition } from './tier-cloud-edition'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -68,6 +74,7 @@ async function seedApproval(id: string, createdAt: Date, status: string): Promis
 }
 
 before(async () => {
+  await useCloudEdition()
   const admin = new pg.Client({ connectionString: BASE_URL })
   await admin.connect()
   await admin.query(`DROP DATABASE IF EXISTS ${DB}`)

@@ -318,9 +318,11 @@ export {
   HOUSEKEEPING_SCHEDULES,
   OSS_ENTITLEMENTS,
   OSS_NAV_ITEMS,
+  UNLIMITED_PLANS,
   WORKSPACE_PLANS,
   completedRetentionDaysForPlan,
   entitlementsForPlan,
+  isUnlimitedPlan,
 } from './edition.ts'
 export type {
   CloudPlan,
@@ -332,6 +334,7 @@ export type {
   HousekeepingSchedule,
   ResolvedProjectApiKey,
   TenantDocument,
+  UnlimitedPlan,
   WorkspacePlan,
 } from './edition.ts'
 export {
