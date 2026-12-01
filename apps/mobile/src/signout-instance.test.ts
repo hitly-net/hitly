@@ -68,3 +68,28 @@ test('acceptMismatch switches instance, drops the session, and queues the link',
   assert.match(accept[0], /await setPendingLink\(mismatch\)/)
   assert.match(accept[0], /setMismatch\(null\)/)
 })
+
+// ---- sign-in screens (same source-level convention) ----
+
+const hostedSrc = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), '..', 'app', '(auth)', 'hosted.tsx'),
+  'utf8',
+).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+
+const sheetSrc = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), 'components', 'nav', 'InstanceMismatchSheet.tsx'),
+  'utf8',
+).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+
+test('hosted form prefills the remembered self-hosted URL', () => {
+  assert.match(hostedSrc, /const \{ chooseHosted, lastHostedUrl \} = useSession\(\)/)
+  assert.match(hostedSrc, /useState\(lastHostedUrl \?\? ''\)/)
+})
+
+test('mismatch sheet offers Switch to <instance> and keeps Stay here', () => {
+  assert.match(sheetSrc, /const \{ mismatch, clearMismatch, acceptMismatch, instance \} = useSession\(\)/)
+  assert.match(sheetSrc, /Switch to \{targetHost\}/)
+  assert.match(sheetSrc, /await acceptMismatch\(\)\s*router\.replace\('\/\(auth\)\/login'\)/)
+  assert.match(sheetSrc, /Stay here/)
+  assert.match(sheetSrc, /onPress=\{clearMismatch\}/)
+})
