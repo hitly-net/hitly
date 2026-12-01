@@ -5,15 +5,24 @@ import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { WORKSPACE_COOKIE, getAppContext } from '@/lib/context'
 import { canManageWorkspace } from '@/lib/rbac'
+import { touchWorkspaceUsed } from '@/lib/workspace'
 import { parseWorkspaceSettings, saveWorkspaceSettings } from '@/lib/workspace-settings'
 
 export async function switchWorkspace(workspaceId: string, nextPath = '/') {
-  const { workspaces: list } = await getAppContext()
+  const { user, workspaces: list } = await getAppContext()
   if (!list.some((item) => item.id === workspaceId)) {
     throw new Error('Not a member of that workspace')
   }
   const cookieStore = await cookies()
   cookieStore.set(WORKSPACE_COOKIE, workspaceId, { path: '/', sameSite: 'lax' })
+  try {
+    // Feeds the workspace-selection fallback (lib/workspace-selection.ts) so a
+    // returning user lands where they last worked. The cookie already carries
+    // the choice, so a failed recency write must not block the switch.
+    await touchWorkspaceUsed(user.id, workspaceId)
+  } catch (error) {
+    console.error('[hitly workspace]', error instanceof Error ? error.message : error)
+  }
   revalidatePath('/')
   redirect(nextPath)
 }

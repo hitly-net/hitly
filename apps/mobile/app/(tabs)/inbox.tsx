@@ -8,6 +8,7 @@ import { InboxScopeTabs } from '../../src/components/inbox/InboxScopeTabs'
 import { InboxSearch } from '../../src/components/inbox/InboxSearch'
 import { WorkItemList } from '../../src/components/inbox/WorkItemList'
 import { ScreenTitle } from '../../src/components/nav/ScreenTitle'
+import { WorkspaceIdentity } from '../../src/components/nav/WorkspacePicker'
 import { inboxFilterKey, useListFilters } from '../../src/use-list-filters'
 import { inboxScopeFromParam } from '../../src/inbox-scope-param'
 import { useAttention } from '../../src/providers/AttentionProvider'
@@ -36,6 +37,7 @@ export default function InboxListScreen() {
   const [nextCursor, setNextCursor] = useState<string | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const gateRef = useRef(createInboxRefreshGate())
 
   const refreshFromStart = useCallback(async () => {
@@ -51,10 +53,12 @@ export default function InboxListScreen() {
           },
         },
       )
+      setError(null)
       void refresh()
-    } catch {
-      setItems([])
-      setNextCursor(null)
+    } catch (err) {
+      // Keep whatever is on screen and say what failed: clearing the list made a
+      // server error look like an empty inbox (issue #250).
+      setError(err instanceof Error ? err.message : 'Could not load your inbox')
     }
   }, [client, q, ready, refresh, scope])
 
@@ -65,6 +69,9 @@ export default function InboxListScreen() {
       const data = await fetchInboxPage(client.inbox, { scope, q: q.trim() || undefined }, nextCursor)
       setItems((prev) => appendInboxItems(prev, data.items))
       setNextCursor(data.nextCursor)
+      setError(null)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load more items')
     } finally {
       setLoadingMore(false)
     }
@@ -81,6 +88,10 @@ export default function InboxListScreen() {
       <View style={styles.head}>
         <View style={styles.headTitle}>
           <ScreenTitle>Inbox</ScreenTitle>
+          {/* Which workspace this list is — and, with two or more, the way to
+              the picker (issue #250: an inbox that never named its workspace
+              looked like an account with nothing in it). */}
+          <WorkspaceIdentity onPress={() => router.push('/workspace')} />
         </View>
         <Pressable
           onPress={() => void refreshFromStart()}
@@ -106,6 +117,9 @@ export default function InboxListScreen() {
         onLoadMore={() => void loadMore()}
         refreshing={refreshing}
         onRefresh={() => void refreshFromStart()}
+        emptyMessage={scope === 'open' ? 'Nothing pending.' : undefined}
+        error={error}
+        onRetry={() => void refreshFromStart()}
       />
     </View>
   )

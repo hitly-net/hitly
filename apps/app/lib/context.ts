@@ -5,6 +5,7 @@ import { memberships, workspaces } from '@hitly/db/schema'
 import type { WorkspaceRole } from '@hitly/core'
 import { auth } from './auth'
 import { bootstrapUserWorkspaces, listUserWorkspaces } from './workspace'
+import { pickCurrentWorkspace } from './workspace-selection'
 import { requireDb, withTenant } from './tenant'
 
 export const WORKSPACE_COOKIE = 'hitly-workspace-id'
@@ -29,12 +30,12 @@ export async function getAppContext() {
     await bootstrapUserWorkspaces({ id: user.id, name: user.name, email: user.email })
     membershipList = await listUserWorkspaces(user.id)
   }
-  if (membershipList.length === 0) {
-    redirect('/login')
-  }
   const cookieStore = await cookies()
   const requested = cookieStore.get(WORKSPACE_COOKIE)?.value
-  const current = membershipList.find((item) => item.id === requested) ?? membershipList[0]
+  // Explicit selection wins when the user is a member; otherwise the
+  // deterministic fallback (lib/workspace-selection.ts) — never an arbitrary row.
+  const current = pickCurrentWorkspace(membershipList, requested)
+  if (!current) redirect('/login')
   return {
     user,
     workspaces: membershipList,

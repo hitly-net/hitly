@@ -19,6 +19,8 @@ type SessionContextValue = {
   user: SessionUser | null
   workspaceId: string | null
   workspaces: WorkspaceRow[]
+  /** Why the last workspace load or switch failed, or null. Surfaced, not swallowed (issue #250). */
+  workspacesError: string | null
   pendingLink: AttentionLink | null
   mismatch: AttentionLink | null
   signupEnabled: boolean
@@ -55,6 +57,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null)
   const [workspaceId, setWorkspaceId] = useState<string | null>(null)
   const [workspaces, setWorkspaces] = useState<WorkspaceRow[]>([])
+  const [workspacesError, setWorkspacesError] = useState<string | null>(null)
   const [pendingLink, setPendingLinkState] = useState<AttentionLink | null>(null)
   const [mismatch, setMismatch] = useState<AttentionLink | null>(null)
   const [signupEnabled, setSignupEnabled] = useState(true)
@@ -98,6 +101,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     await persistAuth(null, null)
     await persistWorkspace(null)
     setWorkspaces([])
+    setWorkspacesError(null)
   }, [persistAuth, persistWorkspace])
 
   const setPendingLink = useCallback(async (link: AttentionLink | null) => {
@@ -133,11 +137,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     async (api = client) => {
       if (!api || !token) {
         setWorkspaces([])
+        setWorkspacesError(null)
         return
       }
-      const data = await api.workspaces()
-      setWorkspaces(data.workspaces)
-      if (data.currentId && data.currentId !== workspaceId) await persistWorkspace(data.currentId)
+      try {
+        const data = await api.workspaces()
+        setWorkspaces(data.workspaces)
+        setWorkspacesError(null)
+        if (data.currentId && data.currentId !== workspaceId) await persistWorkspace(data.currentId)
+      } catch (err) {
+        // The picker would otherwise stay empty with no explanation (issue #250),
+        // so the failure is kept in state for the workspace screen to show.
+        setWorkspacesError(err instanceof Error ? err.message : 'Could not load your workspaces')
+      }
     },
     [client, persistWorkspace, token, workspaceId],
   )
@@ -170,7 +182,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!ready || !client || !token) return
-    refreshWorkspaces(client).catch(() => undefined)
+    // Failures land in `workspacesError` (surfaced by WorkspacePicker), so this
+    // does not need a catch that would hide them.
+    void refreshWorkspaces(client)
   }, [client, ready, refreshWorkspaces, token])
 
   const chooseCloud = useCallback(async () => {
@@ -212,8 +226,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const setWorkspace = useCallback(
     async (id: string) => {
       if (!client) return
-      await client.setWorkspace(id)
-      await persistWorkspace(id)
+      try {
+        await client.setWorkspace(id)
+        await persistWorkspace(id)
+        setWorkspacesError(null)
+      } catch (err) {
+        // Stay pointed at the previous workspace — the header and the cookie both
+        // still say the old one — and say why in the picker's banner.
+        setWorkspacesError(err instanceof Error ? err.message : 'Could not switch workspace')
+      }
     },
     [client, persistWorkspace],
   )
@@ -247,6 +268,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     user,
     workspaceId,
     workspaces,
+    workspacesError,
     pendingLink,
     mismatch,
     signupEnabled,
