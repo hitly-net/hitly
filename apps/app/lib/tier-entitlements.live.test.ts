@@ -4,15 +4,28 @@
  * rules, the deny-and-log policy, and the core promise — moving a feature
  * between tiers is an UPDATE, not a code change.
  *
+ * Runs under the CLOUD edition (./tier-cloud-edition pins it): the OSS
+ * edition / self-hosted plan short-circuit to allowed without a table read
+ * (#233) — pinned in tier-unlimited.oss.live.test.ts instead. Where a loop
+ * below iterates plans, the unlimited plan is excluded via isUnlimitedPlan:
+ * it is allowed everything by product rule, never by this table.
+ *
  * The helper's map cache is disabled (TTL 0) so every read hits the table.
  */
+import { useCloudEdition } from './tier-cloud-edition'
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { randomBytes } from 'node:crypto'
 import { eq } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import pg from 'pg'
-import { ENTITLEMENT_FEATURES, TIER_ENTITLEMENT_SEED, planRank, type EntitlementFeature } from '@hitly/core'
+import {
+  ENTITLEMENT_FEATURES,
+  TIER_ENTITLEMENT_SEED,
+  isUnlimitedPlan,
+  planRank,
+  type EntitlementFeature,
+} from '@hitly/core'
 import { passkeys, sessions, tierEntitlements, userMfaChallenges } from '@hitly/db/schema'
 import { auth } from './auth'
 import { newId } from './ids'
@@ -24,12 +37,12 @@ import {
   hashMfaChallengeToken,
   type MfaRouteDeps,
 } from './mfa-route'
-import {
-  can,
-  canForCurrentWorkspace,
-  getEntitlementsForWorkspace,
-  invalidateTierEntitlementsCache,
-} from './tier-entitlements'
+// The tier helper is loaded in `before()` — after the Cloud-edition mock is
+// registered — so this file sees the Cloud code path, not the OSS stub.
+let can: typeof import('./tier-entitlements').can
+let canForCurrentWorkspace: typeof import('./tier-entitlements').canForCurrentWorkspace
+let getEntitlementsForWorkspace: typeof import('./tier-entitlements').getEntitlementsForWorkspace
+let invalidateTierEntitlementsCache: () => void
 
 process.env.HITLY_TIER_ENTITLEMENTS_TTL_MS = '0'
 process.env.HITLY_MAIL_TRANSPORT ??= 'memory'
@@ -38,6 +51,9 @@ process.env.HITLY_MFA_ENCRYPTION_KEY ??= 'AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ
 
 const DATABASE_URL = process.env.DATABASE_URL ?? 'postgres://hitly:***@localhost:5432/hitly'
 const ALL_PLANS: readonly string[] = ['self-hosted', 'solo', 'pro', 'team', 'enterprise']
+// The seeded map only ever decides for gated plans: the self-hosted plan is
+// unlimited by product rule (#233) and never consults the table at all.
+const GATED_PLANS = ALL_PLANS.filter((p) => !isUnlimitedPlan(p))
 
 let client: pg.Client
 let db: ReturnType<typeof drizzle>
@@ -52,8 +68,15 @@ function captureWarnings(): { lines: string[]; restore: () => void } {
 }
 
 before(async () => {
+  await useCloudEdition()
+  ;({ can, canForCurrentWorkspace, getEntitlementsForWorkspace, invalidateTierEntitlementsCache } =
+    await import('./tier-entitlements'))
   client = new pg.Client({ connectionString: DATABASE_URL })
   await client.connect()
+  // The MFA-denial tests below go through the DB-backed limiter in
+  // rate-limit.ts; its buckets persist across runs in the shared database
+  // and a leftover backlog surfaces as a spurious 429. Clear it up front.
+  await client.query('DELETE FROM rate_limit_buckets')
   // @ts-expect-error - Client vs Pool type mismatch, works at runtime
   db = drizzle(client)
   invalidateTierEntitlementsCache()
@@ -93,7 +116,7 @@ describe('can() against the seeded map', () => {
 
   for (const feature of ['sso_google', 'sso_slack'] as const) {
     it(`${feature} allows Team and above only`, async () => {
-      for (const plan of ALL_PLANS) {
+      for (const plan of GATED_PLANS) {
         assert.equal(await can({ plan }, feature), plan === 'team' || plan === 'enterprise', plan)
       }
     })
@@ -101,7 +124,7 @@ describe('can() against the seeded map', () => {
 
   for (const feature of ['sso_microsoft', 'sso_github', 'sso_saml', 'sso'] as const) {
     it(`${feature} allows Enterprise only`, async () => {
-      for (const plan of ALL_PLANS) {
+      for (const plan of GATED_PLANS) {
         assert.equal(await can({ plan }, feature), plan === 'enterprise', plan)
       }
     })
@@ -158,11 +181,13 @@ describe('overrides need no code change', () => {
   it('an UPDATE demoting sso_google takes effect on the next read', async () => {
     assert.equal(await can({ plan: 'solo' }, 'sso_google'), false)
     // Exactly the documented operator move:
-    await client.query(`UPDATE tier_entitlements SET min_plan = 'solo' WHERE feature = 'sso_google'`)
+    await client.query(`UPDATE tier_entitlements SET min_plan = 'pro' WHERE feature = 'sso_google'`)
     invalidateTierEntitlementsCache()
     try {
-      assert.equal(await can({ plan: 'solo' }, 'sso_google'), true)
-      assert.equal(await can({ plan: 'self-hosted' }, 'sso_google'), false)
+      assert.equal(await can({ plan: 'pro' }, 'sso_google'), true)
+      // 'solo' stands in for "still below the floor": 'self-hosted' cannot
+      // prove that anymore — it passes every gate without a table read (#233).
+      assert.equal(await can({ plan: 'solo' }, 'sso_google'), false)
     } finally {
       await client.query(`UPDATE tier_entitlements SET min_plan = 'team' WHERE feature = 'sso_google'`)
       invalidateTierEntitlementsCache()
@@ -242,7 +267,7 @@ describe('GET /api/v1/workspace/entitlements (live map)', () => {
       const body = (await res.json()) as { plan: string; features: Record<string, boolean> }
       assert.equal(body.plan, plan)
       for (const feature of ENTITLEMENT_FEATURES) {
-        const expected = planRank(plan) >= planRank(TIER_ENTITLEMENT_SEED[feature])
+        const expected = isUnlimitedPlan(plan) || planRank(plan) >= planRank(TIER_ENTITLEMENT_SEED[feature])
         assert.equal(body.features[feature], expected, `${plan}/${feature}`)
       }
     }
