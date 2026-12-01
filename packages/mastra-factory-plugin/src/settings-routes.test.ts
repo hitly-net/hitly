@@ -264,7 +264,14 @@ test('settings: test button only GETs the HITLy integration config endpoint', as
   await t.connect()
   const res = await t.call('POST', `${SETTINGS_BASE_PATH}/test`, { body: { factoryProjectId: 'fproj_1' } })
   assert.equal(res.status, 200)
-  assert.deepEqual(JSON.parse(res.body), { ok: true })
+  const parsed = JSON.parse(res.body) as { ok: boolean; warnings?: string[]; lastCallbackAt: string | null; lastError: string | null }
+  assert.equal(parsed.ok, true)
+  // #223: a fresh connection has never had its signing secret validated
+  // against a real HITLy signature — Test must say so instead of silently
+  // reporting "connected".
+  assert.equal(parsed.lastCallbackAt, null)
+  assert.equal(parsed.lastError, null)
+  assert.ok(parsed.warnings?.some((w) => /never delivered a callback/i.test(w)), 'warns the secret is unvalidated')
   assert.equal(seen.length, 1)
   assert.equal(seen[0].method, 'GET')
   assert.ok(seen[0].url.endsWith('/api/v1/projects/prj_1/integrations/mastra-factory'))
@@ -302,6 +309,40 @@ test('settings: test for an unconnected factory is 404', async () => {
   const t = makeSetup({ connectionTester: async () => ({ ok: true }) })
   const res = await t.call('POST', `${SETTINGS_BASE_PATH}/test`, { body: { factoryProjectId: 'fproj_1' } })
   assert.equal(res.status, 404)
+})
+
+test('settings: test surfaces callback rejection telemetry as warnings (#223)', async () => {
+  const t = makeSetup({ connectionTester: async () => ({ ok: true }) })
+  await t.connect()
+  await t.registry.touchCallback('org_1', 'fproj_1', 'callback rejected: invalid_signature')
+  const res = await t.call('POST', `${SETTINGS_BASE_PATH}/test`, { body: { factoryProjectId: 'fproj_1' } })
+  assert.equal(res.status, 200)
+  const parsed = JSON.parse(res.body) as { ok: boolean; warnings?: string[]; lastCallbackAt: string | null; lastError: string | null }
+  // The probe still passes (API key is fine) but the wrong signing secret is
+  // now visible: ok:true alone used to hide it completely.
+  assert.equal(parsed.ok, true)
+  assert.ok(parsed.lastCallbackAt, 'rejected callbacks still count as received')
+  assert.match(String(parsed.lastError), /invalid_signature/)
+  assert.ok(parsed.warnings?.some((w) => /invalid_signature/.test(w)))
+})
+
+test('settings: test on an env-fallback connection warns it is not a saved Settings connection (#223)', async () => {
+  const t = makeSetup({ envFallback: 'fproj_1', connectionTester: async () => ({ ok: true }) })
+  const res = await t.call('POST', `${SETTINGS_BASE_PATH}/test`, { body: { factoryProjectId: 'fproj_1' } })
+  assert.equal(res.status, 200)
+  const parsed = JSON.parse(res.body) as { ok: boolean; warnings?: string[] }
+  assert.ok(parsed.warnings?.some((w) => /env fallback/i.test(w)))
+})
+
+test('settings: test stops warning once HITLy has delivered a clean callback', async () => {
+  const t = makeSetup({ connectionTester: async () => ({ ok: true }) })
+  await t.connect()
+  await t.registry.touchCallback('org_1', 'fproj_1')
+  const res = await t.call('POST', `${SETTINGS_BASE_PATH}/test`, { body: { factoryProjectId: 'fproj_1' } })
+  const parsed = JSON.parse(res.body) as { ok: boolean; warnings?: string[]; lastCallbackAt: string | null; lastError: string | null }
+  assert.ok(parsed.lastCallbackAt)
+  assert.equal(parsed.lastError, null)
+  assert.deepEqual(parsed.warnings, [])
 })
 
 // ─── env fallback visibility ─────────────────────────────────────────────────

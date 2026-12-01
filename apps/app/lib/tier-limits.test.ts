@@ -1,17 +1,27 @@
 /**
  * Tier limits helper, no-database half: pure resolver + fail-closed policy.
  *
+ * Runs under the CLOUD edition (./tier-cloud-edition pins it): since #233
+ * the OSS edition / self-hosted plan short-circuit to unlimited without a
+ * table read, so the fail-closed doctrine below is Cloud behavior and is
+ * only observable there. The unlimited path is pinned in
+ * tier-unlimited.test.ts and tier-unlimited.oss.test.ts.
+ *
  * DATABASE_URL is deleted before the module loads (each test file runs in
  * its own process), so the shared `db` singleton is null — the exact state
  * of a misconfigured server. Everything must block, with one value-free log
  * line each. The pure resolver and the seed are checked directly too: the
  * migration mirrors TIER_LIMIT_SEED, so the seed must be complete.
  */
+import { useCloudEdition } from './tier-cloud-edition'
 import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
+import { before, describe, it } from 'node:test'
 import { TIER_LIMIT_KEYS, TIER_LIMIT_SEED, buildLimitsMap, limitFromMap, withinLimit } from '@hitly/core'
 
 delete process.env.DATABASE_URL
+before(async () => {
+  await useCloudEdition()
+})
 
 type Helper = typeof import('./tier-limits')
 

@@ -15,7 +15,12 @@
  *    (above all not to 'self-hosted', whose caps are all NULL = unlimited);
  *  - the seed INSERT is replayable (ON CONFLICT DO NOTHING) and the plan
  *    CHECK rejects an unknown plan at the database level.
+ *
+ * Runs under the CLOUD edition (./tier-cloud-edition pins it): the OSS
+ * edition short-circuits to unlimited without a table read (#233), which is
+ * pinned in tier-unlimited.oss.live.test.ts instead.
  */
+import { useCloudEdition } from './tier-cloud-edition'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { after, before, test } from 'node:test'
@@ -44,6 +49,7 @@ let checkQuota: (
 let invalidate: () => void
 
 before(async () => {
+  await useCloudEdition()
   const admin = new pg.Client({ connectionString: BASE_URL })
   await admin.connect()
   await admin.query(`DROP DATABASE IF EXISTS ${DB}`)

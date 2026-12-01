@@ -16,7 +16,10 @@
  *
  * Fail-closed: an unknown key, a missing row, an unknown plan or an
  * unreachable database refuse like a cap of zero (the doctrine of
- * lib/tier-limits.ts, inherited via checkQuota).
+ * lib/tier-limits.ts, inherited via checkQuota). Exception
+ * (hitly-net/hitly#233): unlimited workspaces — the OSS edition or the
+ * self-hosted plan (lib/tier-unlimited.ts) — pass every gate here without
+ * the tier table ever being read.
  *
  * Check-then-write is only race-safe when it runs inside a per-(workspace,
  * key) serialisation: capped creates take `lockTierSeries` (a

@@ -260,6 +260,74 @@ test('resolveByFactoryProjectId falls back to env for covered factories', async 
   assert.equal(conn.factoryName, 'Beta')
 })
 
+// ---------------------------------------------------------------------------
+// #223 — a missing/stale reverse-lookup row must never hide the saved
+// Settings connection behind env signing secrets.
+// ---------------------------------------------------------------------------
+
+test('resolveByFactoryProjectId uses the saved Settings connection when the directory row is missing and env fallback covers the factory', async () => {
+  const settings = new FakeSettings()
+  const directory = new FakeDirectory()
+  const projects = new FakeProjects([{ id: 'fpid_1', orgId: 'org_1', name: 'Alpha' }])
+  const registry = makeRegistry({ settings, directory, projects, envFallback: 'all' })
+  await registry.save('org_1', 'user_1', 'fpid_1', saveInput)
+  // Simulate the #223 condition: reverse-lookup index lost (or never written).
+  directory.rows = []
+
+  const conn = await registry.resolveByFactoryProjectId('fpid_1')
+  assert.ok(conn)
+  assert.equal(conn.source, 'saved', 'saved Settings row must win over env fallback')
+  assert.equal(conn.orgId, 'org_1')
+  assert.equal(conn.config.projectId, 'prj_saved')
+  assert.deepEqual(conn.config.webhookSigningSecrets, ['whsec_saved'], 'resume must verify HMAC with the SAVED secret, not the env secret')
+  assert.equal(conn.factoryName, 'Alpha')
+})
+
+test('resolveByFactoryProjectId still uses the saved row when the directory lookup throws', async () => {
+  class BrokenDirectory extends FakeDirectory {
+    broken = false
+    override async listByTarget(targetKey: string): Promise<Array<{ id: string; orgId: string }>> {
+      if (this.broken) throw new Error('subscriptions storage unavailable')
+      return super.listByTarget(targetKey)
+    }
+  }
+  const projects = new FakeProjects([{ id: 'fpid_1', orgId: 'org_1' }])
+  const directory = new BrokenDirectory()
+  const registry = makeRegistry({ directory, projects, envFallback: 'all' })
+  await registry.save('org_1', 'user_1', 'fpid_1', saveInput)
+  // The reverse-lookup index goes bad after connect (stale/missing rows).
+  directory.broken = true
+
+  const conn = await registry.resolveByFactoryProjectId('fpid_1')
+  assert.ok(conn, 'a throwing directory must degrade to the saved-settings scan, not a 500 or env secrets')
+  assert.equal(conn.source, 'saved')
+  assert.deepEqual(conn.config.webhookSigningSecrets, ['whsec_saved'])
+})
+
+test('resolveByFactoryProjectId keeps env fallback last when the scan finds no saved row', async () => {
+  const projects = new FakeProjects([{ id: 'fpid_2', orgId: 'org_2', name: 'Beta' }])
+  const registry = makeRegistry({ projects, envFallback: 'all' })
+  const conn = await registry.resolveByFactoryProjectId('fpid_2')
+  assert.ok(conn)
+  assert.equal(conn.source, 'env', 'scan miss (no saved row) still falls through to env')
+})
+
+test('touchCallback records a rejected callback error while stamping lastCallbackAt', async () => {
+  const settings = new FakeSettings()
+  const registry = makeRegistry({ settings })
+  await registry.save('org_1', 'user_1', 'fpid_1', saveInput)
+  await registry.recordError('org_1', 'fpid_1', 'stale error')
+
+  await registry.touchCallback('org_1', 'fpid_1', 'callback rejected: invalid_signature')
+  const stored = settings.rows.get('org_1\u0000factory:fpid_1')
+  assert.ok(stored?.lastCallbackAt)
+  assert.equal(stored?.lastError, 'callback rejected: invalid_signature')
+
+  // A later successful callback clears the rejection again.
+  await registry.touchCallback('org_1', 'fpid_1')
+  assert.equal(settings.rows.get('org_1\u0000factory:fpid_1')?.lastError, null)
+})
+
 test('listAll enumerates saved connections across orgs plus env-fallback projects', async () => {
   const projects = new FakeProjects([
     { id: 'fpid_1', orgId: 'org_1', name: 'Alpha' },

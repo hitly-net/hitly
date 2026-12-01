@@ -12,7 +12,11 @@
  * A NULL value means unlimited for that plan. Deleting a row (or never
  * seeding one) blocks new use of that capability for that plan — the same
  * fail-closed rule the boolean map uses for missing feature rows. The
- * self-hosted plan is seeded entirely NULL so OSS behavior never changes.
+ * self-hosted plan is unlimited by short-circuit in the read helper
+ * (`limit()` skips this map entirely for unlimited plans / the OSS
+ * edition — see apps/app/lib/tier-unlimited.ts), not by its seed row; the
+ * all-NULL self-hosted seed column only documents the intent for readers
+ * of the table.
  *
  * This module is pure (no imports with side effects): it holds the key
  * registry, the seed the migration mirrors, and the pure resolver
