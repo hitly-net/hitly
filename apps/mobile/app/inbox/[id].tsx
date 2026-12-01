@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Text, StyleSheet } from 'react-native'
+import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Text, View, StyleSheet } from 'react-native'
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router'
 import { allowedActionsFor, type ContextItemRef } from '@hitly/core'
 import { colors } from '../../src/theme'
@@ -36,6 +36,7 @@ export default function WorkItemDetailScreen() {
   const router = useRouter()
   const [detail, setDetail] = useState<ApprovalDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
   const [openedRefs, setOpenedRefs] = useState<string[]>([])
   const openedForId = useRef<string | undefined>(undefined)
 
@@ -62,7 +63,7 @@ export default function WorkItemDetailScreen() {
     return () => {
       cancelled = true
     }
-  }, [client, id, screenEpoch, token])
+  }, [client, id, screenEpoch, token, reloadKey])
 
   // hitl-spec 5.2: record `presented` once when the ask is first shown to a
   // reviewer who can decide. Server-side it is idempotent; errors are ignored
@@ -80,7 +81,32 @@ export default function WorkItemDetailScreen() {
   if (!ready) return null
   if (!token) return <Redirect href="/(auth)/login" />
   if (!detail && !error) return <ActivityIndicator style={styles.loader} />
-  if (error || !detail) return <Text style={styles.error}>{error ?? 'Not found'}</Text>
+  if (error || !detail) {
+    // A 404 here usually means the session is pointed at a workspace that does not
+    // hold this approval (issue #250). Give the reviewer a way out and a reason,
+    // instead of a red wall with no back button.
+    return (
+      <View style={styles.errorScreen}>
+        <Text style={styles.errorText}>{error ?? 'This request could not be loaded.'}</Text>
+        <Text style={styles.errorHint}>
+          It may live in a different workspace. Pick another workspace on the Workspace screen, then retry.
+        </Text>
+        <Pressable
+          onPress={() => {
+            setError(null)
+            setDetail(null)
+            setReloadKey((key) => key + 1)
+          }}
+          style={styles.errorAction}
+        >
+          <Text style={styles.errorActionLabel}>Retry</Text>
+        </Pressable>
+        <Pressable onPress={() => router.replace('/(tabs)')} style={styles.errorAction}>
+          <Text style={styles.errorActionLabel}>Back to inbox</Text>
+        </Pressable>
+      </View>
+    )
+  }
 
   const allowed = allowedActionsFor(detail.envelope.allowedActions)
   const expired = isExpired(detail)
@@ -213,6 +239,19 @@ const styles = StyleSheet.create({
   screen: { padding: 16, backgroundColor: colors.bg, paddingBottom: 48 },
   loader: { marginTop: 48 },
   error: { padding: 16, color: colors.danger },
+  errorScreen: { padding: 16, backgroundColor: colors.bg, gap: 8 },
+  errorText: { color: colors.danger, fontSize: 15 },
+  errorHint: { color: colors.muted, fontSize: 13 },
+  errorAction: {
+    alignSelf: 'flex-start',
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginTop: 4,
+  },
+  errorActionLabel: { fontSize: 14, color: colors.text, fontWeight: '600' },
   receiptLink: { marginTop: 16, paddingVertical: 8 },
   receiptText: { fontSize: 14, color: colors.accent, textDecorationLine: 'underline' },
 })

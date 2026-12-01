@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, ScrollView, Text, StyleSheet } from 'react-native'
+import { ActivityIndicator, Pressable, ScrollView, Text, StyleSheet } from 'react-native'
 import { colors } from '../src/theme'
 import { AuthGate } from '../src/auth-gate'
 import { useSession } from '../src/providers/SessionProvider'
@@ -28,6 +28,7 @@ function WorkspaceBody() {
   const [error, setError] = useState<string | null>(null)
   const [saved, setSaved] = useState(false)
   const [pending, setPending] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     if (!client) return
@@ -40,6 +41,7 @@ function WorkspaceBody() {
         setName(next.name)
         setTimezone(next.timezone)
         setSla(next.defaultSlaMinutes)
+        setError(null)
       })
       .catch((err) => {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Failed to load')
@@ -47,7 +49,7 @@ function WorkspaceBody() {
     return () => {
       cancelled = true
     }
-  }, [client, screenEpoch, workspaceId])
+  }, [client, screenEpoch, workspaceId, reloadKey])
 
   async function save() {
     if (!client) return
@@ -100,6 +102,17 @@ function WorkspaceBody() {
       ) : null}
       {saved ? <Text style={styles.ok}>Saved.</Text> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
+      {!settings && error ? (
+        <Pressable
+          onPress={() => {
+            setError(null)
+            setReloadKey((key) => key + 1)
+          }}
+          style={styles.retry}
+        >
+          <Text style={styles.retryLabel}>Retry</Text>
+        </Pressable>
+      ) : null}
     </ScrollView>
   )
 }
@@ -111,4 +124,14 @@ const styles = StyleSheet.create({
   hint: { marginTop: 16, fontSize: 13, color: colors.muted },
   ok: { marginTop: 12, fontSize: 13, color: colors.success },
   error: { marginTop: 12, fontSize: 13, color: colors.danger },
+  retry: {
+    alignSelf: 'flex-start',
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  retryLabel: { fontSize: 14, color: colors.text, fontWeight: '600' },
 })

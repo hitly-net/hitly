@@ -85,6 +85,10 @@ Cloud SSO is out of v1.
 
 Holds `baseUrl`, session token, user, current workspace, and a pending deep-link. If a push or universal link arrives for a **different** `baseUrl` than the signed-in instance, show `InstanceMismatchSheet`.
 
+On sign-in it calls `GET /api/v1/workspaces` and adopts the server's `currentId` when it differs from the locally stored pick. Load and switch failures are **not** swallowed: they land in `workspacesError`, which `WorkspacePicker` renders as a banner with Retry, and a failed switch does not persist the rejected workspace.
+
+Workspace scope resolution (web cookie, `x-hitly-workspace-id` header, or no selection at all) always ends in the same deterministic pick — see *Workspace selection* in `docs/architecture/rest-api.md`. It never falls back to an arbitrary membership row, which is what made a multi-workspace reviewer's inbox look empty.
+
 ## Component tree
 
 ```
@@ -121,9 +125,9 @@ apps/mobile/
 
 **AttentionSummary / AttentionCard** — Home. Maps `GET /api/v1/inbox/summary`: `pending` is “needs attention”; also surface `failedResume`. Tap opens inbox (scoped) or the oldest pending item.
 
-**InboxScopeTabs / InboxSearch / WorkItemList / WorkItemRow / SlaChip** — List. Fields from `GET /api/v1/inbox`: `id`, `status`, `actionName`, `plugin`, `projectName`, `createdAt`, `expiresAt`. Mobile **shows `expiresAt`** (the web list does not). Plugin glyph uses the same brand colors as `@hitly/ui` `PLUGIN_BRANDS`, reimplemented in RN.
+**InboxScopeTabs / InboxSearch / WorkItemList / WorkItemRow / SlaChip** — List. Fields from `GET /api/v1/inbox`: `id`, `status`, `actionName`, `plugin`, `projectName`, `createdAt`, `expiresAt`. Mobile **shows `expiresAt`** (the web list does not). Plugin glyph uses the same brand colors as `@hitly/ui` `PLUGIN_BRANDS`, reimplemented in RN. The Open scope reads **“Nothing pending.”** when it is genuinely empty; a failed load keeps whatever is on screen and shows an error banner with **Retry** instead, so a network failure never looks like an empty queue.
 
-**WorkItemDetailScreen** — Status, origin fields, context markdown, args, decision history, `DecisionBar`. Data from `GET /api/v1/approvals/:id`.
+**WorkItemDetailScreen** — Status, origin fields, context markdown, args, decision history, `DecisionBar`. Data from `GET /api/v1/approvals/:id`. When the item cannot be loaded the screen explains that it may live in another workspace and offers **Retry** and **Back to inbox** — a bare `Not found` with no way out is where a wrong workspace default used to strand a reviewer.
 
 **DecisionBar** — Sticky actions from `envelope.allowedActions` (`accept` | `reject` | `edit` | `respond` | `ignore`). Posts `POST /api/v1/approvals/:id/decide`. `edit` / `respond` open sheets. Hidden when `canAct` is false.
 
@@ -131,7 +135,7 @@ apps/mobile/
 
 **StatusHeader overflow** — `canCancel` (`pending` or `failed_resume`) → ⋮ next to the title → Force cancel → `POST /api/v1/approvals/:id/cancel`. Does not resume the origin.
 
-**WorkspacePicker** — `GET /api/v1/workspaces` + `POST /api/v1/workspaces/current`. On the Workspace screen.
+**WorkspacePicker** — `GET /api/v1/workspaces` + `POST /api/v1/workspaces/current`. On the Workspace screen. Chips when the user belongs to two or more workspaces, the workspace name alone when they belong to one. If the list fails to load the picker says so — a red banner with **Retry** — instead of rendering nothing, because an absent picker is indistinguishable from "you have one workspace".
 
 **WorkspaceScreen** — `GET`/`PATCH /api/v1/workspace` for name, timezone, and default SLA.
 
@@ -158,8 +162,8 @@ Reviewer routes authenticate with Better Auth: session cookie (web) or `Authoriz
 | `POST` | `/api/v1/approvals/:id/opens` | Session | `{ "ref" }` — record that THIS reviewer opened a context item |
 | `POST` | `/api/v1/approvals/:id/retry-resume` | Session | Existing retry |
 | `POST` | `/api/v1/approvals/:id/cancel` | Session | Force-close without origin resume |
-| `GET` | `/api/v1/workspaces` | Session | Memberships for the user |
-| `POST` | `/api/v1/workspaces/current` | Session | `{ "workspaceId" }` — sets cookie; mobile also stores the id and sends the header |
+| `GET` | `/api/v1/workspaces` | Session | Memberships for the user, most usable first, plus `currentId` (see *Workspace selection*). `200` with `[]` when the user belongs to nothing |
+| `POST` | `/api/v1/workspaces/current` | Session | `{ "workspaceId" }` — sets cookie; mobile also stores the id and sends the header. `403` when the user is not a member, `400` when the id is missing |
 | `GET` | `/api/v1/workspace` | Session | Current workspace: name, timezone, SLA, `canManage` |
 | `PATCH` | `/api/v1/workspace` | Session | `{ "name", "timezone", "sla" }` — workspace admins |
 | `GET` | `/api/v1/projects` | Session | Visible projects |
@@ -313,7 +317,9 @@ the open here. Those events are what `openedRefs` on the approval detail is buil
 }
 ```
 
-`POST /api/v1/workspaces/current` body `{ "workspaceId": "ws_…" }` → `{ "currentId": "ws_…" }`.
+`workspaces` is ordered most usable first (see *Workspace selection*), so a client that ignores `currentId` still defaults to the same workspace the server would pick. `currentId` is the workspace the server resolves for this session — the client's `x-hitly-workspace-id` header when it names a workspace the user belongs to, otherwise the first row — and `null` for a user with no memberships (a fresh sign-in with no workspace is a `200` with `[]`, not a `404`).
+
+`POST /api/v1/workspaces/current` body `{ "workspaceId": "ws_…" }` → `{ "currentId": "ws_…" }`. `403` if the user is not a member of that workspace (`{ "error": "Not a member of that workspace" }`), `400` if the body carries no id. It sets the `hitly-workspace-id` cookie for web and records the pick on the membership, so the same workspace wins the fallback on the next device.
 
 ### Devices
 

@@ -308,6 +308,13 @@ export const memberships = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     role: workspaceRoleEnum('role').notNull().default('member'),
+    /**
+     * Last time this membership was explicitly selected (workspace switcher on web,
+     * workspace picker on mobile). Null for memberships that were never switched to;
+     * the workspace-selection fallback orders by this after owner/admin, so a user who
+     * last worked in their team space is not dropped into an empty personal space.
+     */
+    lastUsedAt: timestamp('last_used_at', { precision: 3, withTimezone: true }),
     createdAt: createdAt(),
   },
   (table) => [uniqueIndex('memberships_workspace_user_idx').on(table.workspaceId, table.userId)],
