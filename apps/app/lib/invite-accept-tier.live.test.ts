@@ -12,7 +12,15 @@
  *  2. nothing over the cap can reach the accept path, because the only ways to
  *     create a seat unit (new invite, member add) ARE gated before any write.
  * Plus single use: a consumed token cannot mint a second membership.
+ *
+ * Runs under the CLOUD edition (./tier-cloud-edition pins it): since #233 the
+ * OSS edition passes every gate without reading the tier tables at all, so
+ * the seat refusals asserted here exist only as Cloud — which is exactly the
+ * deployment the downgrade warning this test supports ships in. Side-effect
+ * import form: the seam must be evaluated before any module whose graph
+ * reaches `@hitly/cloud`, and it has no bindings this file uses.
  */
+import './tier-cloud-edition'
 process.env.HITLY_MAIL_TRANSPORT = 'memory'
 
 import assert from 'node:assert/strict'
