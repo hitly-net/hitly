@@ -16,7 +16,7 @@ There is **no decide tool**. Requester credentials can request, read and cancel 
 
 Rules the server enforces:
 
-- `question` (and the `ask_user` `prompt` headline) is one sentence, at most 160 characters, ending with `?` (hitl-spec 3.1/3.3). Detail goes in `context`, or in `ask_user`'s optional markdown `detail` (at most 8000 characters), which renders under the headline.
+- `question` (and the `ask_user` `prompt` headline) is one sentence, at most 160 characters, ending with `?` (hitl-spec 3.1/3.3). Detail goes in `context` (`request_approval`'s only markdown body field), or in `ask_user`'s optional markdown `detail` (at most 8000 characters), which renders under the headline. `ask_user` also accepts `context` for compatibility, but prefer `detail`: `context` is appended last, after the option bullets.
 - Deadline is an ISO 8601 date-time, must be in the future, and at most **30 days** out; the default is **24 hours**. A past or over-cap deadline is refused with an `invalid_request` tool error. Expiry, cancel and pending are never approval. A replay of the same `idempotencyKey` reports the deadline stored on create, never a recomputed one. When no `deadline` is sent, the host stores, in order: the matched rule's SLA, then the project's default timeout, then the 24 h default; an explicit `deadline` is never clamped down to the project's timeout.
 - Projects can be `live`, `paused` or `archived`. Creates (`request_approval`, `ask_user`) on a `paused` or `archived` project, and `cancel`/resume-retry on an `archived` one, are refused by the host with HTTP `409`: the tool error message is exactly `project paused` / `project archived` (the REST bodies are `{ "error": "project paused", "code": "project_paused" }` and `{ "error": "project archived", "code": "project_archived" }`). Reads (`get_decision`, `list_pending`) keep working, and reviewers can still decide while a project is paused.
 - `requestId` must match `[A-Za-z0-9_-]{1,64}` (no `.`, `..` or `/`).
@@ -26,6 +26,7 @@ Rules the server enforces:
 - Caller-supplied `decision`, `editedArgs`, `projectId`, `plugin`, `resumeUrl` or any other extra tool field never reaches the host ingest; `plugin`, `resumeUrl` and `allowedActions` are server-controlled.
 - `argsHash` = `b64url(SHA-256(JCS(action.args)))` over the original args. The stored request never changes; a reviewer amendment arrives only as `editedArgs` in the decision, and the bot must act on `editedArgs` when present.
 - Poll `get_decision` politely (every 30–60 s while pending, backing off) if you cannot take callbacks. The callback is a hint; `get_decision` is the source of truth.
+- Tool annotations tell a client which calls are safe to make unattended: `get_decision` and `list_pending` are declared `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, so a polling client needs no per-call confirmation; `request_approval` and `ask_user` are declared non-read-only (`readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: true`) and `cancel` is declared destructive (`destructiveHint: true`).
 
 ## Client setup
 
