@@ -127,9 +127,3 @@ export function isUnusableToolCallId(toolCallId: string | undefined): boolean {
   return toolCallId === LEGACY_UNKNOWN_TOOL_CALL_ID || toolCallId.startsWith(SYNTHETIC_TOOL_CALL_PREFIX)
 }
 
-/** The nonce encoded in a synthetic id minted by {@link syntheticToolCallId}. */
-export function syntheticNonceOf(toolCallId: string): number | undefined {
-  if (!toolCallId.startsWith(SYNTHETIC_TOOL_CALL_PREFIX)) return undefined
-  const nonce = Number(toolCallId.slice(toolCallId.lastIndexOf(':') + 1))
-  return Number.isInteger(nonce) && nonce > 0 ? nonce : undefined
-}

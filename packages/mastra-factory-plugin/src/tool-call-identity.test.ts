@@ -5,7 +5,6 @@ import {
   inputFingerprint,
   isUnusableToolCallId,
   stableStringify,
-  syntheticNonceOf,
   syntheticToolCallId,
   SYNTHETIC_TOOL_CALL_PREFIX,
 } from './tool-call-identity.ts'
@@ -72,8 +71,7 @@ test('synthetic ids are prefixed, deterministic per fingerprint+nonce, unique pe
   assert.equal(one, syntheticToolCallId('deadbeef', 1))
   assert.notEqual(one, syntheticToolCallId('deadbeef', 2))
   assert.notEqual(one, syntheticToolCallId('cafe', 1))
-  assert.equal(syntheticNonceOf(one), 1)
-  assert.equal(syntheticNonceOf('tc-real'), undefined)
+  assert.equal(one.slice(one.lastIndexOf(':') + 1), '1')
 })
 
 test('isUnusableToolCallId flags synthetic, legacy unknown, and missing ids only', () => {

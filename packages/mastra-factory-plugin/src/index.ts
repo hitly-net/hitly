@@ -16,8 +16,8 @@ import type { FactoryProjectLister, HitlyConnectionRegistry, ResolvedConnection 
 import { buildSettingsRoutes, type SettingsRouteAuth } from './settings-routes.ts'
 import { registerHitlyConnectionCard } from './hitly-connection-card.ts'
 import type { ApprovalSnapshot, Gate, PluginRuntimeConfig } from './types.ts'
-import { extractToolCallId, inputFingerprint, syntheticToolCallId, SYNTHETIC_TOOL_CALL_PREFIX } from './tool-call-identity.ts';
-import { randomUUID } from 'node:crypto';
+import { extractToolCallId, inputFingerprint, syntheticToolCallId, SYNTHETIC_TOOL_CALL_PREFIX } from './tool-call-identity.ts'
+import { randomUUID } from 'node:crypto'
 
 export { DEFAULT_POLL_INTERVAL_MS, parseRuntimeConfig, parseDeploymentConfig, type HitlyDeploymentConfig } from './config.ts'
 export {
