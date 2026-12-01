@@ -139,8 +139,8 @@ Ask a human to Approve, Reject or Ignore an action.
 | `idempotencyKey` | yes | string (8-200 chars, printable ASCII, no spaces) | Stable key for this ask (e.g. hash of bot id, task id, action name and args). Retries return the same request. |
 | `question` | yes | string | One sentence on one line, at most 160 characters, ending with `?`. |
 | `action` | yes | object `{ name, args }` | `name`: string (1-200 chars). `args`: object (defaults to `{}`) - the arguments of the action to be approved. |
-| `risk` | no | `"low"` \| `"medium"` \| `"high"` | Recorded on the request for the reviewer. |
-| `reasonRequired` | no | array of `"approve"` \| `"reject"` \| `"ignore"` | The reviewer must give a reason when acting with these outcomes. |
+| `risk` | no | `"low"` \| `"medium"` \| `"high"` | Advisory only. Stored on the request metadata (`metadata.risk`) and visible to the reviewer in the request raw stored view; it adds no badge, does not change the Approve/Reject buttons and does not gate the answer. |
+| `reasonRequired` | no | array of `"approve"` \| `"reject"` \| `"ignore"` | The reviewer must give a reason when acting with these outcomes. When omitted, a binary Approve/Reject request still requires a reason for **Reject**. |
 | `links` | no | array (≤ 20) of `{ url, label?, mustOpen? }` | **https** links for the reviewer (`label` ≤ 200 chars); `mustOpen` gates Approve/Reject until opened. HITLy never fetches them. |
 | common optional arguments | no | see above | `context`, `deadline`, `callback_url`, `cb_auth_token`. |
 

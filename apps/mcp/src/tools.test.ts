@@ -991,3 +991,87 @@ test('an oversize JSON-RPC body is refused with 413 before anything is parsed', 
     await h.close()
   }
 })
+
+test('tools/list advertises the read-only hints and the descriptions an agent branches on', async () => {
+  const h = await startHarness()
+  try {
+    const client = await h.client()
+    const { tools } = await client.listTools()
+    const tool = (name: string) => tools.find((candidate: { name: string }) => candidate.name === name)
+    const propsOf = (name: string) =>
+      (tool(name)?.inputSchema as { properties?: Record<string, { description?: string; enum?: string[] }> })?.properties ?? {}
+    const describeOf = (value: { description?: string } | undefined, what: string) => {
+      const text = String(value?.description ?? '')
+      assert.ok(text.length > 0, `${what} must carry a description`)
+      return text
+    }
+
+    // Annotations: a strict client must be able to poll the reads without a
+    // permission prompt, so both hints MCP defaults to "unsafe" are stated.
+    const readHints = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+    const writeHints = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+    for (const name of TOOL_NAMES) {
+      assert.ok(tool(name), `${name} must be listed`)
+    }
+    assert.deepEqual(tool('get_decision')?.annotations, readHints, 'get_decision must be a declared safe idempotent read')
+    assert.deepEqual(tool('list_pending')?.annotations, readHints, 'list_pending must be a declared safe idempotent read')
+    assert.deepEqual(tool('request_approval')?.annotations, writeHints)
+    assert.deepEqual(tool('ask_user')?.annotations, writeHints)
+    assert.deepEqual(tool('cancel')?.annotations, { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false })
+
+    // get_decision: which field carries the human decision, and never-approval states.
+    const decided = describeOf(tool('get_decision'), 'get_decision description')
+    assert.match(decided, /Approve.*answered.*approve/i, 'Approve mapping must be advertised')
+    assert.match(decided, /Reject.*answered.*reject/i, 'Reject mapping must be advertised')
+    assert.match(decided, /Ignore.*declined/i, 'Ignore mapping must be advertised')
+    assert.match(decided, /never approval/i, 'expired/cancelled must be ruled out as approval')
+    assert.match(decided, /answer.*kind.*value/i, 'the typed ask_user answer field must be advertised')
+    assert.match(decided, /editedArgs/, 'editedArgs must be advertised')
+
+    // Registered callbacks: no cb_auth_token needed for a registered URL, on both write tools.
+    for (const name of ['request_approval', 'ask_user']) {
+      const callback = describeOf(propsOf(name).callback_url, `${name} callback_url description`)
+      assert.match(callback, /registered/i)
+      assert.match(callback, /Callbacks/i, 'where to register must be named')
+      assert.match(callback, /no cb_auth_token/i, 'a registered URL must be declared token-free')
+      const token = describeOf(propsOf(name).cb_auth_token, `${name} cb_auth_token description`)
+      assert.match(token, /not needed/i)
+      assert.match(token, /registered/i)
+    }
+
+    // context vs detail: ask_user names detail as the body and context as the compat append.
+    const askContext = describeOf(propsOf('ask_user').context, 'ask_user context description')
+    assert.match(askContext, /\bdetail\b/, 'ask_user context must point at detail')
+    assert.match(askContext, /compatibility|preferred/i, 'ask_user context must say it is not the preferred field')
+    assert.match(describeOf(propsOf('ask_user').detail, 'ask_user detail description'), /under the headline/)
+    assert.equal(
+      describeOf(propsOf('request_approval').context, 'request_approval context description'),
+      'Markdown detail shown to the reviewer.',
+      'request_approval keeps context as its only markdown body field',
+    )
+
+    // answerSchema.type: the input contract keeps the aliases, the advertised text does not.
+    const askType = propsOf('ask_user').answerSchema
+      ? (propsOf('ask_user').answerSchema as unknown as { properties: Record<string, { description?: string; enum?: string[] }> }).properties.type
+      : undefined
+    assert.ok(askType?.enum, 'answerSchema.type must advertise an enum')
+    for (const value of ['text', 'single', 'multi', 'number', 'free_text', 'single_choice', 'multi_choice']) {
+      assert.ok(askType.enum.includes(value), `${value} stays accepted as input`)
+    }
+    const typeText = describeOf(askType, 'answerSchema.type description')
+    assert.match(typeText, /Send one of these four/i, 'the four spec types must be the advertised list')
+    for (const legacy of ['single_choice', 'free_text', 'multi_choice']) {
+      assert.ok(!typeText.includes(legacy), `answerSchema.type describe must not advertise ${legacy}`)
+    }
+
+    // risk and reasonRequired: what the reviewer actually sees.
+    const risk = describeOf(propsOf('request_approval').risk, 'risk description')
+    assert.match(risk, /metadata/i, 'risk must say where it is stored')
+    assert.match(risk, /does not (change|gate)/i, 'risk must deny any gating effect')
+    const reason = describeOf(propsOf('request_approval').reasonRequired, 'reasonRequired description')
+    assert.match(reason, /reason/i)
+    assert.match(reason, /Reject/, 'the Reject default must be advertised')
+  } finally {
+    await h.close()
+  }
+})
