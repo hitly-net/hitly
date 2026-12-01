@@ -15,6 +15,12 @@
  * feature, a missing row, an unknown plan, or a missing/unreachable
  * database all deny and emit exactly one value-free log line.
  *
+ * Exception (hitly-net/hitly#233): unlimited workspaces — the OSS edition
+ * or the self-hosted plan (see lib/tier-unlimited.ts) — are always allowed
+ * WITHOUT consulting this table, so self-hosted never depends on seeded
+ * rows or a healthy tier table. An unknown feature name still denies even
+ * there: that is a coding error, not tier data.
+ *
  * Gates cover NEW use only: management of existing state (MFA disable and
  * recovery-code regeneration, the sign-in challenge, passkey removal) never
  * consults can(). Only enrolment-style affordances and routes do. With
@@ -29,10 +35,11 @@
  *   sso_microsoft, sso_github, sso_saml, sso (other SSO)   Enterprise
  *   project_lifecycle      all plans
  */
-import { ENTITLEMENT_FEATURES, canFromMap, type EntitlementMap } from '@hitly/core'
+import { ENTITLEMENT_FEATURES, canFromMap, isEntitlementFeature, type EntitlementMap } from '@hitly/core'
 import { tierEntitlements } from '@hitly/db/schema'
 import { db } from './db'
 import { requireApiWorkspace } from './api-session'
+import { tiersAreUnlimited } from './tier-unlimited'
 
 const LOG_PREFIX = '[hitly entitlements]'
 const DEFAULT_TTL_MS = 10_000
@@ -85,11 +92,23 @@ async function loadMap(): Promise<EntitlementMap | null> {
 }
 
 /**
- * The one helper every feature check goes through. Denies (and logs) for
- * unknown features, removed rows, unknown plans, and a missing database.
+ * The one helper every feature check goes through. Unlimited workspaces
+ * (OSS edition / self-hosted plan) are always allowed without a table
+ * read. Everyone else: denies (and logs) for unknown features, removed
+ * rows, unknown plans, and a missing database.
  */
 export async function can(workspace: { plan: string }, feature: string): Promise<boolean> {
   const log = (line: string) => console.warn(line)
+  if (tiersAreUnlimited(workspace)) {
+    // Self-hosted skip (#233): the tier table is never consulted. An
+    // unknown feature still denies with the same line canFromMap would
+    // have produced — a coding error must never silently pass, even on OSS.
+    if (!isEntitlementFeature(feature)) {
+      log(`${LOG_PREFIX} unknown feature "${feature}"; denied`)
+      return false
+    }
+    return true
+  }
   const map = await loadMap()
   if (!map) {
     log(`${LOG_PREFIX} database unavailable; denied "${feature}"`)

@@ -34,6 +34,14 @@ export interface SettingsRouteAuth {
 export interface ConnectionTestResult {
   ok: boolean
   error?: string
+  /**
+   * Saved-connection tests only: caveats the read-only probe cannot detect
+   * (#223), plus the callback telemetry the Settings UI needs to show whether
+   * HITLy has actually reached this connection.
+   */
+  warnings?: string[]
+  lastCallbackAt?: string | null
+  lastError?: string | null
 }
 
 export interface SettingsRoutesDeps {
@@ -165,6 +173,32 @@ const defaultConnectionTester =
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
     }
   }
+
+/**
+ * What a saved-connection Test can say beyond the read-only probe (#223):
+ * the probe authenticates with the API key only, so it can NEVER prove the
+ * STORED webhook signing secret matches what HITLy signs callbacks with —
+ * a wrong secret still tests "connected" today. Until the HITLy server ships
+ * a signing-verification token (follow-up issue), report the callback
+ * telemetry instead: lastCallbackAt === null or a callback lastError is the
+ * operator's warning that the secret was never validated against a real
+ * signature.
+ */
+function callbackStatusView(conn: ResolvedConnection): Pick<ConnectionTestResult, 'warnings' | 'lastCallbackAt' | 'lastError'> {
+  const warnings: string[] = []
+  if (conn.source === 'env') {
+    warnings.push('this factory is served by deployment env fallback credentials, not a saved Settings connection')
+  }
+  const lastCallbackAt = conn.status.lastCallbackAt ?? null
+  const lastError = conn.status.lastError ?? null
+  if (lastError) warnings.push(`last callback/worker error: ${lastError}`)
+  else if (lastCallbackAt === null) {
+    warnings.push(
+      'HITLy has never delivered a callback to this connection; Test cannot verify the signing secret until one arrives — confirm it is the HITLy project webhook signing secret (whsec_…), not the resume secret',
+    )
+  }
+  return { warnings, lastCallbackAt, lastError }
+}
 
 // ---------------------------------------------------------------------------
 // rendering inputs
@@ -329,6 +363,7 @@ export function buildSettingsRoutes(deps: SettingsRoutesDeps): SettingsApiRoute[
         try {
           const body = await readJsonBody(context)
           let input: SaveConnectionInput
+          let testedSavedConn: ResolvedConnection | null = null
           if (body.hitlyBaseUrl || body.hitlyApiKey || body.projectId) {
             // Test unsaved credentials straight from the form.
             input = {
@@ -341,6 +376,7 @@ export function buildSettingsRoutes(deps: SettingsRoutesDeps): SettingsApiRoute[
             const factoryProjectId = requiredString(body, 'factoryProjectId')
             const conn = await deps.registry.resolve(authed.orgId, factoryProjectId)
             if (!conn) return json(404, { error: 'no connection for this factory' })
+            testedSavedConn = conn
             input = {
               hitlyBaseUrl: conn.status.hitlyBaseUrl,
               hitlyApiKey: conn.status.hitlyApiKey,
@@ -349,7 +385,7 @@ export function buildSettingsRoutes(deps: SettingsRoutesDeps): SettingsApiRoute[
             }
           }
           const result = await tester(input)
-          return json(200, result)
+          return json(200, testedSavedConn ? { ...result, ...callbackStatusView(testedSavedConn) } : result)
         } catch (error) {
           return json(400, { error: error instanceof Error ? error.message : String(error) })
         }

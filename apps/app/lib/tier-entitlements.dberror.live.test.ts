@@ -11,7 +11,12 @@
  *
  * Every read path must deny and log one value-free line — never throw,
  * never 500. An allow-on-error helper fails every assertion here.
+ *
+ * Runs under the CLOUD edition (./tier-cloud-edition pins it): the OSS
+ * edition short-circuits to allowed without a table read (#233), which is
+ * pinned in tier-unlimited.oss.live.test.ts instead.
  */
+import { useCloudEdition } from './tier-cloud-edition'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { after, before, test } from 'node:test'
@@ -55,6 +60,7 @@ function captureWarnings(): { lines: string[]; restore: () => void } {
 }
 
 before(async () => {
+  await useCloudEdition()
   admin = new pg.Client({ connectionString: BASE_URL })
   await admin.connect()
   await admin.query(`DROP DATABASE IF EXISTS ${MISSING_DB}`)

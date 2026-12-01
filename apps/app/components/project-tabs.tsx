@@ -5,8 +5,10 @@ const TABS = [
   { href: '/config', label: 'Config' },
   { href: '/callbacks', label: 'Callbacks' },
   { href: '/people', label: 'People' },
-  { href: '/rules', label: 'Rules' },
-  { href: '/channels', label: 'Channels' },
+  // Rules and Channels are marked Planned (issue #234): the tab stays
+  // navigable so the page can explain what does and does not work yet.
+  { href: '/rules', label: 'Rules', planned: true },
+  { href: '/channels', label: 'Channels', planned: true },
   { href: '/logs', label: 'Logs' },
 ] as const
 
@@ -27,6 +29,11 @@ export function ProjectTabs({ projectId, current }: { projectId: string; current
             }
           >
             {tab.label}
+            {'planned' in tab && tab.planned ? (
+              <span className="ml-1.5 rounded-full border border-zinc-300 px-1.5 py-0.5 align-middle text-[10px] uppercase tracking-wide text-zinc-500 dark:border-zinc-700">
+                Planned
+              </span>
+            ) : null}
           </Link>
         )
       })}

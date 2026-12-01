@@ -27,9 +27,13 @@ export default async function ProjectChannelsPage({ params }: { params: Promise<
       <ProjectHeading name={project.name} status={project.status} />
       <ProjectTabs projectId={id} current="Channels" />
       <ProjectStatusBanner status={project.status} />
-      <p className="mt-4 text-sm text-zinc-500">
-        How assignees learn there is a work item. Decisions stay in the inbox. Slack and Telegram adapters come later.
-      </p>
+      <div className="mt-4 max-w-xl">
+        <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">Planned — only email works today.</p>
+        <p className="mt-1 text-sm text-zinc-500">
+          Disabling email stops assignees being notified about new requests for this project. Slack and Telegram are
+          not implemented and do nothing. Every project is created with email enabled.
+        </p>
+      </div>
       <ul className="mt-6 max-w-xl divide-y divide-zinc-200 dark:divide-zinc-800">
         {channels.map((channel) => (
           <li key={channel.id} className="flex items-center justify-between py-3 text-sm">

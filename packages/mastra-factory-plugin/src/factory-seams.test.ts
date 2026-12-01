@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createApplySeams, createSubscriptionGateStateStore, createHitlyIntegration, type HostContextRef } from './factory-seams.ts'
+import { createApplySeams, createSubscriptionCbTokenStore, createSubscriptionGateStateStore, createHitlyIntegration, type HostContextRef } from './factory-seams.ts'
+import { hashCbToken } from './cb-tokens.ts'
 import { gateStateKey, type GateRecord } from './gate-state.ts'
 import { parseRuntimeConfig } from './config.ts'
 import { HitlyConnectionRegistry } from './connections.ts'
@@ -520,4 +521,110 @@ test('a missing session answers nothing and reports the host error', async () =>
       }),
     /is not waiting on an approval/,
   )
+})
+
+// ---------------------------------------------------------------------------
+// Durable callback-bearer store (#224): what a resume callback can still
+// authenticate against after the process that opened the approval is gone.
+// ---------------------------------------------------------------------------
+
+test('a remembered bearer hash is readable by a fresh store (restart)', async () => {
+  const { storage, rows } = fakeStorage()
+  const ref: HostContextRef = { current: { storage } as never }
+  const token = 'a'.repeat(64)
+  const first = createSubscriptionCbTokenStore(ref)
+  await first.remember('apv_1', hashCbToken(token), 'org_1')
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0]!.targetKey, 'hitly-cb:apv_1')
+  assert.ok(!JSON.stringify(rows[0]!.data).includes(token), 'the row never holds the bearer itself')
+
+  // A new process: nothing in memory, the hash in the row.
+  const second = createSubscriptionCbTokenStore(ref)
+  assert.equal(await second.lookupHash('apv_1'), hashCbToken(token))
+})
+
+test('re-remembering an approval replaces the stored row', async () => {
+  const { storage, rows } = fakeStorage()
+  const ref: HostContextRef = { current: { storage } as never }
+  const store = createSubscriptionCbTokenStore(ref)
+  await store.remember('apv_1', hashCbToken('a'.repeat(64)), 'org_1')
+  await store.remember('apv_1', hashCbToken('b'.repeat(64)), 'org_1')
+  assert.equal(rows.length, 1, 'one row per approval, not one per remember')
+  assert.equal(await store.lookupHash('apv_1'), hashCbToken('b'.repeat(64)))
+})
+
+test('forget clears memory and durable rows', async () => {
+  const { storage, rows } = fakeStorage()
+  const ref: HostContextRef = { current: { storage } as never }
+  const store = createSubscriptionCbTokenStore(ref)
+  await store.remember('apv_1', hashCbToken('a'.repeat(64)), 'org_1')
+  await store.forget('apv_1')
+  assert.equal(rows.length, 0)
+  assert.equal(await store.lookupHash('apv_1'), null)
+
+  // After a restart the forgotten token does not come back from storage.
+  const restarted = createSubscriptionCbTokenStore(ref)
+  assert.equal(await restarted.lookupHash('apv_1'), null)
+})
+
+test('cb tokens without a host context or an org stay memory-only', async () => {
+  const unbound = createSubscriptionCbTokenStore({ current: undefined })
+  await unbound.remember('apv_1', hashCbToken('a'.repeat(64)), 'org_1')
+  assert.equal(await unbound.lookupHash('apv_1'), hashCbToken('a'.repeat(64)))
+
+  const { storage, rows } = fakeStorage()
+  const ref: HostContextRef = { current: { storage } as never }
+  const logged: Array<{ level: string; message: string }> = []
+  const store = createSubscriptionCbTokenStore(ref, (level, message) => logged.push({ level, message }))
+  await store.remember('apv_2', hashCbToken('b'.repeat(64)))
+  assert.equal(rows.length, 0, 'no org, no row')
+  assert.equal(await store.lookupHash('apv_2'), hashCbToken('b'.repeat(64)))
+  assert.ok(logged.some((l) => l.message.includes('not persisted')))
+})
+
+test('cb store storage failures degrade to memory and are logged, never thrown', async () => {
+  const logged: Array<{ level: string; message: string }> = []
+  const ref: HostContextRef = {
+    current: {
+      storage: {
+        generic: {
+          subscriptions: {
+            async create() {
+              throw new Error('connection reset')
+            },
+            async listByTarget() {
+              throw new Error('connection reset')
+            },
+            async delete() {
+              throw new Error('connection reset')
+            },
+          },
+        },
+      },
+    } as never,
+  }
+  const store = createSubscriptionCbTokenStore(ref, (level, message) => logged.push({ level, message }))
+  await store.remember('apv_1', hashCbToken('a'.repeat(64)), 'org_1')
+  assert.equal(await store.lookupHash('apv_1'), hashCbToken('a'.repeat(64)), 'memory still answers')
+  await store.forget('apv_1')
+  assert.equal(await store.lookupHash('apv_1'), null)
+  assert.ok(logged.some((l) => l.level === 'warn' && l.message.includes('durable write failed')))
+  assert.ok(logged.some((l) => l.level === 'warn' && l.message.includes('durable read failed')))
+  assert.ok(logged.some((l) => l.level === 'warn' && l.message.includes('durable delete failed')))
+})
+
+test('a foreign or corrupt cb row is not read as this approval', async () => {
+  const { storage, rows } = fakeStorage()
+  const ref: HostContextRef = { current: { storage } as never }
+  const store = createSubscriptionCbTokenStore(ref)
+  rows.push({
+    id: 'sub_junk',
+    orgId: 'org_1',
+    targetKey: 'hitly-cb:apv_1',
+    sessionId: null,
+    status: 'active',
+    data: { approvalId: 'apv_other', tokenHash: hashCbToken('a'.repeat(64)) },
+    updatedAt: new Date(),
+  })
+  assert.equal(await store.lookupHash('apv_1'), null, 'row data must agree with the approval id')
 })

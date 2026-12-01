@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { signBody, HEADER_SIGNATURE, HEADER_TIMESTAMP, HEADER_EVENT_ID, HEADER_KEY_ID } from '@hitly/plugin-http'
 import { handleResumeRequest, type ResumeDeps } from './resume.ts'
+import { cbTokenMatches, hashCbToken } from './cb-tokens.ts'
 import type { PluginRuntimeConfig } from './types.ts'
 
 const SECRET = 'whsec_test_123'
@@ -57,8 +58,11 @@ function fakeDeps(overrides: Partial<ResumeDeps> = {}): ResumeDeps & { dispatche
       check: (id) => seen.has(id),
       remember: (id) => seen.add(id),
     },
-    // Per-approval cbAuthToken store: only apv_1 was created with CB_TOKEN.
-    bearerFor: (approvalId) => (approvalId === 'apv_1' ? CB_TOKEN : undefined),
+    // Per-approval cbAuthToken verification, as in production: the store
+    // holds the SHA-256 hash recorded at create time; only apv_1 was created
+    // with CB_TOKEN.
+    verifyBearer: async (approvalId, bearer) =>
+      cbTokenMatches(bearer, approvalId === 'apv_1' ? hashCbToken(CB_TOKEN) : null),
     fetchApprovalState: async (id) => ({
       id,
       status: 'decided',

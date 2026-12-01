@@ -16,7 +16,10 @@
  *
  * Deny policy (fail-closed): an unknown feature, a missing row, an unknown
  * plan, or an unknown min_plan all deny and emit one log line. Nothing in a
- * log line ever contains secrets.
+ * log line ever contains secrets. Exception: unlimited plans (self-hosted)
+ * and the OSS edition short-circuit to allowed in the read helper BEFORE
+ * this map is consulted (apps/app/lib/tier-unlimited.ts), so self-hosted
+ * never depends on seed rows here.
  */
 import type { WorkspacePlan } from './edition.ts'
 

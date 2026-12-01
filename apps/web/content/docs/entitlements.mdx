@@ -76,6 +76,29 @@ name to `ENTITLEMENT_FEATURES` in `packages/core/src/tier-entitlements.ts`,
 seed it in migration-0015 style, and call `can()` at the enforcement site.
 Existing features only ever move by row update.
 
+## Self-hosted is unlimited
+
+The self-hosted edition imposes **no** tier checks. A workspace is unlimited
+when it runs on the OSS edition or its plan is `self-hosted` (the predicate
+lives in `apps/app/lib/tier-unlimited.ts`), and then:
+
+- every boolean feature (`can(...)`) is allowed — including SSO features —
+  without the `tier_entitlements` table ever being read;
+- every numeric quota (`limit(...)`, and with it every gate in
+  `apps/app/lib/tier-enforcement.ts`) is unlimited, again with zero reads of
+  `tier_limits`;
+- a missing row, an empty table, or an unreachable database changes nothing:
+  there is no tier data to fail on, and no upgrade prompt is ever shown.
+
+Self-hosted therefore never depends on seeded rows. The `self-hosted` rows in
+`TIER_ENTITLEMENT_SEED` / `TIER_LIMIT_SEED` document intent for Cloud
+comparisons only; deleting them has no effect on a self-hosted instance.
+
+Fail-closed below is **Cloud behaviour**: it protects paid plans on the cloud
+edition, where the tier tables are the source of truth. (An unknown feature
+or quota *name* still denies everywhere — that is a coding error, not a data
+condition, so it stays fail-closed even on self-hosted.)
+
 ## Fail-closed
 
 Every deny path returns `false` and writes one value-free log line:
