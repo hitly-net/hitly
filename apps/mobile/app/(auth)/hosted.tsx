@@ -7,8 +7,10 @@ import { useSession } from '../../src/providers/SessionProvider'
 
 export default function HostedUrlForm() {
   const router = useRouter()
-  const { chooseHosted } = useSession()
-  const [url, setUrl] = useState('')
+  const { chooseHosted, lastHostedUrl } = useSession()
+  // Prefill the address saved at the last successful self-hosted sign-in
+  // (hitly-net/hitly#251): signing out must not lose the instance URL.
+  const [url, setUrl] = useState(lastHostedUrl ?? '')
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
 

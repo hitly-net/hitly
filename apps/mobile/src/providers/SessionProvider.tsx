@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Platform } from 'react-native'
 import Constants from 'expo-constants'
 import { createHitlyClient, probeInstance } from '../api/hitly-client'
-import { CLOUD_BASE_URL } from '../config'
+import { CLOUD_BASE_URL, CLOUD_LABEL, decideIncomingLink, instanceConfigForUrl, isCloudUrl, sameOrigin } from '../config'
 import { deleteItem, getItem, setItem } from '../storage'
 import type { AttentionLink, InstanceConfig, SessionUser, WorkspaceRow } from '../types'
 
@@ -11,10 +11,12 @@ const TOKEN_KEY = 'hitly.token'
 const USER_KEY = 'hitly.user'
 const WORKSPACE_KEY = 'hitly.workspaceId'
 const PENDING_KEY = 'hitly.pendingLink'
+const LAST_HOSTED_KEY = 'hitly.lastHostedUrl'
 
 type SessionContextValue = {
   ready: boolean
   instance: InstanceConfig | null
+  lastHostedUrl: string | null
   token: string | null
   user: SessionUser | null
   workspaceId: string | null
@@ -33,6 +35,7 @@ type SessionContextValue = {
   setPendingLink: (link: AttentionLink | null) => Promise<void>
   consumePendingLink: () => Promise<AttentionLink | null>
   clearMismatch: () => void
+  acceptMismatch: () => Promise<void>
   resolveAttentionLink: (link: AttentionLink) => Promise<'open' | 'login' | 'mismatch'>
 }
 
@@ -51,6 +54,7 @@ async function readJson<T>(key: string): Promise<T | null> {
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false)
   const [instance, setInstance] = useState<InstanceConfig | null>(null)
+  const [lastHostedUrl, setLastHostedUrl] = useState<string | null>(null)
   const [token, setToken] = useState<string | null>(null)
   const [user, setUser] = useState<SessionUser | null>(null)
   const [workspaceId, setWorkspaceId] = useState<string | null>(null)
@@ -150,8 +154,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const storedUser = await readJson<SessionUser>(USER_KEY)
       const storedWorkspace = await getItem(WORKSPACE_KEY)
       const storedPending = await readJson<AttentionLink>(PENDING_KEY)
+      const storedLastHosted = await getItem(LAST_HOSTED_KEY)
       if (cancelled) return
       setInstance(storedInstance)
+      setLastHostedUrl(storedLastHosted)
       setToken(storedToken)
       setUser(storedUser)
       setWorkspaceId(storedWorkspace)
@@ -174,13 +180,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [client, ready, refreshWorkspaces, token])
 
   const chooseCloud = useCallback(async () => {
-    await persistInstance({ baseUrl: CLOUD_BASE_URL, label: 'HITLy Cloud' })
+    await persistInstance({ baseUrl: CLOUD_BASE_URL, label: CLOUD_LABEL })
   }, [persistInstance])
 
   const chooseHosted = useCallback(
     async (url: string) => {
       const next = await probeInstance(url)
       await persistInstance(next)
+      // Remember explicit self-hosted choices so the hosted form can
+      // prefill them after sign-out (hitly-net/hitly#251). Deep-link
+      // retargets are not "chosen" URLs and never write this.
+      if (!isCloudUrl(next.baseUrl)) {
+        setLastHostedUrl(next.baseUrl)
+        await setItem(LAST_HOSTED_KEY, next.baseUrl)
+      }
     },
     [persistInstance],
   )
@@ -226,23 +239,42 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const resolveAttentionLink = useCallback(
     async (link: AttentionLink): Promise<'open' | 'login' | 'mismatch'> => {
-      if (link.instanceUrl && instance && !urlsMatch(instance.baseUrl, link.instanceUrl)) {
+      const decision = decideIncomingLink({
+        signedIn: Boolean(token),
+        signedBaseUrl: instance?.baseUrl ?? null,
+        linkBaseUrl: link.instanceUrl,
+      })
+      if (decision.action === 'mismatch') {
         setMismatch(link)
         return 'mismatch'
       }
-      if (!token) {
-        await setPendingLink(link)
-        return 'login'
+      if (decision.action === 'login' && decision.targetBaseUrl) {
+        // Signed out: the link's instance is the sign-in target, not a
+        // mismatch. Retarget instead of showing the dialog (hitly-net/hitly#251).
+        if (!instance || !sameOrigin(instance.baseUrl, decision.targetBaseUrl)) {
+          await persistInstance(instanceConfigForUrl(decision.targetBaseUrl))
+        }
       }
       await setPendingLink(link)
-      return 'open'
+      return decision.action
     },
-    [instance, setPendingLink, token],
+    [instance, persistInstance, setPendingLink, token],
   )
+
+  // "Switch to <instance>" on the mismatch dialog: follow the link by
+  // signing out of the current session and queuing it for post-sign-in.
+  const acceptMismatch = useCallback(async () => {
+    if (!mismatch?.instanceUrl) return
+    await persistInstance(instanceConfigForUrl(mismatch.instanceUrl))
+    await clearSession()
+    await setPendingLink(mismatch)
+    setMismatch(null)
+  }, [clearSession, mismatch, persistInstance, setPendingLink])
 
   const value: SessionContextValue = {
     ready,
     instance,
+    lastHostedUrl,
     token,
     user,
     workspaceId,
@@ -261,18 +293,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setPendingLink,
     consumePendingLink,
     clearMismatch: () => setMismatch(null),
+    acceptMismatch,
     resolveAttentionLink,
   }
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
-}
-
-function urlsMatch(a: string, b: string) {
-  try {
-    return new URL(a).origin === new URL(b).origin
-  } catch {
-    return a.replace(/\/+$/, '') === b.replace(/\/+$/, '')
-  }
 }
 
 export function useSession() {
