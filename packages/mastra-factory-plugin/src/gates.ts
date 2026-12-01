@@ -80,6 +80,11 @@ export function isGateTool(toolName: string): boolean {
   return toolName in GATE_TOOLS
 }
 
+/** Inverse of GATE_TOOLS: the tool a gate suspends on, used to recover parked calls. */
+export function toolNameForGate(gate: Gate): string | undefined {
+  return Object.keys(GATE_TOOLS).find((toolName) => GATE_TOOLS[toolName] === gate)
+}
+
 export function detectGate(toolName: string, gates: Record<Gate, boolean>): Gate | null {
   const gate = GATE_TOOLS[toolName]
   if (!gate) return null

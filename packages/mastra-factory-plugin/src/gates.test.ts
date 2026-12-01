@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { httpPlugin, CB_AUTH_TOKEN_KEY } from '@hitly/plugin-http'
-import { detectGate, buildApprovalRequest, GATE_METADATA_KEY, RESUME_PATH } from './gates.ts'
+import { detectGate, buildApprovalRequest, GATE_METADATA_KEY, RESUME_PATH, toolNameForGate } from './gates.ts'
 import type { GateSession } from './types.ts'
 
 const session: GateSession = {
@@ -156,4 +156,10 @@ test('plan and review create bodies pass the real plugin-http ingest validator',
     assert.equal(envelope.origin.runId, `factory:sess-1:tc-validator-${gate}`)
     assert.equal(envelope.origin.resumeHandle?.[CB_AUTH_TOKEN_KEY], request.cbAuthToken, 'HITLy must store the cbAuthToken it will echo as bearer')
   }
+})
+
+test('toolNameForGate inverts the gate tool map', () => {
+  assert.equal(toolNameForGate('plan'), 'submit_plan')
+  assert.equal(toolNameForGate('review'), 'factory_record_review_verdict')
+  assert.equal(toolNameForGate('ask_user'), 'ask_user')
 })

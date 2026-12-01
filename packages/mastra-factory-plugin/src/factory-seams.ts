@@ -6,14 +6,18 @@
 import { MastraWorker } from '@mastra/core/worker'
 import { getFactoryAuthOrgId, getFactoryAuthUserFromContext, getFactoryAuthUserId } from '@mastra/factory/auth'
 import { answerParkedCall } from '@mastra/factory/tools/approval-tools'
+import { resumesOnDecision } from '@mastra/factory/tools/run-watch'
 import { deliverFactorySessionNotification, resolveSessionThread } from '@mastra/factory/tools/deliver'
 import type { FactoryIntegration, IntegrationContext } from '@mastra/factory/integrations/base'
 import type { ApplySeams, HitlyPluginOptions, SessionTargetSeams } from './index.ts'
 import { HitlyMastraFactoryPlugin } from './index.ts'
 import { createMemoryGateStateStore, type GateRecord, type GateStateStore } from './gate-state.ts'
+import { toolNameForGate } from './gates.ts'
 import { createMemoryCbTokenStore, type CbTokenStore } from './cb-tokens.ts'
 import { HitlyClient } from './hitly-client.ts'
 import { attemptSquashMerge, createGitHubApi, parsePrUrl } from './merge.ts'
+import { isUnusableToolCallId } from './tool-call-identity.ts'
+import type { Gate } from './types.ts'
 import {
   HitlyConnectionRegistry,
   type ConnectionDirectory,
@@ -169,6 +173,43 @@ export function createSubscriptionGateStateStore(
   }
 }
 
+/**
+ * Recover the host's real parked-call id for a gate whose observer pass
+ * never saw a host toolCallId (hitly-net/hitly#225). Synthetic ids are
+ * plugin bookkeeping, not host addresses, so enumerate the session's
+ * waiting calls exactly as the host's own approval list does and match on
+ * the gate's tool. Anything short of a unique match stays unresolved: the
+ * host then answers the session's only waiting call, or refuses with a
+ * message naming the candidates.
+ */
+async function recoverWaitingToolCallId(
+  controller: unknown,
+  sessionId: string,
+  gate: Gate | undefined,
+): Promise<string | undefined> {
+  try {
+    const live = await (controller as { getSession(id: string): Promise<unknown> }).getSession(sessionId)
+    if (!live) return undefined
+    const session = live as {
+      approval?: { list?(): Array<{ toolCallId: string; toolName: string }> }
+      displayState?: { get?(): { pendingSuspensions?: Map<string, { toolCallId: string; toolName: string; resumeSchema?: unknown }> } }
+    }
+    const suspensions = session.displayState?.get?.()?.pendingSuspensions
+    const waiting: Array<{ toolCallId: string; toolName?: string }> = [
+      ...(session.approval?.list?.() ?? []),
+      ...(suspensions ? Array.from(suspensions.values()) : []),
+    ].filter(
+      (call) =>
+        !('resumeSchema' in call) || resumesOnDecision((call as { resumeSchema?: unknown }).resumeSchema as never),
+    )
+    const toolName = gate ? toolNameForGate(gate) : undefined
+    const matches = toolName ? waiting.filter((call) => call.toolName === toolName) : waiting
+    return matches.length === 1 ? matches[0]!.toolCallId : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /** Row shape persisted under `hitly-cb:` targets. Only ever the hash. */
 interface CbTokenRow {
   approvalId: string
@@ -281,12 +322,16 @@ export function createApplySeams(ref: HostContextRef): ApplySeams {
   return {
     async answerParked(args) {
       const controller = requireController()
+      let toolCallId = args.toolCallId
+      if (isUnusableToolCallId(toolCallId)) {
+        toolCallId = await recoverWaitingToolCallId(controller, args.sessionId, args.gate)
+      }
       // `declineReason` is required by the seam even for approvals.
       await answerParkedCall(
         { messaging: async () => ({ controller }) } as never,
         {
           session: { sessionId: args.sessionId, userId: args.userId ?? '', orgId: args.orgId ?? '' },
-          toolCallId: args.toolCallId,
+          toolCallId,
           decision: args.decision,
           declineReason: args.reason,
         },

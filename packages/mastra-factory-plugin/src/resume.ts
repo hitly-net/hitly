@@ -2,7 +2,7 @@ import { verifyHttpSignature, HEADER_EVENT_ID, HEADER_KEY_ID, HEADER_SIGNATURE, 
 import type { ApplyOutcome, PluginRuntimeConfig } from './types.ts'
 
 /** See worker.ts: answerParkedCall throws this when the parked call is already answered. */
-const NOTHING_WAITING_ON_TOOL_CALL = /nothing is waiting on that tool call/i
+const NOTHING_WAITING_ON_TOOL_CALL = /nothing is waiting on that tool call|is not waiting on an approval/i
 
 export interface SeenEventStore {
   check(eventId: string): boolean
