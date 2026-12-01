@@ -33,7 +33,7 @@ export async function getAppContext() {
   const cookieStore = await cookies()
   const requested = cookieStore.get(WORKSPACE_COOKIE)?.value
   // Explicit selection wins when the user is a member; otherwise the
-  // deterministic fallback (lib/workspace.ts) — never an arbitrary row.
+  // deterministic fallback (lib/workspace-selection.ts) — never an arbitrary row.
   const current = pickCurrentWorkspace(membershipList, requested)
   if (!current) redirect('/login')
   return {

@@ -35,7 +35,9 @@ const createdAt = (row: WorkspaceMembership) => (row.createdAt ? row.createdAt.g
 
 /**
  * Admin-capable (owner/admin) first, then most recently used, then the oldest
- * membership, then the id so the result is stable when everything above ties.
+ * membership, then the workspace id (`id` here is the workspace id, as returned
+ * by lib/workspace.ts:listUserWorkspaces) so the result is stable when
+ * everything above ties. Same key as the SQL mirror, so both orders agree.
  */
 export function compareWorkspaceMemberships(a: WorkspaceMembership, b: WorkspaceMembership): number {
   if (rank(a) !== rank(b)) return rank(a) - rank(b)

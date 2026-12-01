@@ -16,9 +16,9 @@ export async function switchWorkspace(workspaceId: string, nextPath = '/') {
   const cookieStore = await cookies()
   cookieStore.set(WORKSPACE_COOKIE, workspaceId, { path: '/', sameSite: 'lax' })
   try {
-    // Feeds the workspace-selection fallback (lib/workspace.ts) so a returning
-    // user lands where they last worked. The cookie already carries the choice,
-    // so a failed recency write must not block the switch.
+    // Feeds the workspace-selection fallback (lib/workspace-selection.ts) so a
+    // returning user lands where they last worked. The cookie already carries
+    // the choice, so a failed recency write must not block the switch.
     await touchWorkspaceUsed(user.id, workspaceId)
   } catch (error) {
     console.error('[hitly workspace]', error instanceof Error ? error.message : error)

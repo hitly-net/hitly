@@ -44,7 +44,10 @@ export async function bootstrapUserWorkspaces(user: { id: string; name: string; 
  * team workspace kept landing in their empty personal space.
  *
  * Admin-capable (owner/admin) first, then most recently used, then the oldest
- * membership, then the id so the result is stable when everything above ties.
+ * membership, then the workspace id so the result is stable when everything
+ * above ties. The tie-break is the *workspace* id, not the membership row id:
+ * that is the key the JavaScript mirror sorts on, so the two orders agree
+ * rather than diverging on the last comparison.
  * The JavaScript mirror, for callers that already hold the rows, is
  * lib/workspace-selection.ts:compareWorkspaceMemberships; the two must agree.
  */
@@ -52,7 +55,7 @@ export const MEMBERSHIP_ORDER = [
   sql`(case when ${memberships.role} in ('owner', 'admin') then 0 else 1 end)`,
   sql`${memberships.lastUsedAt} desc nulls last`,
   sql`${memberships.createdAt} asc`,
-  sql`${memberships.id} asc`,
+  sql`${workspaces.id} asc`,
 ]
 
 export async function listUserWorkspaces(userId: string): Promise<WorkspaceMembership[]> {

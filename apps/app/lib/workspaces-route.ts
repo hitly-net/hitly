@@ -47,6 +47,9 @@ export async function handleWorkspacesGet(deps: WorkspacesRouteDeps): Promise<Ne
   if (!auth.ok) return auth.error
 
   const rows = await deps.listMemberships(auth.session.user.id)
+  // The real `listMemberships` already orders these; sorting again here keeps the
+  // response order a property of this handler rather than of whatever deps it is
+  // given.
   const ordered = [...rows].sort(compareWorkspaceMemberships)
   const current = pickCurrentWorkspace(rows, await deps.requestedWorkspaceId())
   return NextResponse.json({

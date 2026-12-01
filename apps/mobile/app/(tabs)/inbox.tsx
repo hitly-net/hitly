@@ -8,6 +8,7 @@ import { InboxScopeTabs } from '../../src/components/inbox/InboxScopeTabs'
 import { InboxSearch } from '../../src/components/inbox/InboxSearch'
 import { WorkItemList } from '../../src/components/inbox/WorkItemList'
 import { ScreenTitle } from '../../src/components/nav/ScreenTitle'
+import { WorkspaceIdentity } from '../../src/components/nav/WorkspacePicker'
 import { inboxFilterKey, useListFilters } from '../../src/use-list-filters'
 import { inboxScopeFromParam } from '../../src/inbox-scope-param'
 import { useAttention } from '../../src/providers/AttentionProvider'
@@ -87,6 +88,10 @@ export default function InboxListScreen() {
       <View style={styles.head}>
         <View style={styles.headTitle}>
           <ScreenTitle>Inbox</ScreenTitle>
+          {/* Which workspace this list is — and, with two or more, the way to
+              the picker (issue #250: an inbox that never named its workspace
+              looked like an account with nothing in it). */}
+          <WorkspaceIdentity onPress={() => router.push('/workspace')} />
         </View>
         <Pressable
           onPress={() => void refreshFromStart()}

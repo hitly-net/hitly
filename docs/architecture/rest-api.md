@@ -71,7 +71,9 @@ from `listUserWorkspaces` (`apps/app/lib/workspace.ts`), ordered by
 `MEMBERSHIP_ORDER`: workspaces where the user is `owner`/`admin` first (they can
 actually act on requests), then most recently selected (`memberships.last_used_at`,
 written by `POST /workspaces/current` and the web `switchWorkspace` action), then
-oldest membership, then id. No query reaches an arbitrary row.
+oldest membership, then the **workspace** id — the same key
+`compareWorkspaceMemberships` sorts on, so the database and the app can never
+disagree about which workspace wins a tie. No query reaches an arbitrary row.
 
 `pickCurrentWorkspace(rows, requestedId)`
 (`apps/app/lib/workspace-selection.ts`) resolves the active one in a single
