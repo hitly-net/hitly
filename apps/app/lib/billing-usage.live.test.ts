@@ -11,7 +11,11 @@
  *     warning is produced from the retention rule `purgeCompletedApprovals`
  *     implements (closed items past the target plan's retention, once the
  *     downgrade export grace has passed), so the count and the sweep's
- *     deletion count are asserted equal on the same rows.
+ *     deletion count are asserted equal on the same rows;
+ *  3. that rule is exclusive at the edge: an item closed exactly `retentionDays`
+ *     before the first eligible sweep is inside the plan's retention, so
+ *     neither the warning counts it nor the sweep deletes it. Both sides are
+ *     driven off one frozen instant so "exactly at the cutoff" is exact.
  */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -41,6 +45,31 @@ let withTenant: <T>(workspaceId: string, fn: () => Promise<T>) => Promise<T>
 let requireDb: () => import('./tenant').TenantDatabase
 
 const ago = (days: number) => new Date(Date.now() - days * DAY)
+
+/**
+ * Pin `new Date()` for the duration of a call. `purgeCompletedApprovals` takes
+ * its own reading of the clock, so without this a row placed at the retention
+ * cutoff could sit a few ms either side of it and the edge be untestable. The
+ * warning takes its date as an argument, so one instant drives both.
+ */
+async function withFrozenClock<T>(at: Date, fn: () => Promise<T>): Promise<T> {
+  const real = globalThis.Date
+  const frozen = new Proxy(real, {
+    construct(target, args) {
+      return args.length === 0 ? new target(at.getTime()) : Reflect.construct(target, args)
+    },
+    get(target, prop, receiver) {
+      if (prop === 'now') return () => at.getTime()
+      return Reflect.get(target, prop, receiver)
+    },
+  })
+  globalThis.Date = frozen
+  try {
+    return await fn()
+  } finally {
+    globalThis.Date = real
+  }
+}
 
 async function seed(): Promise<void> {
   await client.query(
@@ -194,5 +223,46 @@ describe('closedItemsOutsideRetention', () => {
       effectiveAt: effectiveAt.toISOString(),
     })
     assert.equal(purgeAfter, new Date(effectiveAt.getTime() + 30 * DAY).toISOString())
+  })
+
+  it('leaves an item closed exactly at the retention cutoff: not counted, not deleted', async () => {
+    // One instant drives both sides. The warning derives its cutoff from the
+    // effective date it is handed (`effectiveAt + grace - retention`), the sweep
+    // derives its own from the clock (`now - retention`), so pinning the clock
+    // is the only way a row can sit exactly on the line either side of which
+    // items stop being the plan's to keep. The rule is exclusive, so a row ON it
+    // is still inside the retention: the warning must not offer to delete it and
+    // the sweep must not delete it. `apr_well_under` is the control that proves
+    // the sweep is really deleting (and not a retention floor quietly keeping
+    // everything, which would let an inclusive comparison pass unnoticed).
+    const at = new Date()
+    const cutoff = new Date(at.getTime() - SOLO_RETENTION_DAYS * DAY)
+    const rowTimes = [cutoff, new Date(cutoff.getTime() - 1), new Date(cutoff.getTime() - DAY)]
+    await client.query(
+      `INSERT INTO approvals (id, workspace_id, project_id, plugin, status, action_name, envelope, origin, created_at, updated_at)
+       VALUES ('apr_at_cutoff', 'ws_bu', 'prj_live', 'http', 'decided', 'bu.action', '{}'::jsonb, '{}'::jsonb, $1, $1),
+              ('apr_one_ms_under', 'ws_bu', 'prj_live', 'http', 'decided', 'bu.action', '{}'::jsonb, '{}'::jsonb, $2, $2),
+              ('apr_well_under', 'ws_bu', 'prj_live', 'http', 'decided', 'bu.action', '{}'::jsonb, '{}'::jsonb, $3, $3)`,
+      rowTimes.map((when) => when.toISOString()),
+    )
+
+    const counted = await billingUsage.closedItemsOutsideRetention('ws_bu', {
+      retentionDays: SOLO_RETENTION_DAYS,
+      effectiveAt: new Date(at.getTime() - 30 * DAY).toISOString(),
+    })
+    assert.equal(counted.count, 2, 'under the cutoff only — the row on the line is still inside the retention')
+
+    const swept = await withFrozenClock(at, () => purgeCompletedApprovals())
+    assert.equal(swept.deleted, counted.count, 'what the warning offered to delete is what housekeeping deletes')
+
+    const survivors = await client.query(
+      `SELECT id FROM approvals
+        WHERE id IN ('apr_at_cutoff', 'apr_one_ms_under', 'apr_well_under')
+        ORDER BY id`,
+    )
+    assert.deepEqual(
+      survivors.rows.map((row) => row.id),
+      ['apr_at_cutoff'],
+    )
   })
 })
