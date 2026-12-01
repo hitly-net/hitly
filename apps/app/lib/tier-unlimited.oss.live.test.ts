@@ -70,6 +70,7 @@ before(async () => {
   // Cache OFF: every call must actually try the database, so any accidental
   // read of the broken tables surfaces as a denial.
   process.env.HITLY_TIER_LIMITS_TTL_MS = '0'
+  process.env.HITLY_TIER_ENTITLEMENTS_TTL_MS = '0'
   process.env.DATABASE_URL = TARGET_URL
   ;({ limit, checkQuota } = await import('./tier-limits'))
   ;({ can, getEntitlementsForWorkspace } = await import('./tier-entitlements'))

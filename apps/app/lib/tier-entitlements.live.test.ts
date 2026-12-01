@@ -73,6 +73,10 @@ before(async () => {
     await import('./tier-entitlements'))
   client = new pg.Client({ connectionString: DATABASE_URL })
   await client.connect()
+  // The MFA-denial tests below go through the DB-backed limiter in
+  // rate-limit.ts; its buckets persist across runs in the shared database
+  // and a leftover backlog surfaces as a spurious 429. Clear it up front.
+  await client.query('DELETE FROM rate_limit_buckets')
   // @ts-expect-error - Client vs Pool type mismatch, works at runtime
   db = drizzle(client)
   invalidateTierEntitlementsCache()

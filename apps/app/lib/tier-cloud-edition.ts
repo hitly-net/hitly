@@ -15,10 +15,12 @@
  * real stub first. The mock only replaces `@hitly/cloud` for modules loaded
  * after it — which, by the ordering rule, is all of them.
  *
- * All other `@hitly/cloud` exports keep the stub's real values; only
- * `edition.id` is swapped. The OSS-side unlimited behavior is covered by
- * tier-unlimited.test.ts / tier-unlimited.oss.test.ts under the unmocked
- * stub.
+ * The mock replaces the whole `@hitly/cloud` namespace — `namedExports`
+ * does not merge with the real module — so the stub's other exports are
+ * reconstructed above to match what the app imports (today only `edition`
+ * is consumed by the modules under test). The OSS-side unlimited behavior
+ * is covered by tier-unlimited.test.ts / tier-unlimited.oss.test.ts under
+ * the unmocked stub.
  */
 import { mock } from 'node:test'
 import { entitlementsForPlan, OSS_NAV_ITEMS } from '@hitly/core'
