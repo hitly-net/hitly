@@ -17,7 +17,7 @@ import {
 import { renderDecisionNeededEmail } from '@hitly/mail'
 import { logProjectEvent } from './events'
 import { sendMail } from './mail'
-import { deletePushTokensByValue, listPushTokens } from './push-tokens'
+import { deletePushTokensByValue, listPushTokens, tokensOwnedByMultipleUsers } from './push-tokens'
 import { pushCopy, sendExpoPush } from './push'
 import { listVisibleProjectIds } from './rbac'
 import { requireDb } from './require-db'
@@ -369,12 +369,14 @@ export async function notifyPendingItemPush(args: {
         body: 'A work item is waiting for you.',
       }
     }
-    const data = {
-      type: 'approval',
-      itemId: args.approvalId,
-      approvalId: args.approvalId,
-      instanceUrl: APP_URL,
-    }
+    // Recipient labels for multi-account device titles (hitly#209).
+    const recipientLabels = new Map(
+      (await requireDb()
+        .select({ id: users.id, name: users.name, email: users.email })
+        .from(users)
+        .where(inArray(users.id, recipientIds)))
+        .map((row) => [row.id, row.name?.trim() || row.email] as const),
+    )
 
     let delivered = 0
     let total = 0
@@ -388,18 +390,43 @@ export async function notifyPendingItemPush(args: {
         userId,
         workspaceRole: role,
       })
-      try {
-        const result = await sendPush({
-          tokens: devices.map((device) => device.token),
+      const data = {
+        type: 'approval',
+        itemId: args.approvalId,
+        approvalId: args.approvalId,
+        instanceUrl: APP_URL,
+        // Lets the app route the tap to the right signed-in account (#209).
+        userId,
+      }
+      // On a device signed into several accounts, the recipient must be able
+      // to tell whose approval this is before opening it: label the title
+      // with the recipient's name (or email) for those shared tokens only.
+      const shared = await tokensOwnedByMultipleUsers(devices.map((device) => device.token))
+      const label = recipientLabels.get(userId) ?? ''
+      const groups = [
+        {
+          tokens: devices.filter((device) => !shared.has(device.token)).map((device) => device.token),
           title: copy.title,
-          body: copy.body,
-          badge,
-          data,
-        })
-        total += result.tickets.length
-        delivered += result.tickets.filter((ticket) => ticket.delivered).length
-        if (result.staleTokens.length > 0) {
-          await deletePushTokensByValue(result.staleTokens)
+        },
+        {
+          tokens: devices.filter((device) => shared.has(device.token)).map((device) => device.token),
+          title: label ? `${label}: ${copy.title}` : copy.title,
+        },
+      ].filter((group) => group.tokens.length > 0)
+      try {
+        for (const group of groups) {
+          const result = await sendPush({
+            tokens: group.tokens,
+            title: group.title,
+            body: copy.body,
+            badge,
+            data,
+          })
+          total += result.tickets.length
+          delivered += result.tickets.filter((ticket) => ticket.delivered).length
+          if (result.staleTokens.length > 0) {
+            await deletePushTokensByValue(result.staleTokens)
+          }
         }
       } catch (error) {
         await logProjectEvent({

@@ -9,7 +9,7 @@ import path from 'node:path'
 import { after, afterEach, before, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { eq } from 'drizzle-orm'
-import { memberships, pushTokens, users } from '@hitly/db/schema'
+import { memberships, projectMemberships, pushTokens, users } from '@hitly/db/schema'
 import { newId } from './ids'
 import {
   closeM0hFixture,
@@ -26,6 +26,7 @@ import {
   registerPushToken,
   unregisterPushToken,
   listPushTokens,
+  tokensOwnedByMultipleUsers,
 } from './push-tokens'
 import { flushAfterTenantCommitForTests } from './tenant'
 
@@ -77,28 +78,53 @@ describe('push tokens', { concurrency: false }, () => {
   afterEach(async () => {
     await flushAfterTenantCommitForTests()
     globalThis.fetch = origFetch
-    if (fixture) await fixture.db.delete(pushTokens)
+    if (fixture) {
+      await fixture.db.delete(pushTokens)
+      // Workspace rows a test gave to the second user must not leak into
+      // later tests (they collide with their own membership inserts).
+      await fixture.db.delete(projectMemberships).where(eq(projectMemberships.userId, otherUserId))
+      await fixture.db.delete(memberships).where(eq(memberships.userId, otherUserId))
+    }
   })
 
-  it('registers, reassigns ownership, and unregisters only for the current user', async () => {
+  it('registers one row per account: a shared device keeps both users (hitly#209)', async () => {
     const token = expoToken(`own-${newId('t').slice(-8)}`)
     const first = await registerPushToken({ userId: fixture.reviewerId, token, platform: 'android' })
     assert.equal(first.created, true)
     const listed = await listPushTokens(fixture.reviewerId)
     assert.equal(listed.some((row) => row.token === token && row.platform === 'android'), true)
 
-    const moved = await registerPushToken({ userId: otherUserId, token, platform: 'ios' })
-    assert.equal(moved.created, false)
-    assert.equal(moved.id, first.id)
-    assert.equal((await listPushTokens(fixture.reviewerId)).some((row) => row.token === token), false)
+    const second = await registerPushToken({ userId: otherUserId, token, platform: 'ios' })
+    assert.equal(second.created, true, 'a second signed-in account on the same device gets its own row')
+    assert.notEqual(second.id, first.id)
+    assert.equal((await listPushTokens(fixture.reviewerId)).some((row) => row.token === token), true, 'the first account must keep its registration')
     const otherListed = await listPushTokens(otherUserId)
     assert.equal(otherListed.some((row) => row.token === token && row.platform === 'ios'), true)
 
+    const again = await registerPushToken({ userId: fixture.reviewerId, token, platform: 'android' })
+    assert.equal(again.created, false)
+    assert.equal(again.id, first.id, 're-registering the same account updates the row in place')
+
     await unregisterPushToken({ userId: fixture.reviewerId, token })
-    assert.equal((await listPushTokens(otherUserId)).some((row) => row.token === token), true, 'other user must not drop a token they own')
+    assert.equal((await listPushTokens(fixture.reviewerId)).some((row) => row.token === token), false)
+    assert.equal(
+      (await listPushTokens(otherUserId)).some((row) => row.token === token),
+      true,
+      'unregistering one account must not drop the other account on the same device',
+    )
 
     await unregisterPushToken({ userId: otherUserId, token })
     assert.equal((await listPushTokens(otherUserId)).some((row) => row.token === token), false)
+  })
+
+  it('tokensOwnedByMultipleUsers flags only tokens registered for several users', async () => {
+    const shared = expoToken(`multi-${newId('t').slice(-8)}`)
+    const solo = expoToken(`solo-${newId('t').slice(-8)}`)
+    await registerPushToken({ userId: fixture.reviewerId, token: shared, platform: 'ios' })
+    await registerPushToken({ userId: otherUserId, token: shared, platform: 'ios' })
+    await registerPushToken({ userId: fixture.reviewerId, token: solo, platform: 'ios' })
+    const flagged = await tokensOwnedByMultipleUsers([shared, solo, expoToken(`absent-${newId('t').slice(-8)}`)])
+    assert.deepEqual([...flagged], [shared])
   })
 
   it('POST/DELETE /api/v1/push-tokens is session-scoped (source)', () => {
@@ -150,6 +176,7 @@ describe('push tokens', { concurrency: false }, () => {
     assert.equal(data.itemId, created.id)
     assert.equal(data.approvalId, created.id)
     assert.equal(data.type, 'approval')
+    assert.equal(data.userId, fixture.reviewerId, 'push data carries the recipient account id (hitly#209)')
     const serialized = JSON.stringify(messages[0])
     assert.equal(serialized.includes('do-not-push'), false, 'push payload must not include request args')
     assert.equal(serialized.includes('"amount"'), false, 'push payload must not include request arguments')
@@ -165,6 +192,65 @@ describe('push tokens', { concurrency: false }, () => {
     assert.equal(title.includes('do-not-push'), false)
     assert.equal(body.includes('do-not-push'), false)
     assert.equal(dataJson.includes('do-not-push'), false)
+  })
+
+  it('labels the title per recipient when one device is signed into several accounts', async () => {
+    // hitly#209: same Expo token registered for two recipients — each push
+    // must say whose approval it is, and data.userId lets the app route the tap.
+    const token = expoToken(`label-${newId('t').slice(-8)}`)
+    await fixture.db.insert(memberships).values({
+      id: newId('mem'),
+      workspaceId: fixture.workspaceId,
+      userId: otherUserId,
+      role: 'member',
+      createdAt: new Date(),
+    })
+    await fixture.db.insert(projectMemberships).values({
+      id: newId('pmb'),
+      projectId: fixture.projectId,
+      workspaceId: fixture.workspaceId,
+      userId: otherUserId,
+      role: 'user',
+      createdAt: new Date(),
+    })
+    await registerPushToken({ userId: fixture.reviewerId, token, platform: 'android' })
+    await registerPushToken({ userId: otherUserId, token, platform: 'android' })
+
+    const captured: Array<Record<string, unknown>> = []
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/push/send')) {
+        const body = init?.body ? JSON.parse(String(init.body)) : []
+        for (const message of body as Array<Record<string, unknown>>) captured.push(message)
+        return jsonResponse({ data: (body as unknown[]).map((_, i) => ({ status: 'ok', id: `ticket-label-${i}` })) })
+      }
+      if (url.includes('/push/getReceipts')) return jsonResponse({ data: {} })
+      if (origFetch) return origFetch(input, init)
+      throw new Error(`unexpected fetch ${url}`)
+    }) as typeof fetch
+
+    await notifyPendingItemPush({
+      workspaceId: fixture.workspaceId,
+      projectId: fixture.projectId,
+      approvalId: 'apr_shared_label',
+      assignedUserId: fixture.reviewerId,
+    })
+
+    const forReviewer = captured.find((m) => (m.data as Record<string, string>).userId === fixture.reviewerId)
+    const forOther = captured.find((m) => (m.data as Record<string, string>).userId === otherUserId)
+    assert.ok(forReviewer, 'the assignee must receive a push on the shared device')
+    assert.ok(forOther, 'the other signed-in account must also receive its own push')
+    assert.equal(forReviewer.to, token)
+    assert.equal(forOther.to, token)
+    // Fixture reviewer's name is its user id; the second user is named 'Other'.
+    assert.ok(
+      String(forReviewer.title).startsWith(`${fixture.reviewerId}: `),
+      `shared-device title must name the recipient: ${String(forReviewer.title)}`,
+    )
+    assert.ok(
+      String(forOther.title).startsWith('Other: '),
+      `shared-device title must name the recipient: ${String(forOther.title)}`,
+    )
   })
 
   it('item creation still succeeds when Expo push fails', async () => {
