@@ -23,7 +23,7 @@ Do not resume the run yourself after the POST. HITLy does that.
 
 Confirm all of this exists. If it does not, stop and tell the user what to create.
 
-1. A running HITLy app (self-host `yarn dev:app` on http://localhost:3001; `cloud.hitly.net` is waitlist-only).
+1. A running HITLy app (self-host `yarn dev:app` on http://localhost:3001; or use HITLy™ Cloud at https://cloud.hitly.net/signup).
 2. A **project** whose plugin matches the origin (`mastra`, `hermes`, `http`, `langgraph`, `temporal`).
 3. A project API key and `HITLY_PROJECT_ID` (Config tab → Origin `.env`).
 4. Origin **base URL** stored on the project (or sent as `mastraBaseUrl` / equivalent on ingest). HITLy must be able to reach that URL to resume. `localhost` only works when HITLy and the origin run on the same machine.

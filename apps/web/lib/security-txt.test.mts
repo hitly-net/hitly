@@ -11,8 +11,7 @@ const { GET } = await import('@/app/.well-known/security.txt/route.ts')
 /**
  * RFC 9116 discovery file served by the marketing site: the route is a
  * public (auth-free) text/plain handler, the body carries the required
- * fields built from the SECURITY.md contacts, and the cloud-host
- * middleware never hides /.well-known/* behind the /cloud rewrite.
+ * fields built from the SECURITY.md contacts.
  */
 
 test('security.txt carries the RFC 9116 required fields', () => {
@@ -47,19 +46,6 @@ test('route GET serves the file as public text/plain', async () => {
   assert.equal(body, buildSecurityTxt())
   // Public: no cookie/auth headers set, nothing session-shaped.
   assert.equal(response.headers.get('set-cookie'), null)
-})
-
-test('middleware lets /.well-known/ through on the cloud host (no /cloud rewrite)', () => {
-  // next/server is not importable from a plain node test, so pin the
-  // middleware's decision the same way cloud-page.test.mts pins page
-  // source: the allow branch must exist and come before the /cloud rewrite.
-  const src = readFileSync(fileURLToPath(new URL('../middleware.ts', import.meta.url)), 'utf8')
-  const allow = src.indexOf("pathname.startsWith('/.well-known/')")
-  const rewrite = src.indexOf("url.pathname = '/cloud'")
-  assert.ok(allow > -1, 'middleware must carry a /.well-known/ allow branch')
-  assert.ok(rewrite > -1, 'middleware keeps the cloud rewrite')
-  assert.ok(allow < rewrite, 'the allow branch runs before the rewrite')
-  assert.ok(/return NextResponse\.next\(\)/.test(src.slice(allow, allow + 200)), 'the allow branch passes through')
 })
 
 test('SECURITY.md and security.txt agree on the contact', () => {

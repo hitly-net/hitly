@@ -6,7 +6,7 @@ The origin keeps its pause. A reviewer decides in HITLy. The original run resume
 
 *Mastra and LangGraph plugins only.
 
-Apache-2.0. Self-host this repo. Hosted cloud (billing, SSO) is waitlist-only at [hitly.net](https://hitly.net).
+Apache-2.0. Self-host this repo. Hosted HITLy™ Cloud (billing, SSO) is self-serve at [cloud.hitly.net](https://cloud.hitly.net/signup).
 
 ## What you can do
 

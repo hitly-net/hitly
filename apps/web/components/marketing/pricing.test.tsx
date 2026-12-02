@@ -29,7 +29,7 @@ import {
   retentionDisplayFor,
   seatsLabel,
 } from '@hitly/core'
-import { APP_URL } from '@/lib/layout.shared'
+import { CLOUD_URL } from '@/lib/cloud'
 import { PricingCard, PricingCards, PricingTable } from './pricing'
 
 // Components under @hitly/core consumers are compiled outside this app's
@@ -120,8 +120,8 @@ test('CTA destinations: Free/Pro go to signup, Team/Enterprise go to the contact
     if (tier.id === 'solo' || tier.id === 'pro') {
       // Self-serve tiers link to signup, never to the contact mailbox.
       assert.ok(
-        card.includes(`href="${APP_URL}/signup"`),
-        `${tier.id} CTA must link to ${APP_URL}/signup`,
+        card.includes(`href="${CLOUD_URL}/signup"`),
+        `${tier.id} CTA must link to ${CLOUD_URL}/signup`,
       )
       assert.ok(
         !card.includes('mailto:'),
@@ -139,7 +139,7 @@ test('CTA destinations: Free/Pro go to signup, Team/Enterprise go to the contact
         `${tier.id} mailto subject must name the tier`,
       )
       assert.ok(
-        !card.includes(`${APP_URL}/signup`),
+        !card.includes(`${CLOUD_URL}/signup`),
         `${tier.id} CTA must not link to signup`,
       )
     }

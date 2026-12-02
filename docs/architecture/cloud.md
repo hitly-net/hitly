@@ -2,10 +2,10 @@
 
 ## Status
 
-HITLy Cloud is the private, hosted edition of HITLy. It is **not
-generally available**: the public entry point is a waitlist on the website
-(see [website.md](website.md)). Do not treat it as an available service, and
-do not expect the code here to reveal any hosted endpoints.
+HITLy Cloud is the private, hosted edition of HITLy. Self-serve sign-up is
+live at [cloud.hitly.net](https://cloud.hitly.net/signup); the marketing
+site links there (see [website.md](website.md)). Do not expect the code
+here to reveal any hosted endpoints.
 
 ## Model: an overlay, not a fork
 
@@ -65,5 +65,5 @@ here.
   cannot be described from code here.
 - Whether the overlay enables database row-level security is asserted in
   repo-internal agent guidance only; it is not observable in public code.
-- GA timing, pricing, and the hosted signup flow (beyond the website
-  waitlist) are not defined in this repo.
+- GA timing, pricing, and the hosted signup flow are not defined in this
+  repo.
