@@ -66,8 +66,8 @@ test('enabled sign-up shows the consent line with the pinned terms and privacy h
   screen.getByText(/By signing up you agree to the/)
   const terms = screen.getByRole('link', { name: 'Terms' })
   const privacy = screen.getByRole('link', { name: 'Privacy Notice' })
-  assert.equal(terms.getAttribute('href'), 'https://hitly.net/terms')
-  assert.equal(privacy.getAttribute('href'), 'https://hitly.net/privacy')
+  assert.equal(terms.getAttribute('href'), 'https://hitly.net/legal/terms')
+  assert.equal(privacy.getAttribute('href'), 'https://hitly.net/legal/privacy')
   // Links open in a new tab without leaking the referrer.
   assert.equal(terms.getAttribute('target'), '_blank')
   assert.equal(terms.getAttribute('rel'), 'noopener noreferrer')
