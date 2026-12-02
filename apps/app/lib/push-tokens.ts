@@ -38,13 +38,20 @@ async function evictOldestPushTokens(userId: string) {
 
 export async function registerPushToken(args: { userId: string; token: string; platform: PushPlatform }) {
   const database = requireDb()
-  const existing = await database.select().from(pushTokens).where(eq(pushTokens.token, args.token)).limit(1)
+  // Rows are per (user, token): a device signed into several accounts keeps
+  // one row per account instead of stealing the token from the previous user
+  // (hitly#209 multi-account).
+  const existing = await database
+    .select()
+    .from(pushTokens)
+    .where(and(eq(pushTokens.userId, args.userId), eq(pushTokens.token, args.token)))
+    .limit(1)
   const row = existing[0]
   const now = new Date()
   if (row) {
     await database
       .update(pushTokens)
-      .set({ userId: args.userId, platform: args.platform, lastSeenAt: now })
+      .set({ platform: args.platform, lastSeenAt: now })
       .where(eq(pushTokens.id, row.id))
     await evictOldestPushTokens(args.userId)
     return { id: row.id, created: false as const }
@@ -72,6 +79,28 @@ export async function listPushTokens(userId: string) {
     .select({ token: pushTokens.token, platform: pushTokens.platform })
     .from(pushTokens)
     .where(eq(pushTokens.userId, userId))
+}
+
+/**
+ * Which of these tokens are registered for more than one user — i.e. a
+ * multi-account device (hitly#209). Push copy is labeled per recipient only
+ * for these tokens, so single-account devices keep the generic title.
+ */
+export async function tokensOwnedByMultipleUsers(tokens: string[]): Promise<Set<string>> {
+  const unique = [...new Set(tokens.filter(Boolean))]
+  if (unique.length === 0) return new Set()
+  const database = requireDb()
+  const rows = await database
+    .select({ token: pushTokens.token, userId: pushTokens.userId })
+    .from(pushTokens)
+    .where(inArray(pushTokens.token, unique))
+  const owners = new Map<string, Set<string>>()
+  for (const row of rows) {
+    const set = owners.get(row.token) ?? new Set<string>()
+    set.add(row.userId)
+    owners.set(row.token, set)
+  }
+  return new Set([...owners].filter(([, set]) => set.size > 1).map(([token]) => token))
 }
 
 /** Drop dead Expo tokens. Not user-scoped: DeviceNotRegistered means the token is gone. */

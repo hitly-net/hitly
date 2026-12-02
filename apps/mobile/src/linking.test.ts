@@ -129,3 +129,13 @@ test('parsePushData: undefined returns null', () => {
   const result = parsePushData(undefined)
   assert.equal(result, null)
 })
+
+test('parsePushData: userId passes through for multi-account devices', () => {
+  const result = parsePushData({ type: 'approval', approvalId: 'apr_123', userId: 'usr_7' })
+  assert.deepEqual(result, { approvalId: 'apr_123', instanceUrl: undefined, userId: 'usr_7' })
+})
+
+test('parsePushData: userId key omitted when absent or non-string', () => {
+  assert.equal('userId' in (parsePushData({ type: 'approval', approvalId: 'apr_1' }) ?? {}), false)
+  assert.equal('userId' in (parsePushData({ type: 'approval', approvalId: 'apr_1', userId: 7 }) ?? {}), false)
+})

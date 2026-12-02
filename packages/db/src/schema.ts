@@ -555,8 +555,9 @@ export const userDevices = pgTable(
 )
 
 /**
- * Expo push tokens for the reviewer app. A token belongs to one user;
- * re-registering an existing token moves it to the current user.
+ * Expo push tokens for the reviewer app. One row per (user, token): a device
+ * signed into multiple accounts (hitly#209) keeps one row per signed-in user,
+ * so every account on the device receives its pushes.
  * User-scoped (not a workspace tenant table).
  */
 export const pushTokens = pgTable(
@@ -566,12 +567,15 @@ export const pushTokens = pgTable(
     userId: id('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    token: varchar('token', { length: 255 }).notNull().unique(),
+    token: varchar('token', { length: 255 }).notNull(),
     platform: devicePlatformEnum('platform').notNull(),
     createdAt: createdAt(),
     lastSeenAt: timestamp('last_seen_at', { precision: 3, withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index('push_tokens_user_id_idx').on(table.userId)],
+  (table) => [
+    index('push_tokens_user_id_idx').on(table.userId),
+    uniqueIndex('push_tokens_user_token_idx').on(table.userId, table.token),
+  ],
 )
 
 export const housekeepingJobs = pgTable('housekeeping_jobs', {

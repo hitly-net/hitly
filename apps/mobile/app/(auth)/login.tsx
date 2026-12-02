@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import { Pressable, Text, TextInput, View, StyleSheet } from 'react-native'
-import { Link, useRouter } from 'expo-router'
+import { Link, useRouter, useLocalSearchParams } from 'expo-router'
 import { colors } from '../../src/theme'
 import { useSession } from '../../src/providers/SessionProvider'
 
 export default function LoginScreen() {
   const { instance, signupEnabled, signIn, consumePendingLink } = useSession()
   const router = useRouter()
+  // "Add account" mode (hitly#209): same sign-in, entered from the menu
+  // while another account is active. Other accounts are left untouched.
+  const adding = useLocalSearchParams<{ mode?: string }>().mode === 'add'
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -14,7 +17,7 @@ export default function LoginScreen() {
 
   return (
     <View style={styles.screen}>
-      <Text style={styles.title}>Sign in</Text>
+      <Text style={styles.title}>{adding ? 'Add account' : 'Sign in'}</Text>
       <Text style={styles.sub}>{instance?.label ?? 'HITLy'}</Text>
       <TextInput
         value={email}
@@ -42,6 +45,10 @@ export default function LoginScreen() {
           setError(null)
           try {
             await signIn(email, password)
+            if (adding) {
+              router.replace('/(tabs)')
+              return
+            }
             const pendingLink = await consumePendingLink()
             if (pendingLink) router.replace(`/inbox/${pendingLink.approvalId}`)
             else router.replace('/(tabs)')
@@ -52,12 +59,17 @@ export default function LoginScreen() {
           }
         }}
       >
-        <Text style={styles.primaryLabel}>{pending ? 'Signing in…' : 'Sign in'}</Text>
+        <Text style={styles.primaryLabel}>{pending ? 'Signing in…' : adding ? 'Add account' : 'Sign in'}</Text>
       </Pressable>
-      {signupEnabled ? (
+      {signupEnabled && !adding ? (
         <Link href="/(auth)/signup" style={styles.link}>
           Create an account
         </Link>
+      ) : null}
+      {adding ? (
+        <Pressable style={styles.cancel} onPress={() => router.replace('/(tabs)')}>
+          <Text style={styles.cancelLabel}>Cancel</Text>
+        </Pressable>
       ) : null}
     </View>
   )
@@ -81,4 +93,6 @@ const styles = StyleSheet.create({
   primary: { backgroundColor: colors.accent, borderRadius: 10, paddingVertical: 14 },
   primaryLabel: { textAlign: 'center', color: colors.accentFg, fontWeight: '600' },
   link: { marginTop: 16, textAlign: 'center', color: colors.text },
+  cancel: { marginTop: 12, paddingVertical: 10 },
+  cancelLabel: { textAlign: 'center', color: colors.muted, fontWeight: '600' },
 })

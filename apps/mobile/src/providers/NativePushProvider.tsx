@@ -8,7 +8,7 @@ import { parsePushData } from '../linking'
 import { NotificationContext } from './notification-context'
 import { useSession } from './SessionProvider'
 import { useAttentionLinks } from './useAttentionLinks'
-import type { createHitlyClient } from '../api/hitly-client'
+import { createHitlyClient } from '../api/hitly-client'
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -25,27 +25,59 @@ function expoProjectId() {
   return Constants.easConfig?.projectId ?? extra?.eas?.projectId
 }
 
-type HitlyClient = ReturnType<typeof createHitlyClient>
+function clientFor(account: { baseUrl: string; token: string }) {
+  return createHitlyClient({ baseUrl: account.baseUrl, token: account.token })
+}
+
+/** What the server was told about one account, so changes become diffs. */
+type Registration = { baseUrl: string; token: string; expoToken: string }
 
 export function NativePushProvider({ children }: { children: ReactNode }) {
-  const { client, token } = useSession()
+  const { accounts } = useSession()
   const { openLink } = useAttentionLinks()
   const pushToken = useRef<string | null>(null)
-  const lastAuthed = useRef<{ client: HitlyClient; expoToken: string } | null>(null)
+  // Every stored account — active or not — receives pushes on this device
+  // (hitly#209). Keyed by account id; re-logins and removals sync as diffs,
+  // so a rotated session token re-registers and a signed-out account stops.
+  const registered = useRef<Map<string, Registration>>(new Map())
+
+  const sync = useCallback(
+    async (expoToken: string | null) => {
+      const wanted = new Map(accounts.map((a) => [a.id, { baseUrl: a.instance.baseUrl, token: a.token }]))
+      if (expoToken) {
+        const platform = Platform.OS === 'ios' ? 'ios' : 'android'
+        for (const [id, account] of wanted) {
+          const prev = registered.current.get(id)
+          if (prev && prev.baseUrl === account.baseUrl && prev.token === account.token && prev.expoToken === expoToken)
+            continue
+          try {
+            await clientFor(account).registerPushToken(expoToken, platform)
+            registered.current.set(id, { ...account, expoToken })
+          } catch {
+            // One unreachable account (e.g. a self-hosted server that is down)
+            // must not stop the others; the next sync retries it.
+          }
+        }
+      }
+      for (const [id, rec] of registered.current) {
+        if (wanted.has(id)) continue
+        registered.current.delete(id)
+        await clientFor(rec).unregisterPushToken(rec.expoToken).catch(() => undefined)
+      }
+    },
+    [accounts],
+  )
 
   const registerToken = useCallback(
     async (expoPushToken: string) => {
-      if (!client || !token) return
       pushToken.current = expoPushToken
-      lastAuthed.current = { client, expoToken: expoPushToken }
-      const platform = Platform.OS === 'ios' ? 'ios' : 'android'
-      await client.registerPushToken(expoPushToken, platform)
+      await sync(expoPushToken)
     },
-    [client, token],
+    [sync],
   )
 
   const register = useCallback(async () => {
-    if (!client || !token || !Device.isDevice) return
+    if (accounts.length === 0 || !Device.isDevice) return
     const existing = await Notifications.getPermissionsAsync()
     let status = existing.status
     if (status !== 'granted') {
@@ -66,21 +98,23 @@ export function NativePushProvider({ children }: { children: ReactNode }) {
     if (!projectId) return
     const expoToken = await Notifications.getExpoPushTokenAsync({ projectId })
     await registerToken(expoToken.data)
-  }, [client, registerToken, token])
+  }, [accounts.length, registerToken])
+
+  // Keyed on the account set's content (not identity): adding, removing, or
+  // re-logging-in an account re-syncs; workspace-only changes do not.
+  const accountsKey = accounts.map((a) => `${a.id}|${a.instance.baseUrl}|${a.token}`).join(',')
 
   useEffect(() => {
-    if (!token) {
-      const prev = lastAuthed.current
-      lastAuthed.current = null
-      if (prev?.expoToken) {
-        void prev.client.unregisterPushToken(prev.expoToken).catch(() => undefined)
-      }
-      pushToken.current = null
+    if (accounts.length === 0) {
+      // Signed out of the last account: unregister each account's token
+      // server-side and clear the badge. The device's Expo token is kept, so
+      // "Add account" re-registers immediately without re-prompting.
+      void sync(pushToken.current).catch(() => undefined)
       void setAppBadge(0)
       return
     }
-    register().catch(() => undefined)
-  }, [register, token])
+    void register().catch(() => undefined)
+  }, [accountsKey, register, sync])
 
   useEffect(() => {
     const sub = Notifications.addPushTokenListener((next) => {
@@ -102,7 +136,7 @@ export function NativePushProvider({ children }: { children: ReactNode }) {
     const received = Notifications.addNotificationResponseReceivedListener((response) => {
       const data = response.notification.request.content.data as Record<string, unknown>
       const link = parsePushData(data)
-      if (link) void openLink(link.approvalId, link.instanceUrl)
+      if (link) void openLink(link)
     })
     return () => received.remove()
   }, [openLink])
@@ -113,7 +147,7 @@ export function NativePushProvider({ children }: { children: ReactNode }) {
       if (!mounted || !last) return
       const data = last.notification.request.content.data as Record<string, unknown>
       const link = parsePushData(data)
-      if (link) void openLink(link.approvalId, link.instanceUrl)
+      if (link) void openLink(link)
     })
     return () => {
       mounted = false
