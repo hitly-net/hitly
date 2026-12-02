@@ -95,6 +95,26 @@ test('plan expiry declines the parked call — expiry is never approval', async 
   }
 })
 
+test('every plan-gate parked answer carries the gate for parked-call recovery', async () => {
+  // The seam recovers the real host call id by matching the gate's tool when
+  // the observer never saw one. That only works if apply forwards the gate on
+  // EVERY parked answer, closures included (hitly-net/hitly#262).
+  const cases: Array<{ label: string; overrides: Partial<ApprovalSnapshot> }> = [
+    { label: 'accept', overrides: { decision: 'accept' } },
+    { label: 'reject', overrides: { decision: 'reject', reason: 'no' } },
+    { label: 'edit', overrides: { decision: 'edit', editedArgs: { plan: 'revised' } } },
+    { label: 'expired', overrides: { decision: null, status: 'expired' } },
+    { label: 'cancelled', overrides: { decision: null, status: 'cancelled' } },
+  ]
+  for (const { label, overrides } of cases) {
+    const deps = fakeDeps()
+    await applyDecision(snapshot('plan', overrides), deps)
+    const parked = deps.calls.filter((c) => c.kind === 'parked')
+    assert.ok(parked.length >= 1, `${label}: expected a parked answer`)
+    for (const call of parked) assert.equal(call.args.gate, 'plan', `${label}: the seam needs the gate to recover`)
+  }
+})
+
 // ---------------------------------------------------------------------------
 // Review gate — the hard rules
 // ---------------------------------------------------------------------------

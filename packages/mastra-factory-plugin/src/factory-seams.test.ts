@@ -470,8 +470,75 @@ test('the gate filter picks the right call when several wait', async () => {
   assert.equal(answered[0]!.address, 'tc-review', 'the plan gate call is left alone')
 })
 
-test('no recovery candidate leaves the host to report nothing waiting', async () => {
-  const { controller } = fakeLive({})
+// Fail-closed follow-up (hitly-net/hitly#262): when recovery finds no unique
+// call for the gate's tool the seam must refuse itself. Handing the host an
+// absent id lets it answer the session's only waiting call of ANY tool — a
+// plan decision landing on an unrelated parked call (or a decline silently
+// resolving it) is exactly what must never happen.
+
+test('answerParked fails closed when only a different tool waits, never answering it', async () => {
+  for (const decision of ['approve', 'decline'] as const) {
+    const { controller, answered } = fakeLive({ approvals: [{ toolCallId: 'tc-other', toolName: 'other_tool' }] })
+    await assert.rejects(
+      () =>
+        seamsFor(controller).answerParked({
+          sessionId: 'sess-1',
+          toolCallId: SYNTH,
+          gate: 'plan',
+          decision,
+          reason: 'ok',
+        }),
+      /is not waiting on an approval/,
+      `a plan ${decision} must not be redirected to another tool`,
+    )
+    assert.equal(answered.length, 0, 'the parked other_tool call stays parked')
+  }
+})
+
+test('answerParked fails closed when several waiting calls match the gate — no unique recovery', async () => {
+  const { controller, answered } = fakeLive({
+    approvals: [
+      { toolCallId: 'tc-a', toolName: 'submit_plan' },
+      { toolCallId: 'tc-b', toolName: 'submit_plan' },
+    ],
+  })
+  await assert.rejects(
+    () =>
+      seamsFor(controller).answerParked({
+        sessionId: 'sess-1',
+        toolCallId: SYNTH,
+        gate: 'plan',
+        decision: 'approve',
+        reason: 'ok',
+      }),
+    /is not waiting on an approval/,
+    'answering one of two matching calls on a guess is as unsafe as answering the wrong tool',
+  )
+  assert.equal(answered.length, 0, 'neither candidate was answered')
+})
+
+test('answerParked fails closed on ambiguity even when the decision carries no gate', async () => {
+  const { controller, answered } = fakeLive({
+    approvals: [
+      { toolCallId: 'tc-a', toolName: 'submit_plan' },
+      { toolCallId: 'tc-b', toolName: 'other_tool' },
+    ],
+  })
+  await assert.rejects(
+    () =>
+      seamsFor(controller).answerParked({
+        sessionId: 'sess-1',
+        toolCallId: SYNTH,
+        decision: 'approve',
+        reason: 'ok',
+      }),
+    /is not waiting on an approval/,
+  )
+  assert.equal(answered.length, 0)
+})
+
+test('no recovery candidate is refused fail-closed before the host sees it', async () => {
+  const { controller, answered } = fakeLive({})
   await assert.rejects(
     () =>
       seamsFor(controller).answerParked({
@@ -483,17 +550,18 @@ test('no recovery candidate leaves the host to report nothing waiting', async ()
       }),
     /is not waiting on an approval/,
   )
+  assert.equal(answered.length, 0)
 })
 
-test('an unresolvable recovery lets the host refuse with the candidate list', async () => {
+test('a recovery that matches no waiting tool is refused, not handed to the host', async () => {
   const { controller, answered } = fakeLive({
     approvals: [
       { toolCallId: 'tc-a', toolName: 'submit_plan' },
       { toolCallId: 'tc-b', toolName: 'other_tool' },
     ],
   })
-  // gate: 'ask_user' matches neither waiting tool, so recovery stays undefined
-  // and the host refuses rather than guessing.
+  // gate: 'ask_user' matches neither waiting tool. The seam must refuse
+  // itself rather than let the host guess among its candidates.
   await assert.rejects(
     () =>
       seamsFor(controller).answerParked({
@@ -503,13 +571,13 @@ test('an unresolvable recovery lets the host refuse with the candidate list', as
         decision: 'approve',
         reason: 'ok',
       }),
-    /waits on 2 approvals/,
+    /is not waiting on an approval/,
   )
   assert.equal(answered.length, 0, 'nothing was answered behind the refusal')
 })
 
-test('a missing session answers nothing and reports the host error', async () => {
-  const { controller } = fakeLive({ notFound: true })
+test('a missing session answers nothing and fails closed', async () => {
+  const { controller, answered } = fakeLive({ notFound: true })
   await assert.rejects(
     () =>
       seamsFor(controller).answerParked({
@@ -521,6 +589,7 @@ test('a missing session answers nothing and reports the host error', async () =>
       }),
     /is not waiting on an approval/,
   )
+  assert.equal(answered.length, 0)
 })
 
 // ---------------------------------------------------------------------------
