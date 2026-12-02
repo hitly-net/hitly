@@ -22,16 +22,11 @@ Last updated: [EFFECTIVE DATE]
 | Google LLC (Firebase Cloud Messaging) | Delivering push notifications to Android devices | Device token; notification content passed on by Expo | United States and global | EU–US Data Privacy Framework and UK Extension; Google's data processing terms |
 | Apple Inc. (Apple Push Notification service) | Delivering push notifications to iOS devices | Device push token; notification content passed on by Expo | United States and global | EU SCCs and UK Addendum under Apple's developer terms |
 | Google LLC (Google Workspace) | The support@hitly.net mailbox, which feeds our helpdesk | Emails you send to support, including attachments and any Customer Data you include | United States and global | EU–US Data Privacy Framework and UK Extension; Google Workspace data processing terms |
-
-## Subprocessors that start when billing launches
-
-| Subprocessor | Purpose | Data processed | Location | Transfer safeguard |
-|---|---|---|---|---|
-| Stripe, LLC and its affiliates | When billing launches: payment processing, subscriptions, invoices and tax for paid plans. Not yet active on HITLy Cloud; no customer data is sent to Stripe | Billing contact, company details, payment method (held by Stripe), invoices | United States and other Stripe locations | Stripe, LLC: EU–US Data Privacy Framework and UK Extension (UK–US Data Bridge); other Stripe entities: EU SCCs and UK Addendum in Stripe's DPA |
+| Stripe, LLC and its affiliates | Payment processing, subscriptions, invoices and tax for paid plans | Billing contact, company details, payment method (held by Stripe), invoices | United States and other Stripe locations | Stripe, LLC: EU–US Data Privacy Framework and UK Extension (UK–US Data Bridge); other Stripe entities: EU SCCs and UK Addendum in Stripe's DPA |
 
 **AI-assisted support (when launched).** AI-assisted support is not built yet, and no AI model provider processes support emails today. If we use a third-party model provider when it launches, we will add it to this list with 30 days' notice before it processes customer data.
 
-We will give 30 days' notice on this page and by email to workspace owners who subscribe before Stripe, or any third-party AI support model provider, starts processing customer data.
+We will give 30 days' notice on this page and by email to workspace owners who subscribe before any third-party AI support model provider starts processing customer data.
 
 ## Self-hosted by Metaspan (no third party)
 

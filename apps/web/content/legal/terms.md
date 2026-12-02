@@ -76,7 +76,7 @@ Where it is practical, we will give you notice first, and we will restore access
 - **Pro and Team:** monthly subscriptions that renew until cancelled.
 - **Enterprise:** sold by arrangement under an order form, not through self-serve checkout.
 
-Plan features, limits and list prices are shown at https://hitly.net and in the app at the time of purchase. Paid self-serve plans become available when billing launches. Until then, workspaces run on Solo, or on terms we agree with you in writing.
+Plan features, limits and list prices are shown at https://hitly.net and in the app at the time of purchase.
 
 6.2 **Payment.** Paid plans are billed in US dollars through Stripe, our payment provider. When you start a paid plan, we charge the list price on that day and on each renewal. You authorise Stripe to charge the payment method on file. Stripe issues receipts and invoices.
 

@@ -23,7 +23,7 @@ We have not appointed a representative in the EU under Article 27 GDPR. HITLy Cl
 
 **We are the controller** for data we use to run our business:
 - your account and sign-in;
-- billing, when billing launches;
+- billing;
 - support requests;
 - security and abuse logs;
 - website and app analytics;
@@ -45,7 +45,7 @@ We have not appointed a representative in the EU under Article 27 GDPR. HITLy Cl
 | Security logs: the type and time of account security events (MFA changes, recovery-code use and lockouts, passkeys added or removed, email verified, account deleted), linked to your account. Session records hold your IP address and browser | Your use of the service | To detect and investigate abuse, attacks and fraud | Legitimate interests in keeping the service and its users secure |
 | Analytics: page visited, referrer domain, browser and device type, approximate country | Our self-hosted, cookieless Plausible analytics | To understand how our sites are used and improve them | Legitimate interests in improving our service |
 | Support emails: name, email, the content of your messages, and any attachments | You, by email to support@hitly.net | To answer and resolve your request | Contract; legitimate interests in supporting our customers |
-| Billing details: company name, billing email, address, tax ID, plan, invoices (when billing launches). Stripe handles card details; we never see full card numbers | You; Stripe | To charge for paid plans and keep financial records | Contract; legal obligation (tax and accounting) |
+| Billing details: company name, billing email, address, tax ID, plan, invoices. Stripe handles card details; we never see full card numbers | You; Stripe | To charge for paid plans and keep financial records | Contract; legal obligation (tax and accounting) |
 | Business contact details used for service updates and occasional product news | You | To tell you about changes and features | Legitimate interests. You can opt out at any time |
 
 We do not ask for special category data, and our Acceptable Use Policy forbids putting it into HITLy without a written agreement.
@@ -71,7 +71,7 @@ We use only cookies and device storage that are strictly necessary, or that reme
 | Workspace cookie: `hitly-workspace-id` | cloud.hitly.net | Remember the workspace you chose | Until you close your browser or sign out |
 | Sign-in token stored securely on the device | Mobile apps | Keep you signed in to the app | Until you sign out or uninstall the app |
 | Push token stored by the app | Mobile apps | Deliver the notifications you turned on | Until you sign out, turn notifications off, or uninstall the app |
-| Stripe cookies (when billing launches) | Checkout and billing pages only | Fraud prevention and secure payment | As set by Stripe |
+| Stripe cookies | Checkout and billing pages only | Fraud prevention and secure payment | As set by Stripe |
 
 Our analytics (self-hosted Plausible) uses no cookies and stores nothing on your device. It does not track you across sites or build profiles. If we ever add any non-essential cookie or tracker, we will ask for your consent first.
 
@@ -107,7 +107,7 @@ EU personal data can flow freely to the UK under the European Commission's adequ
 | Pre-release database copies | Taken before each software release. Deleted from the server within 30 days; any copies inside HITLy Cloud backups roll off with the backups, within up to 5 months |
 | Support emails | 2 years after the request is closed |
 | Support system backups | We may keep them for up to 12 months, then they are deleted. They will include a UK off-site backup |
-| Billing and tax records (when billing launches) | 6 years after the end of the financial year they relate to, as UK law requires |
+| Billing and tax records | 6 years after the end of the financial year they relate to, as UK law requires |
 | Analytics | Aggregate statistics only, with no persistent identifier for you |
 | Push tokens | Until you sign out, the device is unregistered, or you delete the account |
 
