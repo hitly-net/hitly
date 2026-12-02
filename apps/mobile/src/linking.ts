@@ -37,5 +37,8 @@ export function parsePushData(data: Record<string, unknown> | undefined): Attent
         : null
   if (!approvalId) return null
   const instanceUrl = typeof data.instanceUrl === 'string' ? normalizeBaseUrl(data.instanceUrl) : undefined
-  return { approvalId, instanceUrl }
+  // Recipient user id (hitly#209): identifies which signed-in account a push
+  // is for when several accounts share the device. Absent on older servers.
+  const userId = typeof data.userId === 'string' ? data.userId : undefined
+  return { approvalId, instanceUrl, ...(userId ? { userId } : {}) }
 }
