@@ -65,6 +65,7 @@ async function makeMembership(input: {
   userId: string
   role: 'owner' | 'admin' | 'member'
   createdAt?: Date
+  lastUsedAt?: Date
   id?: string
 }) {
   await database.insert(memberships).values({
@@ -73,6 +74,7 @@ async function makeMembership(input: {
     userId: input.userId,
     role: input.role,
     createdAt: input.createdAt ?? new Date(),
+    lastUsedAt: input.lastUsedAt,
   })
 }
 
@@ -216,5 +218,62 @@ describe('workspace endpoints against a real database', { concurrency: false }, 
     const list = parsed.workspaces as Array<{ id: string }>
     assert.deepEqual(list.map((w) => w.id), [wsFirst, wsSecond])
     assert.equal(parsed.currentId, wsFirst)
+  })
+
+  it('orders two used memberships newest-first in SQL and JS, and makes it the default', async () => {
+    // Same rank, same createdAt: the recency key is the only decider, and it
+    // must beat the id tie-break (the longer-used workspace has the smaller
+    // id). Membership ids run opposite to workspace ids, as in the tie test.
+    const userRec = await makeUser()
+    const nonce = Math.random().toString(36).slice(2, 8)
+    const wsLongerUsed = await makeWorkspace('Rec Aaa', `ws_rec_aaa_${nonce}`)
+    const wsRecentlyUsed = await makeWorkspace('Rec Zzz', `ws_rec_zzz_${nonce}`)
+    const sameDay = new Date('2026-01-01T00:00:00.000Z')
+    await makeMembership({ workspaceId: wsLongerUsed, userId: userRec, role: 'member', createdAt: sameDay,
+      lastUsedAt: new Date('2026-02-01T00:00:00.000Z'), id: `mem_zzz_${nonce}` })
+    await makeMembership({ workspaceId: wsRecentlyUsed, userId: userRec, role: 'member', createdAt: sameDay,
+      lastUsedAt: new Date('2026-03-01T00:00:00.000Z'), id: `mem_aaa_${nonce}` })
+
+    const rows = await listUserWorkspaces(userRec)
+    assert.deepEqual(rows.map((r) => r.id), [wsRecentlyUsed, wsLongerUsed],
+      'Postgres orders last_used_at desc nulls last ahead of the id tie-break')
+    assert.deepEqual(
+      [...rows].sort(compareWorkspaceMemberships).map((r) => r.id),
+      rows.map((r) => r.id),
+      'the JS comparator and the SQL ORDER BY agree key for key',
+    )
+
+    const { deps } = realDeps(userRec)
+    const parsed = await body(await handleWorkspacesGet(deps))
+    const list = parsed.workspaces as Array<{ id: string }>
+    assert.deepEqual(list.map((w) => w.id), [wsRecentlyUsed, wsLongerUsed])
+    assert.equal(parsed.currentId, wsRecentlyUsed,
+      'the most recently used workspace is the default behind currentId')
+  })
+
+  it('touchWorkspaceUsed touches only the acting member’s row on a shared workspace', async () => {
+    // Two members, one workspace: an unscoped update (dropping the userId
+    // predicate) would stamp userY’s row too, silently moving their fallback
+    // pick — the over-broad write the #257 gate flagged (mutant A3).
+    const userX = await makeUser()
+    const userY = await makeUser()
+    const wsShared = await makeWorkspace('Shared Recency')
+    await makeMembership({ workspaceId: wsShared, userId: userX, role: 'member' })
+    await makeMembership({ workspaceId: wsShared, userId: userY, role: 'member' })
+
+    const startedAt = Date.now()
+    await touchWorkspaceUsed(userX, wsShared)
+    const touchedX = await lastUsedAt(userX, wsShared)
+    assert.ok(touchedX instanceof Date, 'the acting member’s row is stamped')
+    assert.ok(touchedX.getTime() >= startedAt - 1000, 'stamped with a current timestamp')
+    assert.equal(await lastUsedAt(userY, wsShared), null,
+      'another member’s last_used_at on the same workspace must not move')
+
+    // And each member’s recency is independent: touching Y must not re-stamp X.
+    await touchWorkspaceUsed(userY, wsShared)
+    assert.ok((await lastUsedAt(userY, wsShared)) instanceof Date, 'the second member’s row is stamped')
+    const xAfter = await lastUsedAt(userX, wsShared)
+    assert.equal(xAfter?.getTime(), touchedX.getTime(),
+      'a later touch for another member leaves the first stamp alone')
   })
 })
