@@ -238,6 +238,26 @@ test('a dispatch onto an already-answered parked call ACKs as alreadyResolved, n
   assert.equal(attempts, 1, 'the terminal outcome must be remembered so HITLy stops replaying')
 })
 
+test('a dispatch onto a session not waiting on the gate ACKs as alreadyResolved too', async () => {
+  // The #262 fail-closed seam reports "not waiting on an approval" when
+  // recovery finds no unique parked call. resume.ts must treat that as
+  // nothing-to-deliver exactly like the already-answered wording.
+  const req = makeRequest(decidedEvent())
+  let attempts = 0
+  const deps = fakeDeps({
+    apply: async () => {
+      attempts += 1
+      throw new Error(
+        'This session is not waiting on an approval for the HITLy gate "plan" — parked-call recovery found no unique call (0 of 1 waiting match)',
+      )
+    },
+  })
+  const res = await handleResumeRequest({ headers: req.headers, rawBody: req.rawBody, config, deps }, NOW)
+  assert.equal(res.status, 200)
+  assert.deepEqual(await res.json(), { ok: true, applied: false, alreadyResolved: true })
+  assert.equal(attempts, 1)
+})
+
 test('a genuine apply failure stays retryable: 502 and the event is not remembered', async () => {
   const req = makeRequest(decidedEvent())
   let attempts = 0

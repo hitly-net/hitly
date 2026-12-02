@@ -203,6 +203,27 @@ test('replay against an already-answered parked call counts as delivered and set
   assert.deepEqual(h.acks, ['apv_1'])
 })
 
+test('the fail-closed recovery refusal settles like an already-answered replay', async () => {
+  // The #262 seam throws this when parked-call recovery finds no unique call
+  // for the gate's tool. Nothing was waiting on that gate, so it is
+  // nothing-to-deliver like the already-answered wording — anything else and
+  // the row retries on every tick and restart forever.
+  const h = harness({
+    approvals: [open('plan')],
+    state: async () => ({ id: 'apv_1', status: 'failed_resume', decision: 'accept', metadata: {} }),
+    apply: async () => {
+      throw new Error(
+        'This session is not waiting on an approval for the HITLy gate "plan" — parked-call recovery found no unique call (0 of 1 waiting match)',
+      )
+    },
+  })
+  const result = await h.reconciler.tick()
+  assert.equal(result.applied, 1)
+  assert.equal(result.errors, 0)
+  assert.deepEqual(h.closed, ['apv_1'])
+  assert.deepEqual(h.acks, ['apv_1'])
+})
+
 test('an unrelated apply failure on a failed_resume row is not swallowed and is not acked', async () => {
   const h = harness({
     approvals: [open('plan')],

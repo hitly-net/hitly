@@ -178,18 +178,19 @@ export function createSubscriptionGateStateStore(
  * never saw a host toolCallId (hitly-net/hitly#225). Synthetic ids are
  * plugin bookkeeping, not host addresses, so enumerate the session's
  * waiting calls exactly as the host's own approval list does and match on
- * the gate's tool. Anything short of a unique match stays unresolved: the
- * host then answers the session's only waiting call, or refuses with a
- * message naming the candidates.
+ * the gate's tool. Only a unique match is an answer: the counts come back
+ * too so the caller can fail closed (hitly-net/hitly#262) — the host
+ * answers its only waiting call when handed no id, so an unresolved
+ * recovery must never reach it.
  */
 async function recoverWaitingToolCallId(
   controller: unknown,
   sessionId: string,
   gate: Gate | undefined,
-): Promise<string | undefined> {
+): Promise<{ toolCallId?: string; waitingCount: number; matchCount: number }> {
   try {
     const live = await (controller as { getSession(id: string): Promise<unknown> }).getSession(sessionId)
-    if (!live) return undefined
+    if (!live) return { waitingCount: 0, matchCount: 0 }
     const session = live as {
       approval?: { list?(): Array<{ toolCallId: string; toolName: string }> }
       displayState?: { get?(): { pendingSuspensions?: Map<string, { toolCallId: string; toolName: string; resumeSchema?: unknown }> } }
@@ -204,9 +205,13 @@ async function recoverWaitingToolCallId(
     )
     const toolName = gate ? toolNameForGate(gate) : undefined
     const matches = toolName ? waiting.filter((call) => call.toolName === toolName) : waiting
-    return matches.length === 1 ? matches[0]!.toolCallId : undefined
+    return {
+      toolCallId: matches.length === 1 ? matches[0]!.toolCallId : undefined,
+      waitingCount: waiting.length,
+      matchCount: matches.length,
+    }
   } catch {
-    return undefined
+    return { waitingCount: 0, matchCount: 0 }
   }
 }
 
@@ -324,7 +329,19 @@ export function createApplySeams(ref: HostContextRef): ApplySeams {
       const controller = requireController()
       let toolCallId = args.toolCallId
       if (isUnusableToolCallId(toolCallId)) {
-        toolCallId = await recoverWaitingToolCallId(controller, args.sessionId, args.gate)
+        const recovered = await recoverWaitingToolCallId(controller, args.sessionId, args.gate)
+        if (isUnusableToolCallId(recovered.toolCallId)) {
+          // Fail closed (hitly-net/hitly#262): without an id the host answers
+          // the session's only waiting call of ANY tool, so an unresolved
+          // recovery must never reach it — a plan decision landing on an
+          // unrelated parked call is the exact harm. The reconcilers match
+          // this wording and treat it as nothing-to-deliver.
+          throw new Error(
+            `This session is not waiting on an approval for the HITLy gate "${args.gate ?? 'unknown'}" — ` +
+              `parked-call recovery found no unique call (${recovered.matchCount} of ${recovered.waitingCount} waiting match)`,
+          )
+        }
+        toolCallId = recovered.toolCallId
       }
       // `declineReason` is required by the seam even for approvals.
       await answerParkedCall(
