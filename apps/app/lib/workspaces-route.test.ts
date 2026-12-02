@@ -241,6 +241,20 @@ describe('workspace fallback order (the pick behind currentId)', () => {
     assert.equal(pickCurrentWorkspace(used)?.id, 'ws_c')
   })
 
+  it('orders two used memberships newest-first, ahead of the id tie-break', () => {
+    // The longer-used row wins the id tie-break (ws_aaa < ws_zzz) and both
+    // were created the same day, so only the recency key can decide this
+    // order: inverting the comparator (usedB - usedA) reverses both asserts.
+    const longerUsed = row({ id: 'ws_aaa', role: 'member', lastUsedAt: new Date('2026-02-01T00:00:00.000Z') })
+    const recentlyUsed = row({ id: 'ws_zzz', role: 'member', lastUsedAt: new Date('2026-03-01T00:00:00.000Z') })
+    assert.deepEqual(
+      [longerUsed, recentlyUsed].sort(compareWorkspaceMemberships).map((r) => r.id),
+      ['ws_zzz', 'ws_aaa'],
+    )
+    assert.equal(pickCurrentWorkspace([longerUsed, recentlyUsed])?.id, 'ws_zzz',
+      'the most recently used membership is the default workspace')
+  })
+
   it('keeps a workspace the user can act in ahead of a recently used one', () => {
     const used = rows.map((r) => (r.role === 'member' ? row({ ...r, lastUsedAt: new Date() }) : r))
     assert.equal(pickCurrentWorkspace(used)?.id, 'ws_a')
