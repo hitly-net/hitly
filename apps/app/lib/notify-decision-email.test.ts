@@ -272,6 +272,41 @@ test('encrypted edition: decision email decodes envelope/origin and keeps secret
   }
 })
 
+test('encrypted edition: a delegated item tells the new reviewer who handed it over', async () => {
+  clearSentMail()
+  const capturePush = async (payload: {
+    tokens: string[]
+    title: string
+    body: string
+  }): Promise<ExpoPushSendResult> => ({
+    tickets: payload.tokens.map((token) => ({ token, delivered: true })),
+    staleTokens: [],
+  })
+  await withTenant(workspaceId, () =>
+    notifyAssignee({
+      workspaceId,
+      projectId,
+      approvalId: askApprovalId,
+      assignedUserId: assigneeId,
+      channelTypes: ['email'],
+      expiresAt,
+      sendPush: capturePush,
+      delegation: { byUserId: 'usr_delegator', byName: 'Priya Anand', note: 'I am on leave until Monday.' },
+    }),
+  )
+  assert.equal(sentMail.length, 1, 'one branded email delivered to the new reviewer')
+  const mail = sentMail[0]!
+  assert.equal(mail.to, 'notify-reviewer@example.invalid')
+  const flat = `${mail.subject}\n${mail.text}\n${mail.html ?? ''}`
+  assert.ok(flat.includes('Delegated by'), 'the email names the delegator')
+  assert.ok(flat.includes('Priya Anand'), 'delegator name rendered')
+  assert.ok(flat.includes('I am on leave until Monday.'), 'the note the delegator wrote is carried')
+  // The item still reads as the same request: same question, same link.
+  assert.ok(mail.subject.includes(QUESTION), 'subject still carries the question')
+  assert.ok(mail.text.includes('Asked by: Weekend planner'), 'the original requester is still named')
+  assert.ok(mail.text.includes(`/inbox/${askApprovalId}`), 'the link opens the same item')
+})
+
 test('encrypted edition: ask_user push title is the decoded question with real-expiry body', async () => {
   const sent: Array<{ title: string; body: string; tokens: string[] }> = []
   const sendPush = async (payload: {

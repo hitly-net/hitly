@@ -18,6 +18,7 @@ import { editedArgsFromPayload, omitEditedArgs } from './edited-args'
 import { approvalHasExpired, effectiveApprovalStatus } from './approval-expiry'
 import { settleExpiredApproval } from './approvals'
 import { loadOpenedContextRefs } from './context-opens'
+import { loadDelegations, type WorkItemDelegation } from './delegations'
 import { loadEvidenceReceiptForDisplay } from './evidence'
 import { canDecide, getProjectAccess } from './rbac'
 import { redactApprovalForReviewer, type OriginField } from './reviewer-approval'
@@ -96,6 +97,8 @@ export type WorkItemPageDto = {
   defaultAssignee: WorkItemPerson | undefined
   people: WorkItemPerson[]
   delegateTargets: WorkItemPerson[]
+  /** Hand-offs of this item, oldest first (project audit log). */
+  delegations: WorkItemDelegation[]
   evidenceStoreUri: string | undefined
   returnTo: string
 }
@@ -271,10 +274,13 @@ export async function loadWorkItemPage(args: {
       opened: openedRefs.includes(item.ref),
     }))
     const canCancel = canDecide(access) && isOpenApprovalStatus(approvalRow.status) && !expired && !archived
+    // A reviewer cannot delegate to themselves (handing yourself your own item is a
+    // no-op) nor to whoever already holds it; readers cannot receive it at all.
     const delegateTargets = people.filter(
-      (person) => person.role !== 'reader' && person.userId !== approvalRow.assignedUserId,
+      (person) => person.role !== 'reader' && person.userId !== approvalRow.assignedUserId && person.userId !== args.userId,
     )
     const canDelegate = canAct && !expired && people.length > 1 && delegateTargets.length > 0
+    const delegations = await loadDelegations({ approvalId: approvalRow.id, workspaceId: args.workspaceId })
     const inProject = Boolean(args.projectId)
     const returnTo = inProject
       ? `/projects/${approvalRow.projectId}/item/${approvalRow.id}`
@@ -335,6 +341,7 @@ export async function loadWorkItemPage(args: {
       defaultAssignee,
       people,
       delegateTargets,
+      delegations,
       evidenceStoreUri,
       returnTo,
     }

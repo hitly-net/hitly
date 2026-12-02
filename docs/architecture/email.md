@@ -25,6 +25,10 @@ directly.
   assignee, gated by enabled project channels. Channel types are an enum of
   `email | slack | telegram` (`@hitly/core`); only `email` delivers - the
   others are recorded in the project event log as "not implemented yet".
+  When the item reached the assignee by delegation, the same email gains a
+  "Delegated by" row (and the note, if one was left) so the new reviewer can
+  see who handed it over; the subject, link and deadline are unchanged, and
+  push copy stays generic.
 - `apps/app/lib/auth.ts`, `password-change-route.ts`, `email-change-route.ts` -
   email verification, password reset, email-change confirmation.
 - `apps/app/lib/invites.ts`, `actions/team.ts` - workspace invitations.

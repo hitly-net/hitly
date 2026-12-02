@@ -48,6 +48,13 @@ code and its conformance vectors move together.
 - Evidence records (`hitly.evidence.v1`, `packages/core/src/evidence.ts`)
   sit alongside the spec: the spec defines the decision document; the
   evidence types define the audit envelopes around it.
+- `delegated` is a HITLy evidence extension, not a spec concept: `hitl-spec`
+  v0 has one requester and one decider, and defers multi-approver / quorum to
+  v1. When a reviewer hands an open item to another project member, one
+  `delegated` event (with a `delegation` block: actor, previous holder,
+  recipient, optional note) is appended fail-closed before the item is
+  reassigned, so the chain shows who was responsible at each point while the
+  origin still receives exactly one `hitl/response/v0` decider.
 
 ## Configuration
 
