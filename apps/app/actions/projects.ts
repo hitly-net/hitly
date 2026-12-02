@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { and, eq } from 'drizzle-orm'
-import { isOpenApprovalStatus, isProjectRole } from '@hitly/core'
+import { isProjectRole } from '@hitly/core'
 import {
   approvals,
   projectApiKeys,
@@ -11,9 +11,8 @@ import {
   projectMemberships,
   projectRules,
   projects,
-  users,
 } from '@hitly/db/schema'
-import { cancelApproval, decideApproval, parseDecisionBody, retryResume } from '@/lib/approvals'
+import { cancelApproval, decideApproval, delegateApproval, parseDecisionBody, retryResume } from '@/lib/approvals'
 import { getAppContext, withAppTenant } from '@/lib/context'
 import { parseAnswerField } from '@/lib/answer-form-helpers'
 import { guardProjectAdminChange } from '@/lib/member-guard'
@@ -572,22 +571,28 @@ export async function cancelWorkItem(approvalId: string) {
   })
 }
 
+/**
+ * Hands an open work item to another member of the same project.
+ *
+ * The rules (who may delegate, who may receive, self-delegation, notes) live in
+ * `delegateApproval`, which also writes the audit trail and the signed
+ * `hitly.evidence.v1` `delegated` event. This layer keeps only the session
+ * lookup and the reviewer-facing RBAC, mirroring `cancelWorkItem`.
+ */
 export async function delegateWorkItem(approvalId: string, formData: FormData) {
   return withAppTenant(async ({ user, role, workspace }) => {
     const userId = String(formData.get('userId') ?? '').trim()
     if (!userId) throw new Error('Choose a person')
+    const note = formData.get('note')
 
     const database = requireDb()
     const approvalRows = await database
-      .select()
+      .select({ projectId: approvals.projectId })
       .from(approvals)
       .where(and(eq(approvals.id, approvalId), eq(approvals.workspaceId, workspace.id)))
       .limit(1)
     const approval = approvalRows[0]
     if (!approval) throw new Error('Not found')
-    if (!isOpenApprovalStatus(approval.status)) {
-      throw new Error('Only open work items can be delegated')
-    }
 
     const access = await getProjectAccess({
       projectId: approval.projectId,
@@ -597,38 +602,15 @@ export async function delegateWorkItem(approvalId: string, formData: FormData) {
     if (!canDecide(access)) throw new Error('You cannot delegate this work item')
     const archivedDelegate = mutationBlockedForProjectStatus(access?.project.status ?? 'live')
     if (archivedDelegate) throw new Error(archivedDelegate.error)
-    if (userId === approval.assignedUserId) throw new Error('Already assigned to that person')
 
-    const memberRows = await database
-      .select()
-      .from(projectMemberships)
-      .where(and(eq(projectMemberships.projectId, approval.projectId), eq(projectMemberships.userId, userId), eq(projectMemberships.workspaceId, workspace.id)))
-      .limit(1)
-    const member = memberRows[0]
-    if (!member || member.role === 'reader') {
-      throw new Error('That person cannot decide this work item')
-    }
-
-    await database.update(approvals).set({ assignedUserId: userId, updatedAt: new Date() }).where(and(eq(approvals.id, approval.id), eq(approvals.workspaceId, workspace.id)))
-
-    const { logProjectEvent } = await import('@/lib/events')
-    const { notifyAssignee } = await import('@/lib/notify')
-    const assigneeRows = await database.select().from(users).where(eq(users.id, userId)).limit(1)
-    const assignee = assigneeRows[0]
-    await logProjectEvent({
-      projectId: approval.projectId,
-      approvalId: approval.id,
-      type: 'delegated',
-      message: `Delegated to ${assignee?.name ?? assignee?.email ?? userId}`,
-      payload: { fromUserId: approval.assignedUserId, toUserId: userId, byUserId: user.id },
-    })
-    await notifyAssignee({
+    const result = await delegateApproval({
+      approvalId,
+      actorUserId: user.id,
+      toUserId: userId,
+      ...(typeof note === 'string' ? { note } : {}),
       workspaceId: workspace.id,
-      projectId: approval.projectId,
-      approvalId: approval.id,
-      assignedUserId: userId,
-      channelTypes: ['email'],
     })
+    if ('error' in result) throw new Error(result.error)
 
     revalidateWorkItem(approvalId, approval.projectId)
   })

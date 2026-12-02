@@ -2,7 +2,13 @@ import type { Decision } from './index.ts'
 
 export const EVIDENCE_SPEC_VERSION = 'hitly.evidence.v1'
 
-export type EvidenceEventType = 'requested' | 'presented' | 'decided' | 'resumed' | 'resume_failed'
+export type EvidenceEventType =
+  | 'requested'
+  | 'presented'
+  | 'delegated'
+  | 'decided'
+  | 'resumed'
+  | 'resume_failed'
 
 export interface EvidenceOriginContext {
   plugin: string
@@ -83,6 +89,25 @@ export interface EvidencePresented {
   client?: EvidenceClient
 }
 
+/**
+ * `delegated` payload: one hop of a reviewer-to-reviewer hand-off. Host-sourced
+ * and carries no `data`, like `presented` and `decided`. `actor` is the person
+ * who performed the hand-off; `by_user_id` repeats their id without the display
+ * name so a chain can be read by id alone. `from_user_id` is the previous
+ * assignee and is absent when the item was unassigned. The FINAL delegate is the
+ * decider: origin sees exactly one decider, and intermediate reviewers appear
+ * only in this chain.
+ */
+export interface EvidenceDelegation {
+  delegated_at: string
+  actor: EvidenceActor
+  by_user_id: string
+  from_user_id?: string
+  to_user_id: string
+  /** Optional reviewer note (trimmed, control chars stripped, length-capped). */
+  note?: string
+}
+
 export interface EvidenceOversight {
   reviewer_id?: string
   decision?: Decision
@@ -127,6 +152,8 @@ export interface EvidenceEvent {
   oversight?: EvidenceOversight
   /** Present on `presented` events only (SPEC 5.2): first shown to a reviewer. */
   presented?: EvidencePresented
+  /** Present on `delegated` events only: an open item handed to another reviewer. */
+  delegation?: EvidenceDelegation
   retention: EvidenceRetention
   integrity: EvidenceIntegrity
 

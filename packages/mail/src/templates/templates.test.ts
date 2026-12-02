@@ -114,6 +114,44 @@ describe('decision-needed email', () => {
     expectButtonAndLink(mail, 'https://hitly.net/inbox/item-42', 'decision')
   })
 
+  it('names the delegator and their note when a reviewer handed the item over', async () => {
+    const mail = await renderDecisionNeededEmail({
+      ...sample,
+      delegation: { delegatedByName: 'Priya Anand', note: 'I am on leave until Monday — you can decide this one.' },
+    })
+    expectWellFormed(mail, 'decision-delegated')
+    assert.ok(mail.text.includes('Delegated by: Priya Anand'), 'delegator named in text')
+    assert.ok(mail.text.includes('Note: I am on leave until Monday'), 'note in text')
+    assert.ok(mail.html.includes('Delegated by'), 'delegator label in HTML')
+    assert.ok(mail.html.includes('Priya Anand'), 'delegator name in HTML')
+    assert.ok(mail.html.includes('I am on leave until Monday'), 'note in HTML')
+    // Delegation never changes who the decision belongs to or where it goes.
+    assert.equal(mail.subject, 'HITLy: Which venue should we book for the launch?')
+    expectButtonAndLink(mail, 'https://hitly.net/inbox/item-42', 'decision-delegated')
+  })
+
+  it('says another reviewer when the delegator has no name, and omits an empty note', async () => {
+    const mail = await renderDecisionNeededEmail({ ...sample, delegation: { delegatedByName: null, note: '' } })
+    assert.ok(mail.text.includes('Delegated by: Another reviewer'))
+    assert.ok(!mail.text.includes('Note:'), 'no note row when the delegator wrote nothing')
+  })
+
+  it('says nothing about delegation for an item that was never handed over', async () => {
+    const mail = await renderDecisionNeededEmail(sample)
+    assert.ok(!allText(mail).includes('Delegated by'), 'no delegation rows on a direct assignment')
+    assert.ok(!allText(mail).includes('Note:'))
+  })
+
+  it('escapes markup in a delegation note', async () => {
+    const mail = await renderDecisionNeededEmail({
+      ...sample,
+      delegation: { delegatedByName: 'Priya <b>Anand</b>', note: '<script>alert(1)</script> please review' },
+    })
+    assert.ok(!mail.html.includes('<script>alert(1)'), 'script payload escaped')
+    assert.ok(mail.html.includes('&lt;script&gt;'), 'escaped markup present')
+    assert.ok(mail.text.includes('please review'), 'note still readable in the text alternative')
+  })
+
   it('falls back to the project subject when there is no question', async () => {
     const mail = await renderDecisionNeededEmail({ ...sample, envelope: {} })
     expectWellFormed(mail, 'decision-approval')

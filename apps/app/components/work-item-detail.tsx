@@ -5,6 +5,7 @@ import { Badge, PluginBadge, PluginMark } from '@hitly/ui'
 import { decideWorkItem, delegateWorkItem, retryWorkItem } from '@/actions/projects'
 import { AppShell } from '@/components/app-shell'
 import { ContextMarkdown } from '@/components/context-markdown'
+import { DelegationHistory } from '@/components/delegation-history'
 import { AnswerForm } from '@/components/answer-form'
 import { TierUsageMeter } from '@/components/tier-usage-meter'
 import { ForceCancelButton } from '@/components/force-cancel-button'
@@ -144,12 +145,13 @@ function WorkItemDetailView({ page, errorMessage }: { page: WorkItemPageDto; err
             </p>
           </div>
           {page.canDelegate ? (
-            <form action={delegateWorkItem.bind(null, page.id)} className="mt-4 flex max-w-xl gap-2">
+            <form action={delegateWorkItem.bind(null, page.id)} className="mt-4 flex max-w-xl flex-col gap-2">
               <input type="hidden" name="returnTo" value={page.returnTo} />
               <select
                 name="userId"
                 required
-                className="h-10 flex-1 rounded-md border border-zinc-200 px-3 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                aria-label="Delegate to"
+                className="h-10 rounded-md border border-zinc-200 px-3 text-sm dark:border-zinc-700 dark:bg-zinc-900"
               >
                 <option value="">Delegate to…</option>
                 {page.delegateTargets.map((person) => (
@@ -158,16 +160,27 @@ function WorkItemDetailView({ page, errorMessage }: { page: WorkItemPageDto; err
                   </option>
                 ))}
               </select>
-              <button
-                type="submit"
-                className="rounded-md bg-zinc-900 px-4 text-sm font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
-              >
-                Delegate
-              </button>
+              <textarea
+                name="note"
+                rows={2}
+                maxLength={500}
+                placeholder="Why are you handing this off? (optional, shared with the new reviewer)"
+                aria-label="Delegation note"
+                className="rounded-md border border-zinc-200 px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+              />
+              <div>
+                <button
+                  type="submit"
+                  className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
+                >
+                  Delegate
+                </button>
+              </div>
             </form>
           ) : null}
         </div>
       </details>
+      <DelegationHistory delegations={page.delegations} />
       <ContextMarkdown
         value={flight.contextMarkdown}
         externalUrls={flight.externalUrls}

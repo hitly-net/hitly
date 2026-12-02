@@ -27,6 +27,18 @@ import { requireVerifiedEmailGateEnabled } from './verified-gate'
 
 const APP_URL = process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3001'
 
+/**
+ * Present when the notification is a hand-off rather than a fresh request:
+ * tells the delegate who sent the item and why. Names are display strings from
+ * the users table (or the fallback address); the note was normalised by the
+ * host before it got here.
+ */
+export type DelegationNotice = {
+  byUserId: string
+  byName?: string | null
+  note?: string
+}
+
 export async function notifyAssignee(args: {
   workspaceId: string
   projectId: string
@@ -34,6 +46,8 @@ export async function notifyAssignee(args: {
   assignedUserId: string | null
   channelTypes: ChannelType[]
   expiresAt?: Date | string | null
+  /** Set for delegation hand-offs so the delegate sees who sent it and why. */
+  delegation?: DelegationNotice
   /** Injectable for tests; production always uses the real Expo endpoint. */
   sendPush?: typeof sendExpoPush
 }) {
@@ -53,6 +67,7 @@ export async function notifyAssignee(args: {
       assignedUserId: args.assignedUserId,
       channelTypes: args.channelTypes,
       expiresAt: args.expiresAt,
+      ...(args.delegation ? { delegation: args.delegation } : {}),
     })
   }
 
@@ -140,6 +155,7 @@ async function notifyAssigneeEmail(args: {
   assignedUserId: string
   channelTypes: ChannelType[]
   expiresAt?: Date | string | null
+  delegation?: DelegationNotice
 }) {
   const database = requireDb()
   const userRows = await database.select().from(users).where(eq(users.id, args.assignedUserId)).limit(1)
@@ -181,6 +197,14 @@ async function notifyAssigneeEmail(args: {
       origin: content.origin,
       requestedByKey: content.requestedByKey,
       expiresAt: content.expiresAt,
+      ...(args.delegation
+        ? {
+            delegation: {
+              delegatedByName: args.delegation.byName ?? null,
+              note: args.delegation.note ?? null,
+            },
+          }
+        : {}),
     })
   } catch (error) {
     await logProjectEvent({

@@ -363,6 +363,7 @@ export type {
   EvidenceActorKind,
   EvidenceAgentContext,
   EvidenceClient,
+  EvidenceDelegation,
   EvidenceEvent,
   EvidenceEventType,
   EvidenceIntegrity,

@@ -158,6 +158,97 @@ export async function buildPresentedEvent(args: {
   return event
 }
 
+/** Reviewer notes are free text: trim, strip control chars, cap the length. */
+export const DELEGATION_NOTE_LIMIT = 500
+
+export function normalizeDelegationNote(raw: string | null | undefined): string | undefined {
+  if (!raw) return undefined
+  const cleaned = raw.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim()
+  if (!cleaned) return undefined
+  return cleaned.slice(0, DELEGATION_NOTE_LIMIT)
+}
+
+export async function buildDelegatedEvent(args: {
+  approvalId: string
+  envelope: ApprovalEnvelope
+  origin: OriginRef
+  /** The reviewer who performed the hand-off (hitl-spec 5.1 actor shape). */
+  actor: EvidenceActor
+  /** Who handed it off (id only, no display). */
+  byUserId: string
+  /** Who held it before. Absent when the item was unassigned. */
+  fromUserId?: string
+  /** Who receives it and becomes the decider. */
+  toUserId: string
+  note?: string
+  seq: number
+  prevEventId?: string
+  prevContentSha256?: string
+}): Promise<EvidenceEvent> {
+  const occurredAt = new Date().toISOString()
+  const proposedSha256 = await hashActionArgs(args.envelope.action.args)
+  const note = normalizeDelegationNote(args.note)
+
+  const event: EvidenceEvent = {
+    spec: EVIDENCE_SPEC_VERSION,
+    event_id: newId('evt').slice(0, 36),
+    approval_id: args.approvalId,
+    event_type: 'delegated',
+    seq: args.seq,
+    occurred_at: occurredAt,
+    origin: {
+      plugin: args.origin.plugin,
+      projectId: args.origin.projectId,
+      runId: args.origin.runId,
+      stepId: args.origin.stepId,
+    },
+    agent: {
+      agentId: args.origin.agentId ?? args.envelope.agentId,
+      traceId: args.origin.traceId ?? args.envelope.traceId,
+      spanId: args.origin.spanId ?? args.envelope.spanId,
+    },
+    system: {
+      systemId: args.origin.systemId ?? args.envelope.systemId,
+      inventoryId: args.origin.inventoryId ?? args.envelope.inventoryId,
+    },
+    policy: {
+      policyId: args.origin.policyId ?? args.envelope.policyId,
+      policyRationale: args.origin.policyRationale ?? args.envelope.policyRationale,
+      riskTier: args.origin.riskTier ?? args.envelope.riskTier,
+    },
+    action: {
+      name: args.envelope.action.name,
+      args: args.envelope.action.args,
+      proposed_sha256: proposedSha256,
+    },
+    delegation: {
+      delegated_at: occurredAt,
+      actor: args.actor,
+      by_user_id: args.byUserId,
+      ...(args.fromUserId ? { from_user_id: args.fromUserId } : {}),
+      to_user_id: args.toUserId,
+      ...(note ? { note } : {}),
+    },
+    retention: {
+      min_days: 180,
+      expires_at: args.envelope.expiresAt,
+    },
+    integrity: {
+      alg: 'sha256',
+      prev_event_id: args.prevEventId,
+      prev_content_sha256: args.prevContentSha256,
+      content_sha256: '',
+    },
+    toolName: args.origin.toolName ?? args.envelope.toolName,
+    sensitivity: args.envelope.sensitivity,
+    dataCategories: args.envelope.dataCategories,
+    externalUrls: args.envelope.externalUrls,
+  }
+
+  event.integrity.content_sha256 = await hashEvidenceContent(event)
+  return event
+}
+
 export async function buildDecidedEvent(args: {
   approvalId: string
   envelope: ApprovalEnvelope

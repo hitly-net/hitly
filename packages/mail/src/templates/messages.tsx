@@ -50,6 +50,17 @@ export type DecisionNeededArgs = {
   requestedByKey?: string | null
   expiresAt?: Date | string | null
   now?: Date
+  /**
+   * Set when the item reached this reviewer through a delegation: who handed
+   * it off, plus the optional note the delegator wrote. The note is free text
+   * from a project member — the host normalises it (trim, control chars,
+   * length) before it gets here, and the renderer escapes it like any value.
+   */
+  delegation?: { delegatedByName?: string | null; note?: string | null } | null
+}
+
+function delegatedByLabel(delegation: NonNullable<DecisionNeededArgs['delegation']>): string {
+  return delegation.delegatedByName?.trim() || 'Another reviewer'
 }
 
 function decisionLink(appUrl: string, approvalId: string): string {
@@ -65,11 +76,13 @@ function DecisionNeededView({
   link,
   greetingName,
   content,
+  delegation,
 }: {
   appUrl: string
   link: string
   greetingName?: string | null
   content: DecisionEmailContent
+  delegation?: DecisionNeededArgs['delegation']
 }) {
   return (
     <EmailLayout appUrl={appUrl} preview={headline(content)} footerContext="You are the reviewer we sent this to.">
@@ -81,6 +94,8 @@ function DecisionNeededView({
         <Section>
           {content.projectName ? <MetaRow label="Project" value={content.projectName} /> : null}
           {content.askedBy ? <MetaRow label="Asked by" value={content.askedBy} /> : null}
+          {delegation ? <MetaRow label="Delegated by" value={delegatedByLabel(delegation)} /> : null}
+          {delegation?.note ? <MetaRow label="Note" value={delegation.note} /> : null}
           {content.deadlineLabel ? <MetaRow label="Deadline" value={content.deadlineLabel} /> : null}
         </Section>
         <OpenInHitlyButton href={link} />
@@ -94,11 +109,19 @@ export async function renderDecisionNeededEmail(args: DecisionNeededArgs): Promi
   const content = extractDecisionEmailContent(args)
   const link = decisionLink(args.appUrl, args.approvalId)
   const html = await render(
-    <DecisionNeededView appUrl={args.appUrl} link={link} greetingName={args.greetingName} content={content} />,
+    <DecisionNeededView
+      appUrl={args.appUrl}
+      link={link}
+      greetingName={args.greetingName}
+      content={content}
+      delegation={args.delegation}
+    />,
   )
   const lines = [`Hi${args.greetingName ? ` ${args.greetingName}` : ''},`, '', headline(content), '']
   if (content.projectName) lines.push(`Project: ${content.projectName}`)
   if (content.askedBy) lines.push(`Asked by: ${content.askedBy}`)
+  if (args.delegation) lines.push(`Delegated by: ${delegatedByLabel(args.delegation)}`)
+  if (args.delegation?.note) lines.push(`Note: ${args.delegation.note}`)
   if (content.deadlineLabel) lines.push(`Deadline: ${content.deadlineLabel}`)
   lines.push('', 'Open in HITLy:', link, '')
   return { subject: content.subject, text: lines.join('\n') + textFooter(), html }

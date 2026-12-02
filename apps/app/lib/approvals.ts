@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gt, gte, inArray, or, sql } from 'drizzle-orm'
 import { edition } from '@hitly/cloud'
 import {
   AWAITING_HUMAN_APPROVAL_STATUSES,
+  isAwaitingHumanApprovalStatus,
   isDecision,
   isOpenApprovalStatus,
   isPluginId,
@@ -23,7 +24,7 @@ import {
   type ResumeResponse,
   type WorkspaceRole,
 } from '@hitly/core'
-import { approvals, decisionRecords, evidenceReceipts, projectApiKeys, projectEvents, projectRules, projects, users, workspaces } from '@hitly/db/schema'
+import { approvals, decisionRecords, evidenceReceipts, memberships, projectApiKeys, projectEvents, projectMemberships, projectRules, projects, users, workspaces } from '@hitly/db/schema'
 import {
   TIER_LIMIT_CODE,
   TIER_LIMIT_HTTP_STATUS,
@@ -47,7 +48,7 @@ import { newId } from './ids'
 import { requireDb, requireTenantWorkspaceId, withTenant } from './tenant'
 import { decodeTenantJson, encodeTenantJson } from './tenant-crypto'
 import { approvalHasExpired, effectiveApprovalStatus } from './approval-expiry'
-import { appendEvidence, buildDecidedEvent, buildPresentedEvent, buildRequestedEvent, buildResumedEvent, loadLatestReceipt } from './evidence'
+import { appendEvidence, buildDelegatedEvent, buildDecidedEvent, buildPresentedEvent, buildRequestedEvent, buildResumedEvent, loadLatestReceipt, normalizeDelegationNote } from './evidence'
 import { ingestBlockedForProjectStatus, mutationBlockedForProjectStatus } from './project-lifecycle'
 import { canDecide, getProjectAccess } from './rbac'
 import { loadOpenedContextRefs } from './context-opens'
@@ -1270,6 +1271,170 @@ export async function cancelApprovalAsRequester(args: { apiKey: string; approval
       payload: { decision: 'cancel', by: 'requester', requesterKeyId: authn.key.id, previousStatus: approval.status },
     })
     return { ok: true as const, id: approval.id, status: 'cancelled' as const }
+  })
+}
+
+/**
+ * Delegate an open work item to another member of the same project.
+ *
+ * The delegate becomes the assignee and the single decider the origin ever
+ * sees: hitl-spec keeps one requester and one decider, so every intermediate
+ * reviewer appears only in the `delegated` events of the signed
+ * `hitly.evidence.v1` chain. Re-delegation is allowed and uncapped — the chain
+ * of hand-offs is the point of recording them. There is no take-back action:
+ * taking an item back is re-delegating it to the previous reviewer. The
+ * deadline belongs to the request, not to the reviewer, so expiry is never
+ * reset here; a past-deadline item is settled as expired instead.
+ *
+ * The `delegated` append is fail-closed like `decided`: the append happens
+ * BEFORE the reassignment, so a configured sink that cannot store the hand-off
+ * leaves the item where it was rather than silently dropping audit history.
+ */
+export async function delegateApproval(args: {
+  approvalId: string
+  actorUserId: string
+  toUserId: string
+  /** Optional free-text reason shown to the delegate and kept in the chain. */
+  note?: string | null
+  workspaceId?: string
+}) {
+  const workspaceId = args.workspaceId ?? requireTenantWorkspaceId()
+  return withTenant(workspaceId, async () => {
+    const database = requireDb()
+    const approval = await loadApproval(args.approvalId, workspaceId, { forUpdate: true })
+    if (!approval) return { error: 'Not found', status: 404 as const }
+    const archived = await refuseIfProjectArchived(approval.projectId, workspaceId)
+    if (archived) return archived
+    if (approvalHasExpired(approval)) {
+      await settleExpiredApproval(approval, workspaceId)
+      return { error: 'Approval has expired', status: 409 as const }
+    }
+    if (!isAwaitingHumanApprovalStatus(approval.status)) {
+      // Not merely "open": a `failed_resume` row already carries its decision
+      // and decider, so there is nothing left for anyone to hand on.
+      return { error: 'Approval is not awaiting a decision', status: 409 as const }
+    }
+
+    const toUserId = args.toUserId.trim()
+    if (!toUserId) return { error: 'Choose a person', status: 400 as const }
+    if (toUserId === args.actorUserId) {
+      return { error: 'You cannot delegate a work item to yourself', status: 400 as const }
+    }
+    if (toUserId === approval.assignedUserId) {
+      return { error: 'Already assigned to that person', status: 409 as const }
+    }
+
+    // Defence in depth below the action layer's RBAC: an item must never land
+    // with a person who could not decide it — a reader, a non-member, someone
+    // who left the workspace, or a person who no longer exists.
+    const memberRows = await database
+      .select({ role: projectMemberships.role })
+      .from(projectMemberships)
+      .where(
+        and(
+          eq(projectMemberships.projectId, approval.projectId),
+          eq(projectMemberships.userId, toUserId),
+          eq(projectMemberships.workspaceId, workspaceId),
+        ),
+      )
+      .limit(1)
+    const member = memberRows[0]
+    if (!member || member.role === 'reader') {
+      return { error: 'That person cannot decide this work item', status: 403 as const }
+    }
+    const workspaceMemberRows = await database
+      .select({ id: memberships.id })
+      .from(memberships)
+      .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, toUserId)))
+      .limit(1)
+    if (!workspaceMemberRows[0]) {
+      return { error: 'That person cannot decide this work item', status: 403 as const }
+    }
+    const assigneeRows = await database
+      .select({ name: users.name, email: users.email })
+      .from(users)
+      .where(eq(users.id, toUserId))
+      .limit(1)
+    const assignee = assigneeRows[0]
+    if (!assignee) return { error: 'That person cannot decide this work item', status: 403 as const }
+
+    const envelope = asEnvelope(approval.envelope)
+    const origin = asOrigin(approval.origin)
+    const note = normalizeDelegationNote(args.note)
+    const actor = await resolveReviewerActor(database, args.actorUserId)
+    if (!actor?.id) {
+      return { error: 'You cannot delegate this work item', status: 403 as const }
+    }
+
+    const latest = await loadLatestReceipt(approval.id, workspaceId)
+    try {
+      const delegatedEvent = await buildDelegatedEvent({
+        approvalId: approval.id,
+        envelope,
+        origin,
+        actor,
+        byUserId: args.actorUserId,
+        ...(approval.assignedUserId ? { fromUserId: approval.assignedUserId } : {}),
+        toUserId,
+        ...(note ? { note } : {}),
+        seq: latest.seq + 1,
+        prevEventId: latest.prevEventId ?? '',
+        prevContentSha256: latest.prevContentSha256 ?? '',
+      })
+      await appendEvidence({
+        event: delegatedEvent,
+        projectId: approval.projectId,
+        workspaceId,
+        evidenceDurable: true,
+      })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Evidence sink append failed'
+      await logProjectEvent({
+        workspaceId,
+        projectId: approval.projectId,
+        approvalId: approval.id,
+        level: 'error',
+        type: 'evidence',
+        message: `Evidence sink append failed (delegated, fail-closed): ${message}`,
+      })
+      return {
+        error: `Evidence sink append failed (fail-closed): ${message}`,
+        status: 500 as const,
+      }
+    }
+
+    await database
+      .update(approvals)
+      .set({ assignedUserId: toUserId, updatedAt: new Date() })
+      .where(and(eq(approvals.id, approval.id), eq(approvals.workspaceId, workspaceId)))
+
+    const byName = actor.display ?? null
+    await logProjectEvent({
+      workspaceId,
+      projectId: approval.projectId,
+      approvalId: approval.id,
+      type: 'delegated',
+      message: `Delegated to ${assignee.name ?? assignee.email ?? toUserId}`,
+      payload: {
+        fromUserId: approval.assignedUserId,
+        toUserId,
+        byUserId: args.actorUserId,
+        ...(note ? { note } : {}),
+      },
+    })
+
+    await notifyAssignee({
+      workspaceId,
+      projectId: approval.projectId,
+      approvalId: approval.id,
+      assignedUserId: toUserId,
+      channelTypes: ['email'],
+      expiresAt: approval.expiresAt,
+      delegation: { byUserId: args.actorUserId, byName, ...(note ? { note } : {}) },
+    })
+
+    const updated = await loadApproval(approval.id, workspaceId)
+    return { ok: true as const, approval: updated ?? approval, assignedUserId: toUserId, ...(note ? { note } : {}) }
   })
 }
 

@@ -15,6 +15,7 @@ Each evidence event is one object: `{event_id}.json` (or `{prefix}/{event_id}.js
 | --- | --- |
 | `requested` | Fail-open. Ingest continues. |
 | `decided` | **Fail-closed.** Origin is not resumed. Item stays pending. |
+| `delegated` | **Fail-closed.** The item is not reassigned; it stays with the reviewer who held it. |
 | `resumed` / `resume_failed` | Fail-open. |
 
 `type=s3` with a missing endpoint, bucket, or keys throws. Decide stays pending.

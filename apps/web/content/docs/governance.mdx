@@ -56,7 +56,7 @@ Until team routing lands, assignee overrides on rules are ignored; SLA and chann
 
 ## Accountability
 
-- **Delegate** reassigns an open work item to another person who can decide, and emails them.
+- **Delegate** hands an open work item to another person who can decide — never to yourself, never to a `reader` — with an optional note. They are notified and become the decider; the deadline is unchanged. Every hand-off is listed on the item and recorded in the [evidence chain](/docs/envelope#evidence-storage), so the audit shows who held it and when.
 - **Logs** on the project record ingest, notify, decide, and resume.
 - Closed items and audit events are retained per workspace plan — Cloud plans purge after the retention window, self-hosted keeps them. See [Inbox](/docs/inbox) and [Self-host](/docs/self-host).
 
