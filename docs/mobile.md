@@ -81,9 +81,17 @@ The server enables Better Auth’s `bearer()` plugin so native clients do not de
 
 Cloud SSO is out of v1.
 
-### SessionProvider
+### SessionProvider and multiple accounts
 
-Holds `baseUrl`, session token, user, current workspace, and a pending deep-link. If a push or universal link arrives for a **different** `baseUrl` than the signed-in instance, show `InstanceMismatchSheet`.
+Holds the list of **signed-in accounts** — each `{ id, instance, token, user, workspaceId }`, persisted in SecureStore as `hitly.accounts` + `hitly.activeAccountId` (`src/accounts.ts`) — plus the current workspace and a pending deep-link. A single-session install migrates itself on first launch (legacy `hitly.token` / `hitly.user` / `hitly.workspaceId` are deleted; `hitly.instance` is kept).
+
+- The hamburger menu's **account section** lists every account: a checkmark on the active one, tap another to switch, **Sign out** per account, and **Add account** (reuses the sign-in screens with `?mode=add`).
+- A 401 from any API call expires **only the affected account**: it is removed and another signed-in account (if any) becomes active. Other accounts keep their sessions (hitly#205 behavior, per-account).
+- If a push or universal link arrives for a **different** `baseUrl` than every signed-in instance, show `InstanceMismatchSheet`.
+
+On sign-in it calls `GET /api/v1/workspaces` and adopts the server's `currentId` when it differs from the locally stored pick. Load and switch failures are **not** swallowed: they land in `workspacesError`, which `WorkspacePicker` renders as a banner with Retry, and a failed switch does not persist the rejected workspace.
+
+Workspace scope resolution (web cookie, `x-hitly-workspace-id` header, or no selection at all) always ends in the same deterministic pick — see *Workspace selection* in `docs/architecture/rest-api.md`. It never falls back to an arbitrary membership row, which is what made a multi-workspace reviewer's inbox look empty.
 
 ## Component tree
 
@@ -121,9 +129,9 @@ apps/mobile/
 
 **AttentionSummary / AttentionCard** — Home. Maps `GET /api/v1/inbox/summary`: `pending` is “needs attention”; also surface `failedResume`. Tap opens inbox (scoped) or the oldest pending item.
 
-**InboxScopeTabs / InboxSearch / WorkItemList / WorkItemRow / SlaChip** — List. Fields from `GET /api/v1/inbox`: `id`, `status`, `actionName`, `plugin`, `projectName`, `createdAt`, `expiresAt`. Mobile **shows `expiresAt`** (the web list does not). Plugin glyph uses the same brand colors as `@hitly/ui` `PLUGIN_BRANDS`, reimplemented in RN.
+**InboxScopeTabs / InboxSearch / WorkItemList / WorkItemRow / SlaChip** — List. Fields from `GET /api/v1/inbox`: `id`, `status`, `actionName`, `plugin`, `projectName`, `createdAt`, `expiresAt`. Mobile **shows `expiresAt`** (the web list does not). Plugin glyph uses the same brand colors as `@hitly/ui` `PLUGIN_BRANDS`, reimplemented in RN. The header names the workspace the list belongs to (`WorkspaceIdentity`); with two or more workspaces it is a button to the Workspace screen, so a reviewer who is looking at the wrong queue can see it and leave. The Open scope reads **“Nothing pending.”** when it is genuinely empty; a failed load keeps whatever is on screen and shows an error banner with **Retry** instead, so a network failure never looks like an empty queue.
 
-**WorkItemDetailScreen** — Status, origin fields, context markdown, args, decision history, `DecisionBar`. Data from `GET /api/v1/approvals/:id`.
+**WorkItemDetailScreen** — Status, origin fields, context markdown, args, decision history, `DecisionBar`. Data from `GET /api/v1/approvals/:id`. When the item cannot be loaded the screen explains that it may live in another workspace and offers **Retry** and **Back to inbox** — a bare `Not found` with no way out is where a wrong workspace default used to strand a reviewer.
 
 **DecisionBar** — Sticky actions from `envelope.allowedActions` (`accept` | `reject` | `edit` | `respond` | `ignore`). Posts `POST /api/v1/approvals/:id/decide`. `edit` / `respond` open sheets. Hidden when `canAct` is false.
 
@@ -131,7 +139,7 @@ apps/mobile/
 
 **StatusHeader overflow** — `canCancel` (`pending` or `failed_resume`) → ⋮ next to the title → Force cancel → `POST /api/v1/approvals/:id/cancel`. Does not resume the origin.
 
-**WorkspacePicker** — `GET /api/v1/workspaces` + `POST /api/v1/workspaces/current`. On the Workspace screen.
+**WorkspacePicker** — `GET /api/v1/workspaces` + `POST /api/v1/workspaces/current`. On the Workspace screen. Chips when the user belongs to two or more workspaces, the workspace name alone when they belong to one. If the list fails to load the picker says so — a red banner with **Retry** — instead of rendering nothing, because an absent picker is indistinguishable from "you have one workspace".
 
 **WorkspaceScreen** — `GET`/`PATCH /api/v1/workspace` for name, timezone, and default SLA.
 
@@ -158,16 +166,16 @@ Reviewer routes authenticate with Better Auth: session cookie (web) or `Authoriz
 | `POST` | `/api/v1/approvals/:id/opens` | Session | `{ "ref" }` — record that THIS reviewer opened a context item |
 | `POST` | `/api/v1/approvals/:id/retry-resume` | Session | Existing retry |
 | `POST` | `/api/v1/approvals/:id/cancel` | Session | Force-close without origin resume |
-| `GET` | `/api/v1/workspaces` | Session | Memberships for the user |
-| `POST` | `/api/v1/workspaces/current` | Session | `{ "workspaceId" }` — sets cookie; mobile also stores the id and sends the header |
+| `GET` | `/api/v1/workspaces` | Session | Memberships for the user, most usable first, plus `currentId` (see *Workspace selection*). `200` with `[]` when the user belongs to nothing |
+| `POST` | `/api/v1/workspaces/current` | Session | `{ "workspaceId" }` — sets cookie; mobile also stores the id and sends the header. `403` when the user is not a member, `400` when the id is missing |
 | `GET` | `/api/v1/workspace` | Session | Current workspace: name, timezone, SLA, `canManage` |
 | `PATCH` | `/api/v1/workspace` | Session | `{ "name", "timezone", "sla" }` — workspace admins |
 | `GET` | `/api/v1/projects` | Session | Visible projects |
 | `GET` | `/api/v1/projects/:id` | Session | Project summary + `canAdmin` |
 | `GET` | `/api/v1/projects/:id/config` | Session | Config fields (admins). Origin token is write-only |
 | `PATCH` | `/api/v1/projects/:id/config` | Session | Name, SLA, assignee, origin URL / token |
-| `POST` | `/api/v1/devices` | Session | Register Expo push token |
-| `DELETE` | `/api/v1/devices` | Session | Unregister `{ "token" }` |
+| `POST` | `/api/v1/push-tokens` | Session | Register Expo push token for the **calling account** |
+| `DELETE` | `/api/v1/push-tokens` | Session | Unregister `{ "token" }` for the **calling account** only |
 
 ### Health
 
@@ -313,33 +321,35 @@ the open here. Those events are what `openedRefs` on the approval detail is buil
 }
 ```
 
-`POST /api/v1/workspaces/current` body `{ "workspaceId": "ws_…" }` → `{ "currentId": "ws_…" }`.
+`workspaces` is ordered most usable first (see *Workspace selection*), so a client that ignores `currentId` still defaults to the same workspace the server would pick. `currentId` is the workspace the server resolves for this session — the client's `x-hitly-workspace-id` header when it names a workspace the user belongs to, otherwise the first row — and `null` for a user with no memberships (a fresh sign-in with no workspace is a `200` with `[]`, not a `404`).
 
-### Devices
+`POST /api/v1/workspaces/current` body `{ "workspaceId": "ws_…" }` → `{ "currentId": "ws_…" }`. `403` if the user is not a member of that workspace (`{ "error": "Not a member of that workspace" }`), `400` if the body carries no id. It sets the `hitly-workspace-id` cookie for web and records the pick on the membership, so the same workspace wins the fallback on the next device.
 
-`POST /api/v1/devices`
+### Push tokens
+
+`POST /api/v1/push-tokens`
 
 ```json
 { "token": "ExponentPushToken[…]", "platform": "ios" }
 ```
 
-`platform` is `ios` or `android`. Upsert by token (reassign if the device previously belonged to another user).
+`platform` is `ios` or `android`. One row per **(calling user, token)**: the same device signed into several accounts registers once per account, so no account can steal another account's pushes (hitly#209).
 
-`DELETE /api/v1/devices` body `{ "token": "ExponentPushToken[…]" }`.
+`DELETE /api/v1/push-tokens` body `{ "token": "ExponentPushToken[…]" }` removes only the calling account's row — other accounts on the device keep receiving pushes.
 
-## Push: `user_devices` and Expo
+## Push: `push_tokens` and Expo
 
 v1 **always pushes the assignee** when they have a registered device, in addition to email. Do not wait on a project `push` channel. Slack/Telegram stay stubs. `ntfy` is a later air-gapped `CHANNEL_TYPES` option, not required for the first store build.
 
-### Table `user_devices`
+### Table `push_tokens`
 
 | Column | Type | Notes |
 | --- | --- | --- |
-| `id` | `varchar(36)` PK | `dev_…` |
+| `id` | `varchar(36)` PK | |
 | `user_id` | FK `users.id` | cascade delete |
-| `expo_push_token` | `varchar(255)` unique | Expo push token |
+| `token` | `varchar(255)` | Expo push token; unique with `user_id` (`push_tokens_user_token_idx`), **not** globally unique — one device may appear for several signed-in accounts (hitly#209) |
 | `platform` | `enum('ios','android')` | |
-| `created_at` / `updated_at` | timestamp(3) | |
+| `created_at` / `last_seen_at` | timestamp(3) | |
 
 The instance is implied by the server. Self-hosted operators do not need their own APNs/FCM certs: they send through Expo Push using tokens from the official HITLy app.
 
@@ -353,33 +363,36 @@ On ingest, `notifyAssignee` also POSTs to `https://exp.host/--/api/v2/push/send`
   "body": "Acme refunds · expires in 15m",
   "data": {
     "type": "approval",
+    "itemId": "apr_…",
     "approvalId": "apr_…",
-    "instanceUrl": "https://cloud.hitly.net"
+    "instanceUrl": "https://cloud.hitly.net",
+    "userId": "usr_…"
   }
 }
 ```
 
-`instanceUrl` is `BETTER_AUTH_URL` / `NEXT_PUBLIC_APP_URL` so the client can detect Cloud vs hosted mismatch.
+`instanceUrl` is `BETTER_AUTH_URL` / `NEXT_PUBLIC_APP_URL` so the client can detect Cloud vs hosted mismatch. `userId` is the recipient, so a device signed into several accounts can route the tap to the right one. When one Expo token is registered for **several** users, the title is prefixed with the recipient's name (or email) — `Ada's phone: HITLy: …` — so a shared device can tell the pushes apart; single-account devices get the plain title.
 
 Optional `EXPO_ACCESS_TOKEN` raises Expo Push rate limits. Without it, unauthenticated Expo Push still works at lower volume.
 
 ### Client
 
-`NotificationProvider` requests permission, gets an Expo push token, `POST /api/v1/devices`. Tap handler reads `data.approvalId` + `data.instanceUrl` and runs the same resolver as a universal link. Sign-out calls `DELETE /api/v1/devices`.
+`NativePushProvider` requests permission, gets an Expo push token, and registers it for **every signed-in account** (`POST /api/v1/push-tokens` with each account's own client). Registrations are diff-synced: added accounts register, removed or signed-out accounts `DELETE /api/v1/push-tokens`, unchanged accounts are skipped. Tap handler reads `data.approvalId` + `data.instanceUrl` + `data.userId` and runs the same resolver as a universal link.
 
 ## Deep navigation
 
-Three entry points, one resolver `resolveAttentionLink({ approvalId, instanceUrl })`:
+Three entry points, one resolver `resolveAttentionLink({ approvalId, instanceUrl, userId })` returning `{ action }` where `action` is `open | login | switch | mismatch`:
 
 | Source | Payload |
 | --- | --- |
 | Universal / App Link | `https://cloud.hitly.net/inbox/:id` (Cloud). Hosted: Next serves `.well-known` association files when `HITLY_MOBILE_APP_ID` is set. |
 | Custom scheme | `hitly://inbox/:id?host=<urlencoded-baseUrl>` |
-| Push tap | `data.approvalId` + `data.instanceUrl` |
+| Push tap | `data.approvalId` + `data.instanceUrl` + `data.userId` |
 
-1. Logged out → stash pending link → InstanceGate / Login → then open detail.
-2. `instanceUrl` ≠ session `baseUrl` → `InstanceMismatchSheet`.
-3. Else `router.push('/inbox/' + approvalId)`.
+1. No accounts signed in → stash pending link → InstanceGate / Login → then open detail.
+2. A signed-in account matches the link (`userId` and/or `instanceUrl`) and is already active → `router.push('/inbox/' + approvalId)`.
+3. A matching account exists but is **not** active → `AccountSwitchSheet`: "This approval is for {account}. Switch to that account?" with **Switch** / **Cancel**. Switching is **optional, never automatic**; Cancel keeps the current account and does not open the link (hitly#209).
+4. `instanceUrl` differs from every signed-in instance → `InstanceMismatchSheet`.
 
 Cold start: `getLastNotificationResponseAsync` + `Linking.getInitialURL` in the root layout.
 

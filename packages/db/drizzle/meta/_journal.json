@@ -148,6 +148,20 @@
       "when": 1795618460914,
       "tag": "0020_tan_silver_centurion",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796142432503,
+      "tag": "0021_omniscient_red_hulk",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796174582402,
+      "tag": "0022_nifty_vulture",
+      "breakpoints": true
     }
   ]
 }

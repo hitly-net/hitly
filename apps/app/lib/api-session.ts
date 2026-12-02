@@ -6,6 +6,7 @@ import { auth } from './auth'
 import { applyRestLimit } from './rest-limit'
 import { WORKSPACE_COOKIE } from './context'
 import { listUserWorkspaces } from './workspace'
+import { pickCurrentWorkspace } from './workspace-selection'
 import { withTenant } from './tenant'
 
 export const WORKSPACE_HEADER = 'x-hitly-workspace-id'
@@ -71,13 +72,15 @@ export async function requireApiWorkspace() {
   const headerStore = await headers()
   const cookieStore = await cookies()
   const requested = headerStore.get(WORKSPACE_HEADER)?.trim() || cookieStore.get(WORKSPACE_COOKIE)?.value
-  const current = memberships.find((item) => item.id === requested) ?? memberships[0]
+  // Explicit selection wins when the user is a member; otherwise the
+  // deterministic fallback (lib/workspace-selection.ts) — never an arbitrary row.
+  const current = pickCurrentWorkspace(memberships, requested)
   return {
     ok: true as const,
     session: authResult.session,
     workspaces: memberships,
     workspace: current,
-    role: current.role as WorkspaceRole,
+    role: current?.role as WorkspaceRole | null,
   }
 }
 

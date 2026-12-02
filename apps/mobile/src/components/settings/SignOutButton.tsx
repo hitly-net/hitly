@@ -4,13 +4,17 @@ import { colors } from '../../theme'
 import { useSession } from '../../providers/SessionProvider'
 
 export function SignOutButton() {
-  const { signOut } = useSession()
+  const { signOut, accounts } = useSession()
   const router = useRouter()
   return (
     <Pressable
       onPress={async () => {
+        // signOut removes only the active account (hitly#209); when others
+        // remain the app stays signed in as the next account, so only the
+        // last sign-out navigates to the auth screens.
+        const lastAccount = accounts.length <= 1
         await signOut()
-        router.replace('/(auth)')
+        if (lastAccount) router.replace('/(auth)')
       }}
       style={styles.btn}
     >

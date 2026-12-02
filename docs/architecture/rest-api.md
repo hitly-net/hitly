@@ -21,6 +21,7 @@ Route groups (from the route tree):
 | Projects | `GET /projects` (list), `GET /projects/{id}`, `GET/PATCH /projects/{id}/config`, `POST /projects/{id}/test-evidence-sink`. Project create/update and API-key management are server actions (`createProject`, `updateProjectConfig`, `createProjectApiKey`, ... in `apps/app/actions/projects.ts`), not REST routes. |
 | Push | `POST/DELETE /push-tokens`, `POST/DELETE /devices` |
 | Team/invites | `GET/PATCH /workspace`, `POST /invites/lookup`, `POST /invites/accept` |
+| Workspaces | `GET /workspaces`, `POST /workspaces/current` |
 | Ops | `GET /health`, `POST /housekeeping`, `GET /signup-status` |
 
 Session-auth routes outside v1: `/api/auth/[...all]` (Better Auth) and
@@ -45,6 +46,8 @@ Session-auth routes outside v1: `/api/auth/[...all]` (Better Auth) and
   server uses it on every create).
 - Workspace scoping: reviewer requests carry a workspace header; requests
   from the mobile app carry a client hint that the host folds into evidence.
+  Which workspace a session lands on is decided in one place - see
+  *Workspace selection* below.
 - Decisions carry the decision value (accept, reject, edit, respond, ignore,
   cancel) plus optional edited args and typed answers, validated against the
   request's answer gates.
@@ -60,6 +63,37 @@ Session-auth routes outside v1: `/api/auth/[...all]` (Better Auth) and
   implementation per behavior.
 - Through the plugin registry it reaches origins for resume.
 - All persistence through `@hitly/db`.
+
+## Workspace selection
+
+A session belongs to many workspaces and acts on one. The candidate set comes
+from `listUserWorkspaces` (`apps/app/lib/workspace.ts`), ordered by
+`MEMBERSHIP_ORDER`: workspaces where the user is `owner`/`admin` first (they can
+actually act on requests), then most recently selected (`memberships.last_used_at`,
+written by `POST /workspaces/current` and the web `switchWorkspace` action), then
+oldest membership, then the **workspace** id — the same key
+`compareWorkspaceMemberships` sorts on, so the database and the app can never
+disagree about which workspace wins a tie. No query reaches an arbitrary row.
+
+`pickCurrentWorkspace(rows, requestedId)`
+(`apps/app/lib/workspace-selection.ts`) resolves the active one in a single
+place, used by the web context (`lib/context.ts`), the API session
+(`lib/api-session.ts`) and `GET /workspaces`: an explicit selection — the
+`hitly-workspace-id` cookie or the `x-hitly-workspace-id` header — wins **when
+the user is a member of it**, otherwise the first row of that order. The server
+and the mobile client therefore agree on the default even before the user has
+touched a picker, which is what issue #250 broke: the mobile workspace routes
+did not exist, so the client never sent a workspace header and every reviewer
+request fell through to whichever membership the database happened to return
+first — usually an empty personal space, so the inbox and projects looked empty
+while the web app showed work.
+
+`GET /workspaces` and `POST /workspaces/current` are the only workspace routes
+that run *outside* `withApiTenant`: they answer a question about the user, not
+about a workspace, so a user with no memberships gets `200 { "workspaces": [],
+"currentId": null }` instead of the tenant `404`. `POST /workspaces/current`
+re-checks membership (403 otherwise) — the header and cookie are client data and
+are never trusted as authorization.
 
 ## Configuration (variable names only)
 

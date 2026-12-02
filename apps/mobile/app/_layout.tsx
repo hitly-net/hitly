@@ -8,6 +8,7 @@ import { MenuProvider } from '../src/providers/MenuProvider'
 import { AttentionProvider } from '../src/providers/AttentionProvider'
 import { AppMenu } from '../src/components/nav/AppMenu'
 import { SystemBar } from '../src/components/nav/SystemBar'
+import { AccountSwitchSheet } from '../src/components/nav/AccountSwitchSheet'
 import { InstanceMismatchSheet } from '../src/components/nav/InstanceMismatchSheet'
 import { colors } from '../src/theme'
 
@@ -31,6 +32,7 @@ export default function RootLayout() {
                 </Stack>
               </View>
               <AppMenu />
+              <AccountSwitchSheet />
               <InstanceMismatchSheet />
             </View>
           </AttentionProvider>

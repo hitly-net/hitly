@@ -179,12 +179,6 @@ export function createHitlyClient(options: ClientOptions) {
     unregisterPushToken(token: string) {
       return request('/api/v1/push-tokens', { method: 'DELETE', body: JSON.stringify({ token }) })
     },
-    registerDevice(token: string, platform: 'ios' | 'android') {
-      return request('/api/v1/push-tokens', { method: 'POST', body: JSON.stringify({ token, platform }) })
-    },
-    unregisterDevice(token: string) {
-      return request('/api/v1/push-tokens', { method: 'DELETE', body: JSON.stringify({ token }) })
-    },
   }
 }
 
