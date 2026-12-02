@@ -133,4 +133,6 @@ export type ProjectConfig = {
 export type AttentionLink = {
   approvalId: string
   instanceUrl?: string
+  /** Recipient user id from push data (hitly#209); absent on web deep links. */
+  userId?: string
 }

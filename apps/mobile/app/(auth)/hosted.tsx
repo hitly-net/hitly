@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Pressable, Text, TextInput, View, StyleSheet } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useRouter, useLocalSearchParams } from 'expo-router'
 import { colors } from '../../src/theme'
 import { normalizeBaseUrl } from '../../src/config'
 import { useSession } from '../../src/providers/SessionProvider'
@@ -8,6 +8,7 @@ import { useSession } from '../../src/providers/SessionProvider'
 export default function HostedUrlForm() {
   const router = useRouter()
   const { chooseHosted } = useSession()
+  const adding = useLocalSearchParams<{ mode?: string }>().mode === 'add'
   const [url, setUrl] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
@@ -34,7 +35,7 @@ export default function HostedUrlForm() {
           setError(null)
           try {
             await chooseHosted(normalizeBaseUrl(url))
-            router.push('/(auth)/login')
+            router.push(`/(auth)/login${adding ? '?mode=add' : ''}`)
           } catch (err) {
             setError(err instanceof Error ? err.message : 'Could not reach that URL')
           } finally {

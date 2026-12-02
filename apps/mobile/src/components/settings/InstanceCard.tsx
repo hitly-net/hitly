@@ -3,13 +3,16 @@ import { colors } from '../../theme'
 import { useSession } from '../../providers/SessionProvider'
 
 export function InstanceCard() {
-  const { instance } = useSession()
-  if (!instance) return null
+  // Signed-in UI should name the instance of the *active account*, not the
+  // sign-in screen's remembered selection (hitly#209).
+  const { instance, activeInstance } = useSession()
+  const shown = activeInstance ?? instance
+  if (!shown) return null
   return (
     <View style={styles.card}>
       <Text style={styles.label}>Instance</Text>
-      <Text style={styles.value}>{instance.label}</Text>
-      <Text style={styles.meta}>{instance.baseUrl}</Text>
+      <Text style={styles.value}>{shown.label}</Text>
+      <Text style={styles.meta}>{shown.baseUrl}</Text>
     </View>
   )
 }
