@@ -15,7 +15,7 @@ Grok Bot agents can ask a human before they act. HITL<sub><i>y</i></sub> does no
 
 ## Before you start
 
-1. **A HITL<sub><i>y</i></sub> account and project.** On HITL<sub><i>y</i></sub> Cloud, accounts are invite-only — ask for an invite from the [waitlist](https://hitly.net/#waitlist). Self-hosting is [open source](/docs/self-host).
+1. **A HITL<sub><i>y</i></sub> account and project.** On HITL<sub><i>y</i></sub> Cloud, [create an account](https://cloud.hitly.net/signup) at [cloud.hitly.net](https://cloud.hitly.net). Self-hosting is [open source](/docs/self-host).
 2. **A project on the HTTP plugin.** The connector's asks are ordinary HTTP-plugin project requests, so the project has to run that plugin — a project on Mastra, Hermes or n8n answers `Plugin mismatch`. If you will connect with a project API key instead of signing in, create or copy it under **Project settings → Config**; keys start with `hitly_`.
 3. **A Grok Bot agent you can configure** — one where you can add a custom MCP connector and set standing instructions.
 4. **A public https callback endpoint** (recommended). Anywhere the platform exposes a webhook routine the bot can be woken on. Private and loopback addresses are refused, and redirects are not followed.

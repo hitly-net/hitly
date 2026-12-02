@@ -37,7 +37,7 @@ export function buildLlmsIndex(): string {
     [
       '# HITLy',
       '',
-      '> HITLy is the review inbox for agents and workflows. Origins (Mastra, Hermes, HTTP, LangGraph, Temporal) keep pause/resume; reviewers decide in HITLy. Cloud is waitlist-only; self-host is available now.',
+      '> HITLy is the review inbox for agents and workflows. Origins (Mastra, Hermes, HTTP, LangGraph, Temporal) keep pause/resume; reviewers decide in HITLy. Cloud sign-up is open at https://cloud.hitly.net/signup; self-host is available now.',
       '',
       ...sections,
       '',
@@ -48,7 +48,7 @@ export function buildLlmsIndex(): string {
       '- [Sitemap](https://hitly.net/sitemap.xml): every indexable page on hitly.net',
       '- [GitHub](https://github.com/hitly-net/hitly): Apache-2.0 source, examples, and plugins',
       '- [AGENT.md](https://github.com/hitly-net/hitly/blob/main/AGENT.md): drop-in recipe for coding agents implementing HITLy in an existing project',
-      '- [Cloud waitlist](https://hitly.net/#waitlist): hosted HITLy is not generally available yet',
+      '- [HITLy™ Cloud sign-up](https://cloud.hitly.net/signup): hosted HITLy, self-serve',
       '',
     ].join('\n'),
   )

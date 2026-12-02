@@ -6,6 +6,7 @@ import {
   LEGAL_FOOTER_COMPANY_SUFFIX,
   SUPPORT_EMAIL,
 } from '@/lib/legal'
+import { CLOUD_URL } from '@/lib/cloud'
 
 /**
  * Legal footer links (Legal-approved legal notice). Every marketing page
@@ -41,10 +42,16 @@ export function SiteHeader() {
             </Link>
           ))}
           <Link
-            href="/#waitlist"
+            href={`${CLOUD_URL}/login`}
+            className="text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-50"
+          >
+            Log in
+          </Link>
+          <Link
+            href={`${CLOUD_URL}/signup`}
             className="rounded-md bg-zinc-900 px-3 py-1.5 font-medium text-white hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900"
           >
-            Join waitlist
+            Create an account
           </Link>
         </nav>
       </div>
@@ -74,6 +81,18 @@ export function SiteFooter() {
           </p>
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
+          <Link
+            href={`${CLOUD_URL}/signup`}
+            className="hover:text-zinc-900 dark:hover:text-zinc-50"
+          >
+            Create an account
+          </Link>
+          <Link
+            href={`${CLOUD_URL}/login`}
+            className="hover:text-zinc-900 dark:hover:text-zinc-50"
+          >
+            Log in
+          </Link>
           {LEGAL_FOOTER_LINKS.map((link) => (
             <Link
               key={link.href}

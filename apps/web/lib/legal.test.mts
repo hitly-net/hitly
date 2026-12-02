@@ -34,12 +34,11 @@ const FORBIDDEN_EXACT = ['®', 'INTERNAL', '[CONFIRM', '[VAT']
 /** Case-insensitive internal-host words Legal forbids on every page. */
 const FORBIDDEN_WORDS = ['cloud-test', 'interweb', 'spark', 'qnap']
 /**
- * n8n is banned on every page, with ONE exception: the exact
- * Legal-approved row in the subprocessor list (r9.7). Any other mention —
- * and every URL/hostname/webhook form, even in that file — fails.
+ * n8n is banned on every page, with no exceptions: the one Legal-approved
+ * mention (the early-access waitlist subprocessor row) went away when the
+ * marketing waitlist form was removed. Every URL/hostname/webhook form
+ * fails too.
  */
-const APPROVED_N8N_ROW =
-  '| n8n (self-hosted) | Receives early-access waitlist sign-ups |'
 /**
  * The UK registered trade mark sentence is the ONE place where ® is
  * permitted (r9.8). Legal-notice.md carries this exact sentence;
@@ -50,14 +49,6 @@ const APPROVED_REGISTERED_MARK_SENTENCE =
 /** URL / hostname / webhook forms of n8n are banned everywhere, no exceptions. */
 const N8N_URL_FORMS = [/\bn8n[._-]\w+/i, /https?:\/\/\S*n8n\S*/i, /\bn8n\.io\b/i]
 const RFC1918 = /\b(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})\b/
-
-/** Remove the single Legal-approved n8n row (subprocessors only) before scanning. */
-function withoutApprovedN8nRow(text: string, file: string): string {
-  if (file !== 'subprocessors') return text
-  const stripped = text.replace(APPROVED_N8N_ROW, '')
-  assert.notEqual(stripped, text, 'subprocessors.md must carry the approved n8n waitlist row')
-  return stripped
-}
 
 /** Remove the single Legal-approved registered mark sentence (legal-notice only) before scanning. */
 function withoutApprovedRegisteredMarkSentence(text: string, file: string): string {
@@ -104,25 +95,20 @@ test('every legal document exists and has frontmatter with title and route', () 
 test('published legal texts contain no forbidden markers, hosts or private IPs', () => {
   for (const file of FILES) {
     const raw = readFileSync(join(CONTENT_DIR, `${file}.md`), 'utf8')
-    // URL/hostname/webhook forms of n8n are banned even in the file that
-    // carries the approved row.
+    // URL/hostname/webhook forms of n8n are banned on every file.
     for (const re of N8N_URL_FORMS) {
       const hit = re.exec(raw)
       assert.ok(!hit, `${file}.md must not contain an n8n URL/hostname form (found ${hit?.[0]})`)
     }
-    let stripped = withoutApprovedN8nRow(raw, file)
-    stripped = withoutApprovedRegisteredMarkSentence(stripped, file)
+    const stripped = withoutApprovedRegisteredMarkSentence(raw, file)
     assertClean(stripped, `${file}.md`)
   }
 })
 
-test('the subprocessor list carries the exact approved n8n row and nothing else', () => {
-  const raw = readFileSync(join(CONTENT_DIR, 'subprocessors.md'), 'utf8')
-  const occurrences = raw.split(APPROVED_N8N_ROW).length - 1
-  assert.equal(occurrences, 1, 'exactly the approved n8n row, verbatim')
-  // No other file may mention n8n at all.
+test('no legal document mentions n8n', () => {
+  // The one Legal-approved mention (the waitlist subprocessor row) was
+  // removed with the marketing waitlist form; n8n is now banned outright.
   for (const file of FILES) {
-    if (file === 'subprocessors') continue
     const text = readFileSync(join(CONTENT_DIR, `${file}.md`), 'utf8')
     assert.ok(!/\bn8n\b/i.test(text), `${file}.md must not mention n8n`)
   }
@@ -260,6 +246,13 @@ test('the terms/billing redirect is a 30x to the billing anchor on /terms', asyn
   assert.ok(entry, 'redirect for /terms/billing must exist')
   assert.equal(entry.destination, '/terms#6-billing-terms')
   assert.equal(entry.permanent, false, 'must be a temporary 30x, not a permanent 301')
+})
+
+test('/cloud permanently redirects to the HITLy™ Cloud app', async () => {
+  const entry = WEB_REDIRECTS.find((r: { source: string }) => r.source === '/cloud')
+  assert.ok(entry, 'redirect for /cloud must exist')
+  assert.equal(entry.destination, 'https://cloud.hitly.net')
+  assert.equal(entry.permanent, true, 'the placeholder is gone; this is a permanent 301')
 })
 
 test('footer copy matches the Legal-approved legal notice line', () => {

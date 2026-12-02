@@ -107,7 +107,6 @@ test('sitemap excludes private, cloud and app paths', () => {
   for (const privatePath of [
     '/cloud',
     '/api/search',
-    '/api/waitlist',
     '/inbox',
     '/login',
     '/signup',
@@ -144,19 +143,6 @@ test('sitemap excludes app, auth and the noindexed /cloud surface', () => {
     assert.ok(!route.startsWith('/inbox'), `app route leaked into MARKETING_ROUTES: ${route}`)
     assert.ok(!route.startsWith('/audit'), `app route leaked into MARKETING_ROUTES: ${route}`)
   }
-})
-
-// --- /cloud page metadata (softs S1 + S2) ---------------------------------
-// /cloud is a sign-in placeholder: it must stay out of the index AND must
-// not advertise the homepage og:url/title when shared.
-test('/cloud is noindex,nofollow with page-local OG/twitter blocks', async () => {
-  const { cloudMetadata } = await import('@/app/cloud/metadata.ts')
-  assert.deepEqual(cloudMetadata.robots, { index: false, follow: false })
-  assert.equal(cloudMetadata.alternates?.canonical, 'https://hitly.net/cloud')
-  assert.notEqual(cloudMetadata.openGraph?.url, 'https://hitly.net')
-  assert.equal(cloudMetadata.openGraph?.url, 'https://hitly.net/cloud')
-  assert.equal(cloudMetadata.openGraph?.title, 'Cloud — HITLy')
-  assert.equal(cloudMetadata.twitter?.title, 'Cloud — HITLy')
 })
 
 // --- per-page twitter titles + bare-brand docs index (softs S3 + S4) ------

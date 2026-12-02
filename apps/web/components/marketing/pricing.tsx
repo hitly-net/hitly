@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
-import { APP_URL } from '@/lib/layout.shared'
+import { CLOUD_URL } from '@/lib/cloud'
 import {
   PRICING_CONTACT_EMAIL,
   PRICING_CURRENCIES,
@@ -73,7 +73,7 @@ export function PricingCard({
       <div className="mt-6">
         {tier.id === 'solo' || tier.purchasable ? (
           <Link
-            href={`${APP_URL}/signup`}
+            href={`${CLOUD_URL}/signup`}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-block rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
@@ -179,7 +179,7 @@ export function CtaBanner() {
           <p className="mt-2 text-zinc-300">Create a workspace and wire Mastra in about ten minutes.</p>
         </div>
         <Link
-          href={`${APP_URL}/signup`}
+          href={`${CLOUD_URL}/signup`}
           target="_blank"
           rel="noopener noreferrer"
           className="rounded-md bg-white px-5 py-2.5 text-sm font-medium text-zinc-900"

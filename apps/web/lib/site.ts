@@ -49,8 +49,8 @@ export function buildSitemap(): MetadataRoute.Sitemap {
 }
 
 /**
- * Paths kept out of crawlers: API endpoints, the not-yet-GA cloud
- * placeholder, and the self-hosted app's authenticated surfaces
+ * Paths kept out of crawlers: API endpoints, the /cloud redirect to the
+ * HITLy™ Cloud app, and the self-hosted app's authenticated surfaces
  * (login, inbox, project/settings pages).
  */
 export const DISALLOWED_ROUTES = [

@@ -84,18 +84,9 @@ test('every legal render is free of forbidden content', () => {
   for (const doc of DOCS) {
     let html = renderToStaticMarkup(React.createElement(LegalDoc, { file: doc.file }))
     // URL/hostname/webhook forms of n8n are banned on every page without
-    // exception (r9.7 approves exactly one n8n mention: the waitlist row
-    // on /subprocessors, which the HTML form check still sees).
+    // exception; n8n itself no longer appears in any legal text.
     for (const re of [/\bn8n[._-]\w+/i, /https?:\/\/\S*n8n\S*/i, /\bn8n\.io\b/i]) {
       assert.ok(!re.test(html), `${doc.file}: must not render an n8n URL/hostname form`)
-    }
-    if (doc.file === 'subprocessors') {
-      // Strip ONLY the Legal-approved waitlist row before the word ban;
-      // any other n8n mention still fails the scan below.
-      const approvedCell = /<td[^>]*>n8n \(self-hosted\)<\/td>/g
-      const matches = html.match(approvedCell) ?? []
-      assert.equal(matches.length, 1, 'subprocessors: exactly the approved n8n row renders')
-      html = html.replace(approvedCell, '')
     }
     if (doc.file === 'legal-notice') {
       // Strip ONLY the Legal-approved registered mark sentence (r9.8)

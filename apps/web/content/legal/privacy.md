@@ -46,7 +46,6 @@ We have not appointed a representative in the EU under Article 27 GDPR. HITLy Cl
 | Analytics: page visited, referrer domain, browser and device type, approximate country | Our self-hosted, cookieless Plausible analytics | To understand how our sites are used and improve them | Legitimate interests in improving our service |
 | Support emails: name, email, the content of your messages, and any attachments | You, by email to support@hitly.net | To answer and resolve your request | Contract; legitimate interests in supporting our customers |
 | Billing details: company name, billing email, address, tax ID, plan, invoices (when billing launches). Stripe handles card details; we never see full card numbers | You; Stripe | To charge for paid plans and keep financial records | Contract; legal obligation (tax and accounting) |
-| Waitlist: your email address, if you join our early-access waitlist | You, through the waitlist form | To invite you to HITLy when places open | Legitimate interests in managing early access. You can ask us to remove you at any time |
 | Business contact details used for service updates and occasional product news | You | To tell you about changes and features | Legitimate interests. You can opt out at any time |
 
 We do not ask for special category data, and our Acceptable Use Policy forbids putting it into HITLy without a written agreement.
@@ -106,7 +105,6 @@ EU personal data can flow freely to the UK under the European Commission's adequ
 | Security logs | Kept while your account exists. When you delete your account, they are kept for 90 days in pseudonymised form (your ID and email replaced by keyed hashes, IP address shortened), then deleted |
 | HITLy Cloud backups | Live data is deleted at once. HITLy Cloud backup copies roll off within up to 5 months. Until backups roll off, they are kept secure and are not used for anything else. |
 | Pre-release database copies | Taken before each software release. Deleted from the server within 30 days; any copies inside HITLy Cloud backups roll off with the backups, within up to 5 months |
-| Waitlist emails | Until we invite you or 12 months after you join, whichever is sooner, or sooner if you ask |
 | Support emails | 2 years after the request is closed |
 | Support system backups | We may keep them for up to 12 months, then they are deleted. They will include a UK off-site backup |
 | Billing and tax records (when billing launches) | 6 years after the end of the financial year they relate to, as UK law requires |

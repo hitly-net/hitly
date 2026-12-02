@@ -9,8 +9,9 @@ product and to serve machine-readable surfaces for agents.
 ## Where it lives
 
 - `apps/web/app/` - marketing routes: root landing page, `pricing`,
-  `integrations` (per-origin pages), `cloud` (a waitlist placeholder for the
-  hosted edition; not indexed), `privacy`, `terms`.
+  `integrations` (per-origin pages), `privacy`, `terms`. `/cloud`
+  permanently redirects to the hosted app at `https://cloud.hitly.net`
+  (see `WEB_REDIRECTS` in `next.config.mjs`) and stays out of robots.
 - `apps/web/app/docs` - fumadocs-powered documentation; content lives in
   `apps/web/content/docs` with navigation defined in `content/docs/meta.json`
   (index, self-host, inbox, envelope, trace, s3, api, mcp, projects,
@@ -18,29 +19,20 @@ product and to serve machine-readable surfaces for agents.
 - `apps/web/app/agents.md`, `agents.txt`, `llms.txt`, `llms-full.txt` -
   agent-readable surfaces; `llms.txt` is generated from the docs sources.
 - `apps/web/app/robots.ts`, `sitemap.ts` - crawl policy and sitemap.
-- `apps/web/app/api/waitlist` - waitlist form endpoint.
 - `apps/web/lib/` - site helpers (e.g. agents content builder).
 
 ## Key interfaces
 
 - Static/marketing pages rendered by Next.js.
 - Documentation content as MDX under `content/docs`.
-- `POST` waitlist submissions accepted locally; forwarded to
-  `WAITLIST_WEBHOOK_URL` only when that variable is set to a non-blank URL
-  (opt-in, no default — unset means no outbound request).
 
 ## How it talks to the others
 
-- Links into the hosted/installed web app using `NEXT_PUBLIC_APP_URL`; it
-  holds no database connection of its own.
-- The `cloud` page presents HITLy Cloud as a waitlist-only, not-yet-GA
-  hosted edition (see [cloud.md](cloud.md)); it never exposes hosted
-  endpoints.
+- Marketing CTAs (header, footer, homepage hero, pricing) link to the
+  hosted HITLy™ Cloud app at `https://cloud.hitly.net` (hardcoded in
+  `apps/web/lib/cloud.ts`); the site holds no database connection of its
+  own and exposes no hosted endpoints.
 
 ## Configuration (variable names only)
 
-`NEXT_PUBLIC_APP_URL`, `WAITLIST_WEBHOOK_URL`.
-
-## Unconfirmed
-
-- Where the waitlist webhook delivers (external service, not in this repo).
+None. The Cloud origin is a constant, not an environment variable.
