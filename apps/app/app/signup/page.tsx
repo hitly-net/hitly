@@ -4,6 +4,7 @@ import { SocialAuthButtons } from '@hitly/cloud/auth/buttons'
 import { AuthForm } from '@/components/auth-form'
 import { AuthLayout } from '@/components/auth-layout'
 import { EarlyAccessForm } from '@/components/early-access-form'
+import { PRIVACY_URL, TERMS_URL } from '@/lib/legal-links'
 import { inviteAcceptPathFromSignup, isSignupEnabled } from '@/lib/signup'
 
 export const metadata = { title: 'Sign up' }
@@ -30,7 +31,7 @@ export default async function SignupPage({
       <p className="mt-3 text-xs text-zinc-500">
         By signing up you agree to the{' '}
         <a
-          href="https://hitly.net/terms"
+          href={TERMS_URL}
           target="_blank"
           rel="noopener noreferrer"
           className="underline hover:text-zinc-900 dark:hover:text-zinc-50"
@@ -39,7 +40,7 @@ export default async function SignupPage({
         </a>{' '}
         and{' '}
         <a
-          href="https://hitly.net/privacy"
+          href={PRIVACY_URL}
           target="_blank"
           rel="noopener noreferrer"
           className="underline hover:text-zinc-900 dark:hover:text-zinc-50"

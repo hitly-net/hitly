@@ -13,6 +13,8 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plug,
+  Scale,
+  ShieldCheck,
   Users,
   type LucideIcon,
 } from 'lucide-react'
@@ -20,6 +22,7 @@ import type { EditionNavItem } from '@hitly/core'
 import { CloudMark } from '@hitly/cloud/brand'
 import { HitlyWordmark } from '@hitly/ui'
 import { WEB_URL } from '@/lib/constants'
+import { LEGAL_NOTICE_URL, PRIVACY_URL } from '@/lib/legal-links'
 
 const COOKIE = 'hitly-sidebar-collapsed'
 
@@ -36,6 +39,10 @@ const FOOTER: { href: string; label: string; icon: LucideIcon; external?: boolea
   { href: '/settings/billing', label: 'Billing', icon: CreditCard },
   { href: '/settings/integrations', label: 'Integrations', icon: Plug },
   { href: `${WEB_URL}/docs`, label: 'Docs', icon: BookOpen, external: true },
+  // Direct legal access from every Cloud shell page (issue #269). External
+  // links open in a new tab so a user is never navigated away from their work.
+  { href: LEGAL_NOTICE_URL, label: 'Legal', icon: Scale, external: true },
+  { href: PRIVACY_URL, label: 'Privacy', icon: ShieldCheck, external: true },
 ]
 
 function setCollapsedCookie(collapsed: boolean) {

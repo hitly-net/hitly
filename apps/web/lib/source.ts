@@ -70,6 +70,12 @@ export function publishedPosts(): BlogPost[] {
 export function getNavTree(): PageTree.Root {
   return {
     name: 'HITLy',
-    children: [...source.getPageTree().children, ...integrationsSource.getPageTree().children],
+    children: [
+      ...source.getPageTree().children,
+      ...integrationsSource.getPageTree().children,
+      // Direct legal access from the docs sidebar (issue #269); /legal is the
+      // legal notice today and the hub page once #268 lands.
+      { type: 'page', name: 'Legal', url: '/legal' } satisfies PageTree.Item,
+    ],
   }
 }

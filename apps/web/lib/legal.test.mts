@@ -15,6 +15,7 @@ const {
 } = await import('@/lib/legal')
 const { MARKETING_ROUTES, buildSitemap, buildRobots, absoluteUrl } = await import('@/lib/site')
 const { WEB_REDIRECTS } = await import('../next.config.mjs')
+const { getNavTree } = await import('@/lib/source')
 const { COMPLETED_RETENTION_DAYS, PRICING_LIMITS } = await import('@hitly/core')
 
 const FILES = [
@@ -253,6 +254,30 @@ test('/cloud permanently redirects to the HITLy™ Cloud app', async () => {
   assert.ok(entry, 'redirect for /cloud must exist')
   assert.equal(entry.destination, 'https://cloud.hitly.net')
   assert.equal(entry.permanent, true, 'the placeholder is gone; this is a permanent 301')
+})
+
+test('/legal/privacy and /legal/terms forward to the current pages (#269 interim)', () => {
+  // Cloud links point at the canonical /legal/<page> URLs (issue #269);
+  // until #268 moves the pages under /legal, these temporary redirects keep
+  // them live. They must NOT be permanent: #268 replaces them with real pages.
+  for (const [source, destination] of [
+    ['/legal/privacy', '/privacy'],
+    ['/legal/terms', '/terms'],
+  ] as const) {
+    const entry = WEB_REDIRECTS.find((r: { source: string }) => r.source === source)
+    assert.ok(entry, `redirect for ${source} must exist`)
+    assert.equal(entry.destination, destination, `${source} destination`)
+    assert.equal(entry.permanent, false, `${source} must be a temporary 30x until #268 ships`)
+  }
+})
+
+test('the docs sidebar carries a direct Legal link to /legal (issue #269)', () => {
+  const legal = getNavTree().children.find(
+    (node) => node.type === 'page' && node.name === 'Legal',
+  )
+  assert.ok(legal, 'docs nav tree must carry a Legal link')
+  assert.equal(legal.type, 'page')
+  assert.equal(legal.url, '/legal', 'Legal points at the canonical legal notice/hub route')
 })
 
 test('footer copy matches the Legal-approved legal notice line', () => {

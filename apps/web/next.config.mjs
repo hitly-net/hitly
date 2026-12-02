@@ -16,6 +16,11 @@ const withMDX = createMDX()
 export const WEB_REDIRECTS = [
   { source: '/terms/billing', destination: '/terms#6-billing-terms', permanent: false },
   { source: '/cloud', destination: 'https://cloud.hitly.net', permanent: true },
+  // Interim for issue #268: Cloud links point at the canonical /legal/<page>
+  // URLs now; until the legal pages move under /legal, forward to the current
+  // top-level routes. Remove these when #268 ships the /legal/<page> pages.
+  { source: '/legal/privacy', destination: '/privacy', permanent: false },
+  { source: '/legal/terms', destination: '/terms', permanent: false },
 ]
 
 /** @type {import('next').NextConfig} */
