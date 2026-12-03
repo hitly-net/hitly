@@ -46,7 +46,7 @@ scope: hitly.mcp
 
 A person approves the sign-in in their browser, the connector stores the access token (and refreshes it), and every MCP call carries it as `Authorization: Bearer <access token>`. Tokens are minted and verified by HITLy Cloud; to the MCP server they are just a bearer credential, and it forwards them to the host, which checks signature, expiry, audience and revocation. The credential is still a *requester* credential: same five tools, still no decide tool.
 
-Clients are registered by the operator with a fixed client ID and redirect URIs - the Grok Bot connector ships as `grok-bot`. Dynamic client registration for other MCP clients is coming; until then an OAuth client needs an operator-registered client ID, and everything else uses a project API key. Self-hosted MCP servers without an authorization server authenticate with project API keys, as above.
+Clients are registered by the operator with a fixed client ID and redirect URIs - the Grok Bot connector ships as `grok-bot`. Until dynamic client registration is available, an OAuth client needs one of those operator-registered IDs; everything else authenticates with a project API key. Self-hosted MCP servers, which have no authorization server, do the same, as above.
 
 ## Set up a client
 
