@@ -28,7 +28,7 @@ There are two ways to give the connector credentials. Pick one.
 
 On HITL<sub><i>y</i></sub> Cloud the connector speaks OAuth, so there is no key to paste:
 
-1. In Grok Bot, add a custom MCP connector pointing at `https://mcp.hitly.net/mcp` and name it **HITLy** - the icon comes from the server itself, but the name is yours to set, and **HITLy** is what your team should see in the connector list.
+1. In Grok Bot, add a custom MCP connector pointing at `https://mcp.hitly.net/mcp` and name it **HITLy** - the icon comes from the server itself, but the name is yours to set, and **HITLy** is what your team should see in the connector list. It signs in as client ID `grok-bot` and asks for the one scope the endpoint serves, `hitly.mcp`. Grok Bot is pre-registered with HITL<sub><i>y</i></sub> Cloud, so there is nothing to register and no client secret to paste; the connector discovers the sign-in endpoints on its own - see [OAuth sign-in](/docs/mcp#oauth-sign-in-hitly-cloud).
 2. The connector opens HITL<sub><i>y</i></sub> sign-in. Sign in with the account that administers the project the bot will work in.
 3. On the consent screen, pick the project. Consent is an admin act: you only see projects you administer, and archived ones never appear. Keep a bot to the single project it needs.
 

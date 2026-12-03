@@ -18,6 +18,19 @@ export const MARKETING_ROUTES = [
   '/legal',
 ] as const
 
+/**
+ * Plain-text routes the agent guides serve (see lib/agents.ts and lib/llms.ts).
+ * They link to each other, so link validation treats them as known-good even
+ * though they are not indexable pages and stay out of the sitemap.
+ */
+export const AGENT_ROUTES = [
+  '/agents.md',
+  '/agents.txt',
+  '/llms.txt',
+  '/llms-full.txt',
+  '/sitemap.xml',
+] as const
+
 /** Relative URL → absolute https://hitly.net URL. */
 export function absoluteUrl(path: string): string {
   const clean = path === '/' ? '' : path.replace(/\/$/, '')

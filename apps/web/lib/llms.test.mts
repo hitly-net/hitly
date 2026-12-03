@@ -57,9 +57,9 @@ test('llms output exposes no internal hosts or private IPs', async () => {
   }
 })
 
-test('llms.txt links to the agent guide, MCP docs and the sitemap', async () => {
+test('llms.txt points agents at the canonical AGENTS.md guide, MCP docs and the sitemap', async () => {
   const body = await bodyOf(llmsTxt())
-  assert.ok(body.includes('https://hitly.net/agents.md'), 'llms.txt missing /agents.md link')
+  assert.ok(body.includes('https://hitly.net/AGENTS.md'), 'llms.txt missing the /AGENTS.md guide link')
   assert.match(
     body,
     /^- \[MCP server docs\]\(https:\/\/hitly\.net\/docs\/mcp\)/m,
