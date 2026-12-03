@@ -166,7 +166,14 @@ echo "$APK_ENTRIES" | grep -Eq '^res/drawable-[^/]+/ic_launcher_foreground\.png$
 echo "$APK_ENTRIES" | grep -Eq '^res/drawable-[^/]+/ic_launcher_monochrome\.png$' \
   || die "APK has no themed monochrome layer (res/drawable-*/ic_launcher_monochrome.png)"
 
+# Checksum sidecar, written last so a failed gate above never leaves a
+# publishable pair behind. `sha256sum -c` format with a bare basename, so the
+# release asset and its .sha256 can be verified from the download directory.
+CHECKSUM="$APK.sha256"
+( cd "$OUT_DIR" && sha256sum "$(basename "$APK")" ) > "$CHECKSUM"
+
 echo "==> APK:         $APK"
+echo "==> checksum:    $CHECKSUM (verify with: sha256sum -c $(basename "$CHECKSUM"))"
 echo "==> version:     $VERSION_NAME ($VERSION_CODE)"
 echo "==> launcher:    ic_launcher mipmaps + adaptive layers verified in APK"
 echo "==> commit:      $(git -C "$REPO_ROOT" rev-parse HEAD)"

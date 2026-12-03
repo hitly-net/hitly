@@ -171,6 +171,8 @@ test('build script exists and is documented', () => {
   assert.match(docs, /Launcher-resource gate/i)
   assert.match(docs, /ic_launcher_foreground/)
   assert.match(docs, /ic_launcher_monochrome/)
+  assert.match(docs, /\.apk\.sha256/)
+  assert.match(docs, /sha256sum -c/)
 })
 
 test('happy path: prebuild --clean, assembleRelease, verified APK with launcher resources', () => {
@@ -180,10 +182,19 @@ test('happy path: prebuild --clean, assembleRelease, verified APK with launcher 
   assert.match(r.log, /npx expo prebuild --platform android --no-install --clean/)
   assert.match(r.log, /gradlew --no-daemon assembleRelease/)
   assert.match(r.log, /apksigner verify/)
-  const produced = readdirNames(r.apkDir)
-  assert.deepEqual(produced.filter((n) => /^hitly-0\.0\.2-[0-9a-f]{8}\.apk$/.test(n)), produced,
+  const produced = readdirNames(r.apkDir).sort()
+  const apkPattern = /^hitly-0\.0\.2-[0-9a-f]{8}\.apk$/
+  assert.deepEqual(produced.filter((n) => apkPattern.test(n) || apkPattern.test(n.replace(/\.sha256$/, ''))), produced,
     `unexpected output dir contents: ${produced.join(', ')}`)
+  const apk = produced.find((n) => apkPattern.test(n))
+  assert.ok(apk, 'no APK produced')
+  assert.deepEqual(produced, [apk, `${apk}.sha256`], 'expected the APK and its checksum sidecar')
+  // The sidecar is what a reviewer runs against the downloaded asset, so it has
+  // to verify from the download directory with no path massaging.
+  const check = spawnSync('sha256sum', ['-c', `${apk}.sha256`], { cwd: r.apkDir, encoding: 'utf8' })
+  assert.equal(check.status, 0, `sha256sum -c failed: ${check.stdout}${check.stderr}`)
   assert.match(r.stdout, /launcher:.*ic_launcher mipmaps \+ adaptive layers verified/)
+  assert.match(r.stdout, /checksum:.*\.apk\.sha256/)
   // Signing material must never reach build output.
   assert.doesNotMatch(`${r.stdout}\n${r.stderr}`, /test-keystore-password|test-key-password/)
 })
@@ -193,6 +204,8 @@ test('gate fails when the APK carries no launcher bitmaps', () => {
   const r = runScript(tmp, GOOD_APK_ENTRIES().filter((e) => !/mipmap-.*\/ic_launcher.*\.png$/.test(e)))
   assert.equal(r.status, 1)
   assert.match(r.stderr, /no launcher bitmaps/)
+  // A rejected build must not leave a publishable checksum behind.
+  assert.deepEqual(readdirNames(r.apkDir).filter((n) => n.endsWith('.sha256')), [])
 })
 
 test('gate fails when the adaptive icon XML is missing', () => {
