@@ -60,7 +60,7 @@ jobs:
           HITLY_MFA_ENCRYPTION_KEY: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
           NEXT_PUBLIC_WEB_URL: http://localhost:3000
           WEB_URL: http://localhost:3000
-      - name: Signed-out brand assets are served (200 + image/svg+xml)
+      - name: Signed-out brand assets are served (200 + image type)
         env:
           BETTER_AUTH_SECRET: ci-test-only-4f9b2c7e1a8d6053b2e9c4a7
           BETTER_AUTH_URL: http://localhost:3001
@@ -100,7 +100,12 @@ jobs:
             ctype=$(curl -s -o /dev/null -w '%{content_type}' "http://127.0.0.1:3001${asset}")
             echo "GET ${asset} -> ${code} ${ctype}"
             [ "$code" = "200" ] || { echo "FAIL: ${asset} status ${code}" >&2; exit 1; }
-            case "$ctype" in image/svg+xml*) ;; *) echo "FAIL: ${asset} content-type '${ctype}'" >&2; exit 1;; esac
+            case "$asset" in
+              *.svg) expected_ctype=image/svg+xml ;;
+              *.png) expected_ctype=image/png ;;
+              *) echo "FAIL: ${asset} has an unhandled extension" >&2; exit 1 ;;
+            esac
+            case "$ctype" in "$expected_ctype"*) ;; *) echo "FAIL: ${asset} content-type '${ctype}', expected ${expected_ctype}" >&2; exit 1 ;; esac
             curl -s "http://127.0.0.1:3001${asset}" -o /tmp/served-asset
             cmp /tmp/served-asset "public/${asset#/}" \
               || { echo "FAIL: ${asset} body differs from public/${asset#/}" >&2; exit 1; }
@@ -111,4 +116,7 @@ jobs:
           echo "${LOGIN_HTML}" | grep -o '<link rel="icon" href="/icon.svg"[^>]*type="image/svg+xml"' > /dev/null \
             || echo "${LOGIN_HTML}" | grep -o '<link rel="icon"[^>]*href="/icon.svg"[^>]*>' > /dev/null \
             || { echo "FAIL: signed-out /login HTML has no <link rel=\"icon\" href=\"/icon.svg\">" >&2; exit 1; }
+          echo "${LOGIN_HTML}" | grep -o '<link rel="apple-touch-icon" href="/apple-touch-icon.png"[^>]*>' > /dev/null \
+            || echo "${LOGIN_HTML}" | grep -o '<link[^>]*href="/apple-touch-icon.png"[^>]*>' > /dev/null \
+            || { echo "FAIL: signed-out /login HTML has no <link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">" >&2; exit 1; }
           echo "OK: signed-out /login declares the /icon.svg favicon"
