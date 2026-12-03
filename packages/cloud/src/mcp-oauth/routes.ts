@@ -39,6 +39,10 @@ export async function handleTokenEndpoint(_request: Request): Promise<Response> 
   return mcpOAuthUnavailable()
 }
 
+export async function handleRegisterEndpoint(_request: Request): Promise<Response> {
+  return mcpOAuthUnavailable()
+}
+
 export async function handleRevokeEndpoint(_request: Request): Promise<Response> {
   return mcpOAuthUnavailable()
 }
