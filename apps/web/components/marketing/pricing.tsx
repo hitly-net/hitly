@@ -169,24 +169,3 @@ export function PricingTable() {
     </section>
   )
 }
-
-export function CtaBanner() {
-  return (
-    <section className="border-t border-zinc-200 bg-zinc-900 py-16 text-white dark:border-zinc-800">
-      <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-6 md:flex-row md:items-center">
-        <div>
-          <h2 className="text-2xl font-semibold">Put a human on the risky step.</h2>
-          <p className="mt-2 text-zinc-300">Create a workspace and wire Mastra in about ten minutes.</p>
-        </div>
-        <Link
-          href={`${CLOUD_URL}/signup`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="rounded-md bg-white px-5 py-2.5 text-sm font-medium text-zinc-900"
-        >
-          Get started
-        </Link>
-      </div>
-    </section>
-  )
-}

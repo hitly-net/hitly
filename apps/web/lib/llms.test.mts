@@ -85,6 +85,36 @@ test('every docs and integrations page exposes processed markdown', async () => 
   }
 })
 
+test('llms.txt pins the HITLy™ Cloud sign-up link (#283 C7)', async () => {
+  // #265 took HITLy™ Cloud to self-serve GA; the published index must keep
+  // advertising the sign-up page. Literal URL on purpose: this output is the
+  // externally published artifact.
+  const body = await bodyOf(llmsTxt())
+  assert.ok(
+    body.includes('[HITLy™ Cloud sign-up](https://cloud.hitly.net/signup)'),
+    'llms.txt must carry the Cloud sign-up link',
+  )
+})
+
+test('llms.txt pins the "Cloud sign-up is open" line (#283 C8)', async () => {
+  const body = await bodyOf(llmsTxt())
+  assert.ok(
+    body.includes('Cloud sign-up is open at https://cloud.hitly.net/signup; self-host is available now.'),
+    'llms.txt must state that Cloud sign-up is open',
+  )
+})
+
+test('llms output never mentions the waitlist (#283)', async () => {
+  // The waitlist funnel was removed in #265; llms.txt/llms-full.txt are
+  // built from content/docs + content/integrations only, which carry no
+  // waitlist copy (the operator early-access form wording lives in
+  // content/legal/*, outside these sources).
+  const bodies = [await bodyOf(llmsTxt()), await bodyOf(llmsFullTxt())]
+  for (const body of bodies) {
+    assert.ok(!/waitlist/i.test(body), 'llms output must not mention the waitlist')
+  }
+})
+
 test('source.config.ts keeps processed markdown wired into both collections', () => {
   // Static tripwire: the runtime pin above can only fail once a page is
   // requested; this one pins the config itself (flag + wiring) against
