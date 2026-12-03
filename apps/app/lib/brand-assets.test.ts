@@ -14,8 +14,9 @@ import { proxy } from '../proxy'
  * redirect them to /login — and the allowlist must stay exact so no other
  * route opens up.
  *
- * Serving contract: every brand SVG lives under public/, where Next serves
- * it at its exact path with content-type image/svg+xml (dev and production
+ * Serving contract: every brand icon (the three SVGs plus the generated
+ * apple-touch PNG) lives under public/, where Next serves it at its exact
+ * path with content-type image/svg+xml or image/png (dev and production
  * alike). lib/brand-assets.test.ts pins that the files really are there —
  * passing the proxy is NOT the same as being served (an app/ file that
  * matches no Next metadata convention 404s), and /favicon-updater's swaps
@@ -30,7 +31,8 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const appDir = path.join(here, '../app')
 const publicDir = path.join(here, '../public')
 
-const ICON_FILE_PATTERN = /^(icon|apple-icon|favicon)(-.*)?\.(svg|png|ico)$/
+const ICON_FILE_PATTERN = /^(icon|apple-icon|apple-touch-icon|favicon)(-.*)?\.(svg|png|ico)$/
+const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 
 function signedOut(pathname: string) {
   return proxy(new NextRequest(`http://localhost:3001${pathname}`))
@@ -67,7 +69,7 @@ describe('brand assets are public', () => {
     // unrelated path (e.g. '/inbox') to BRAND_ASSET_PATHS fails this pin.
     assert.deepEqual(
       [...BRAND_ASSET_PATHS].sort(),
-      ['/apple-icon.svg', '/icon-open.svg', '/icon.svg'],
+      ['/apple-icon.svg', '/apple-touch-icon.png', '/icon-open.svg', '/icon.svg'],
       'the public list is exactly the brand asset paths',
     )
     for (const notBrand of ['/inbox', '/favicon.ico', '/manifest.webmanifest', '/logo.svg']) {
@@ -89,18 +91,35 @@ describe('brand assets are public', () => {
     }
   })
 
-  it('serves every allowlisted asset from public/ as real SVG (this is what makes them 200)', () => {
-    // Next serves public/<name> at /<name> with content-type image/svg+xml,
-    // so an existing, well-formed public/<name>.svg is the runtime 200 for a
-    // signed-out GET (the proxy pin above proves the middleware lets it
-    // through; the CI workflow GETs each path from a real `next start`).
+  it('serves every allowlisted asset from public/ as real icon bytes (this is what makes them 200)', () => {
+    // Next serves public/<name> at /<name> with content-type image/svg+xml
+    // (image/png for the PNG), so an existing, well-formed public/<name> is
+    // the runtime 200 for a signed-out GET (the proxy pin above proves the
+    // middleware lets it through; the CI workflow GETs each path from a real
+    // `next start`).
+    const declared = metadata.icons as unknown as {
+      icon: Array<{ url: string }>
+      apple: Array<{ url: string; sizes: string }>
+    }
+    const appleSizes = new Map(declared.apple.map((entry) => [entry.url, entry.sizes]))
     for (const asset of BRAND_ASSET_PATHS) {
-      assert.match(asset, /^\/[a-z0-9-]+\.svg$/, `${asset} is a plain public-root SVG path`)
+      assert.match(asset, /^\/[a-z0-9-]+\.(svg|png)$/, `${asset} is a plain public-root icon path`)
       const file = path.join(publicDir, asset.slice(1))
       assert.ok(fs.existsSync(file), `${asset} exists under public/ (otherwise it 404s)`)
-      const body = fs.readFileSync(file, 'utf-8')
-      assert.match(body, /<svg[^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"/, `${asset} is a valid SVG document`)
-      assert.ok(body.length > 100, `${asset} is a real icon, not a stub`)
+      if (asset.endsWith('.svg')) {
+        const body = fs.readFileSync(file, 'utf-8')
+        assert.match(body, /<svg[^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"/, `${asset} is a valid SVG document`)
+        assert.ok(body.length > 100, `${asset} is a real icon, not a stub`)
+        continue
+      }
+      // The PNG is a generated derivative: check what a phone actually
+      // downloads (IHDR dimensions), and that it matches the size the
+      // metadata advertises, so the two can never drift apart.
+      const bytes = fs.readFileSync(file)
+      assert.deepEqual([...bytes.subarray(0, 8)], PNG_MAGIC, `${asset} is a PNG`)
+      assert.equal(bytes.readUInt32BE(16), Number(appleSizes.get(asset)!.split('x')[0]), `${asset} width matches metadata sizes`)
+      assert.equal(bytes.readUInt32BE(20), Number(appleSizes.get(asset)!.split('x')[1]), `${asset} height matches metadata sizes`)
+      assert.ok(bytes.length > 100, `${asset} is a real icon, not a stub`)
     }
   })
 
@@ -131,7 +150,7 @@ describe('brand assets are public', () => {
     }
   })
 
-  it('declares the favicon through root metadata (public/ files get no auto <link rel=icon>)', () => {
+  it('declares the favicon and the apple-touch tile through root metadata (public/ files get no auto <link>)', () => {
     // Moving the SVGs to public/ removed Next's metadata-file injection of
     // <link rel="icon">; without an explicit icons entry, signed-out pages
     // (login, signup, reset, invite, verify-email) ship without a favicon.
@@ -140,9 +159,12 @@ describe('brand assets are public', () => {
     // /login HTML for the real link).
     assert.deepEqual(metadata.icons, {
       icon: [{ url: '/icon.svg', type: 'image/svg+xml' }],
-    }, 'metadata.icons is exactly the /icon.svg link')
+      apple: [{ url: '/apple-touch-icon.png', sizes: '180x180' }],
+    }, 'metadata.icons is exactly the /icon.svg favicon and the apple-touch tile')
     const iconLink = (metadata.icons as { icon: Array<{ url: string; type: string }> }).icon[0]!
     assert.ok(isBrandAssetPath(iconLink.url), 'the metadata icon href is an allowlisted brand asset')
+    const appleLink = (metadata.icons as { apple: Array<{ url: string }> }).apple[0]!
+    assert.ok(isBrandAssetPath(appleLink.url), 'the apple-touch href is an allowlisted brand asset')
 
     const layout = fs.readFileSync(path.join(appDir, 'layout.tsx'), 'utf-8')
     assert.match(

@@ -15,6 +15,31 @@ The server speaks JSON-RPC 2.0 over **Streamable HTTP** at `/mcp`. If you self-h
 
 The server is **stateless**: it issues no `Mcp-Session-Id` and keeps no session between calls. Every POST carries the full JSON-RPC body and the `Authorization` header - there is no per-session handshake to reattach, and a server restart loses nothing. Responses are `application/json`. Only `POST /mcp` is accepted: a GET asking for `text/event-stream` gets `405` (there is no server-initiated SSE stream), which is why MCP clients take a callback or poll `get_decision`. A plain browser visit (a GET with an HTML `Accept` and no credentials) is redirected here, to this page. The request body is capped at 1 MiB.
 
+## Server identity and branding
+
+`initialize` answers with the HITLy display identity, which is what a client's connector list renders as the tile:
+
+```json
+{
+  "serverInfo": {
+    "name": "hitly",
+    "title": "HITLy",
+    "websiteUrl": "https://hitly.net",
+    "icons": [
+      { "src": "https://mcp.hitly.net/icon-512.png", "mimeType": "image/png", "sizes": ["512x512"] },
+      { "src": "https://mcp.hitly.net/icon-192.png", "mimeType": "image/png", "sizes": ["192x192"] },
+      { "src": "https://mcp.hitly.net/apple-touch-icon.png", "mimeType": "image/png", "sizes": ["180x180"] },
+      { "src": "https://mcp.hitly.net/icon.svg", "mimeType": "image/svg+xml" },
+      { "src": "https://mcp.hitly.net/favicon.ico", "mimeType": "image/vnd.microsoft.icon", "sizes": ["32x32"] }
+    ]
+  }
+}
+```
+
+- `name` is the machine identifier clients key allowlists and dedupe on, so it stays lowercase `hitly`. `title` is the human-facing label the connector list shows.
+- Without advertised `icons` a client falls back to a letter tile, so every raster above is served by this same origin: `GET` on each path is unauthenticated (a connector list renders it before the user has any credentials) and outside the rate limit, with other methods answering `404`. `/favicon.ico` answers `200` too, so a browser tab left on the MCP host carries the mark.
+- `HITLY_MCP_PUBLIC_URL` decides the advertised URLs: each `src` is built from that value's origin, falling back to `https://mcp.hitly.net`. Self-hosters should set it to their own origin so clients fetch imagery from them; the assets ship in `apps/mcp/assets` and are generated from the app's brand master by `yarn workspace @hitly/app icons:generate`.
+
 ## Auth
 
 Every request authenticates with a HITLy **project API key** in the header:
