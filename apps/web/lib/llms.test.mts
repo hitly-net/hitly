@@ -7,21 +7,9 @@ await import('./test/preload.mjs')
 const { GET: llmsTxt } = await import('@/app/llms.txt/route.ts')
 const { GET: llmsFullTxt } = await import('@/app/llms-full.txt/route.ts')
 const { source, integrationsSource } = await import('@/lib/source')
+const { assertStaffAreaAbsent } = await import('@/lib/docs-hygiene')
 
 const BANNED = [/cloud-test\.hitly\.net/, /\b10\.\d+\.\d+\.\d+\b/, /\b192\.168\.\d+\.\d+\b/, /\b172\.(1[6-9]|2\d|3[01])\.\d+\.\d+\b/]
-
-// The staff-only area is not part of the product customers use, so it must
-// never surface in anything an agent or crawler reads: neither its paths,
-// its role names, nor the configuration that populates them. Patterns are
-// anchored so ordinary prose such as "owner/admin" does not trip them.
-const ADMIN_BANNED = [
-  /(^|[\s(`"'=])\/admin(\/|\b)/m,
-  /hitly\.net\/admin/,
-  /\bstaff role/i,
-  /\badmin console\b/i,
-  /\bstaff_(admin|viewer)\b/,
-  /\bHITLY_ADMIN_/,
-]
 
 async function bodyOf(responsePromise: Response | Promise<Response>) {
   const response = await responsePromise
@@ -72,9 +60,7 @@ test('llms output exposes no internal hosts or private IPs', async () => {
 
 test('llms output exposes nothing about the staff-only area', async () => {
   const bodies = [await bodyOf(llmsTxt()), await bodyOf(llmsFullTxt())]
-  for (const body of bodies) {
-    for (const pattern of ADMIN_BANNED) assert.ok(!pattern.test(body), `forbidden staff match: ${pattern}`)
-  }
+  for (const body of bodies) assertStaffAreaAbsent(body, 'llms output')
   // The index is source-driven, so a staff page would have to be absent from
   // the docs source itself — assert that, not just the rendering.
   for (const page of [...source.getPages(), ...integrationsSource.getPages()]) {
@@ -82,9 +68,9 @@ test('llms output exposes nothing about the staff-only area', async () => {
   }
 })
 
-test('llms.txt links to the agent guide, MCP docs and the sitemap', async () => {
+test('llms.txt points agents at the canonical AGENTS.md guide, MCP docs and the sitemap', async () => {
   const body = await bodyOf(llmsTxt())
-  assert.ok(body.includes('https://hitly.net/agents.md'), 'llms.txt missing /agents.md link')
+  assert.ok(body.includes('https://hitly.net/AGENTS.md'), 'llms.txt missing the /AGENTS.md guide link')
   assert.match(
     body,
     /^- \[MCP server docs\]\(https:\/\/hitly\.net\/docs\/mcp\)/m,
@@ -107,6 +93,36 @@ test('every docs and integrations page exposes processed markdown', async () => 
     const processed = await page.data.getText('processed')
     assert.equal(typeof processed, 'string', `processed markdown missing for ${page.url}`)
     assert.ok(processed.trim().length > 0, `processed markdown empty for ${page.url}`)
+  }
+})
+
+test('llms.txt pins the HITLy™ Cloud sign-up link (#283 C7)', async () => {
+  // #265 took HITLy™ Cloud to self-serve GA; the published index must keep
+  // advertising the sign-up page. Literal URL on purpose: this output is the
+  // externally published artifact.
+  const body = await bodyOf(llmsTxt())
+  assert.ok(
+    body.includes('[HITLy™ Cloud sign-up](https://cloud.hitly.net/signup)'),
+    'llms.txt must carry the Cloud sign-up link',
+  )
+})
+
+test('llms.txt pins the "Cloud sign-up is open" line (#283 C8)', async () => {
+  const body = await bodyOf(llmsTxt())
+  assert.ok(
+    body.includes('Cloud sign-up is open at https://cloud.hitly.net/signup; self-host is available now.'),
+    'llms.txt must state that Cloud sign-up is open',
+  )
+})
+
+test('llms output never mentions the waitlist (#283)', async () => {
+  // The waitlist funnel was removed in #265; llms.txt/llms-full.txt are
+  // built from content/docs + content/integrations only, which carry no
+  // waitlist copy (the operator early-access form wording lives in
+  // content/legal/*, outside these sources).
+  const bodies = [await bodyOf(llmsTxt()), await bodyOf(llmsFullTxt())]
+  for (const body of bodies) {
+    assert.ok(!/waitlist/i.test(body), 'llms output must not mention the waitlist')
   }
 })
 

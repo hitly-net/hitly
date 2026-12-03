@@ -15,6 +15,31 @@ The server speaks JSON-RPC 2.0 over **Streamable HTTP** at `/mcp`. If you self-h
 
 The server is **stateless**: it issues no `Mcp-Session-Id` and keeps no session between calls. Every POST carries the full JSON-RPC body and the `Authorization` header - there is no per-session handshake to reattach, and a server restart loses nothing. Responses are `application/json`. Only `POST /mcp` is accepted: a GET asking for `text/event-stream` gets `405` (there is no server-initiated SSE stream), which is why MCP clients take a callback or poll `get_decision`. A plain browser visit (a GET with an HTML `Accept` and no credentials) is redirected here, to this page. The request body is capped at 1 MiB.
 
+## Server identity and branding
+
+`initialize` answers with the HITLy display identity, which is what a client's connector list renders as the tile:
+
+```json
+{
+  "serverInfo": {
+    "name": "hitly",
+    "title": "HITLy",
+    "websiteUrl": "https://hitly.net",
+    "icons": [
+      { "src": "https://mcp.hitly.net/icon-512.png", "mimeType": "image/png", "sizes": ["512x512"] },
+      { "src": "https://mcp.hitly.net/icon-192.png", "mimeType": "image/png", "sizes": ["192x192"] },
+      { "src": "https://mcp.hitly.net/apple-touch-icon.png", "mimeType": "image/png", "sizes": ["180x180"] },
+      { "src": "https://mcp.hitly.net/icon.svg", "mimeType": "image/svg+xml" },
+      { "src": "https://mcp.hitly.net/favicon.ico", "mimeType": "image/vnd.microsoft.icon", "sizes": ["32x32"] }
+    ]
+  }
+}
+```
+
+- `name` is the machine identifier clients key allowlists and dedupe on, so it stays lowercase `hitly`. `title` is the human-facing label the connector list shows.
+- Without advertised `icons` a client falls back to a letter tile, so every raster above is served by this same origin: `GET` on each path is unauthenticated (a connector list renders it before the user has any credentials) and outside the rate limit, with other methods answering `404`. `/favicon.ico` answers `200` too, so a browser tab left on the MCP host carries the mark.
+- `HITLY_MCP_PUBLIC_URL` decides the advertised URLs: each `src` is built from that value's origin, falling back to `https://mcp.hitly.net`. Self-hosters should set it to their own origin so clients fetch imagery from them; the assets ship in `apps/mcp/assets` and are generated from the app's brand master by `yarn workspace @hitly/app icons:generate`.
+
 ## Auth
 
 Every request authenticates with a HITLy **project API key** in the header:
@@ -28,6 +53,25 @@ Authorization: Bearer <your-project-api-key>
 - **Scope.** The key is a *requester* credential: it can call `request_approval`, `ask_user`, `get_decision`, `list_pending` and `cancel`, and only for requests that same key created - requests created with a key are readable and cancellable only with that key. It cannot decide: there is deliberately no decide tool.
 - A missing or malformed key gets `401` with a `WWW-Authenticate: Bearer realm="hitly-mcp"` challenge. (Resume tokens, `hitly_resume_...`, are a different credential and are refused here.)
 - Each key has a request-rate budget (default 120 requests per minute); exceeding it answers `429` with a `Retry-After` header. The budget is per process by default; set `HITLY_MCP_DATABASE_URL` to the app's Postgres so every MCP replica counts against one shared budget through the same `rate_limit_buckets` table the web app uses (keys are stored only as hashes). Tune with `HITLY_MCP_RATE_LIMIT` / `HITLY_MCP_RATE_LIMIT_WINDOW_MS`; `HITLY_MCP_RATE_LIMIT=0` disables limiting.
+
+### OAuth sign-in (HITLy Cloud)
+
+Grok Bot connects today with its pre-registered client (`grok-bot`) and can sign a human in with their HITLy account instead of pasting a key. Dynamic client registration for other MCP clients is coming; until then, use an API key. The MCP endpoint advertises the flow through [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) Protected Resource Metadata, and unauthenticated calls answer `401` with a `WWW-Authenticate` challenge pointing at that document, which is how OAuth-capable clients discover it:
+
+```text
+https://mcp.hitly.net/.well-known/oauth-protected-resource
+```
+
+That document names `https://cloud.hitly.net` as its authorization server, which publishes [RFC 8414](https://www.rfc-editor.org/rfc/rfc8414) Authorization Server Metadata - the authorize, token and revoke endpoints, `authorization_code` with PKCE (`S256`) and `refresh_token` grants, public clients (**no client secret**), and the one scope the endpoint asks for:
+
+```text
+https://cloud.hitly.net/.well-known/oauth-authorization-server
+scope: hitly.mcp
+```
+
+A person approves the sign-in in their browser, the connector stores the access token (and refreshes it), and every MCP call carries it as `Authorization: Bearer <access token>`. Tokens are minted and verified by HITLy Cloud; to the MCP server they are just a bearer credential, and it forwards them to the host, which checks signature, expiry, audience and revocation. The credential is still a *requester* credential: same five tools, still no decide tool.
+
+Clients are registered by the operator with a fixed client ID and redirect URIs - the Grok Bot connector ships as `grok-bot`. Until dynamic client registration is available, an OAuth client needs one of those operator-registered IDs; everything else authenticates with a project API key. Self-hosted MCP servers, which have no authorization server, do the same, as above.
 
 ## Set up a client
 

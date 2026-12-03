@@ -8,6 +8,7 @@ import { createRateLimiter, type McpRateAcquire } from './rate-limit.ts'
 import { hostHeaderAllowed, isLoopbackBind, originAllowed } from './security.ts'
 import { registerTools } from './tools.ts'
 import { extractBearer, protectedResourceMetadata, PROTECTED_RESOURCE_PATH, verifyDelegatedToken, type Bearer, type TokenVerification } from './oauth.ts'
+import { MCP_PUBLIC_ORIGIN, SERVER_TITLE, WEBSITE_URL, brandAssetBytes, findBrandAsset, serverIcons } from './brand.ts'
 
 export const SERVER_NAME = 'hitly'
 export const SERVER_VERSION = '0.0.1'
@@ -104,7 +105,15 @@ async function readBody(req: IncomingMessage): Promise<{ ok: true; body: unknown
 
 export function buildMcpServer(config: McpConfig, apiKey: string, deps: ServerDeps, logger: Logger) {
   const server = new McpServer(
-    { name: SERVER_NAME, version: SERVER_VERSION },
+    {
+      name: SERVER_NAME,
+      version: SERVER_VERSION,
+      // Display identity for connector lists (Grok, Claude, ChatGPT). `name`
+      // stays lowercase: it is the identifier clients key allowlists on.
+      title: SERVER_TITLE,
+      websiteUrl: WEBSITE_URL,
+      icons: serverIcons(config.publicUrl ?? MCP_PUBLIC_ORIGIN),
+    },
     {
       instructions:
         'HITLy routes asks to a human reviewer. request_approval and ask_user return immediately (pending). Never treat pending, expired or cancelled as approval. Confirm with get_decision before acting; if editedArgs is present, act on those. The typed ask_user answer comes back from get_decision as answer {kind, value}; use it verbatim. callback_url (https, with optional cb_auth_token sent back as Authorization: Bearer) gets a POST when the outcome is known, but the callback is only a hint - get_decision is the source of truth; if you don\'t pass callback_url you won\'t receive a callback, so poll get_decision. Ask one question per ask_user request (hitl/v0 answers exactly one ask); simple_form is refused with an error - send a separate ask_user for each field.',
@@ -170,6 +179,23 @@ export function createMcpHttpServer(config: McpConfig, deps: ServerDeps = {}): S
         }
         sendJson(res, 200, metadata, { 'www-authenticate': bearerChallenge(config) })
         return
+      }
+      if (req.method === 'GET') {
+        const brandAsset = findBrandAsset(url.pathname)
+        if (brandAsset) {
+          // Brand imagery is public: unauthenticated and outside the rate
+          // limiter, so a client can render the connector tile before it has
+          // any credentials. Any method other than GET falls through to 404.
+          const bytes = brandAssetBytes(brandAsset)
+          res.writeHead(200, {
+            'content-type': brandAsset.contentType,
+            'content-length': bytes.length,
+            'cache-control': 'public, max-age=86400',
+            'x-content-type-options': 'nosniff',
+          })
+          res.end(bytes)
+          return
+        }
       }
       // The endpoint answers at /mcp and /mcp/ alike (the browser redirect
       // above already treats them as one); everything else is unknown.

@@ -32,6 +32,8 @@ test('brand tile renders the app-icon asset, uncropped', () => {
   assert.match(brand, /accessibilityLabel="HITLy"/)
   // Dead View-built H glyph: removed by #205, must not come back.
   assert.doesNotMatch(brand, /export function HitlyH\b/)
-  // Still alive for the sign-in welcome screen.
-  assert.match(brand, /export function HitlyMark\b/)
+  // The "HUMAN in the LOOP" lockup is retired everywhere (hitly#276): the
+  // sign-in chooser shows the brand tile, like the drawer and the app icon.
+  assert.doesNotMatch(brand, /export function HitlyMark\b/, 'the typographic lockup is retired (hitly#276)')
+  assert.doesNotMatch(brand, /HUMAN|LOOP/, 'the retired lockup text must not come back')
 })

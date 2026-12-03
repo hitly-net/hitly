@@ -246,14 +246,14 @@ test('the terms/billing redirect is a 30x to the billing anchor on /terms', asyn
   const entry = WEB_REDIRECTS.find((r: { source: string }) => r.source === '/terms/billing')
   assert.ok(entry, 'redirect for /terms/billing must exist')
   assert.equal(entry.destination, '/terms#6-billing-terms')
-  assert.equal(entry.permanent, false, 'must be a temporary 30x, not a permanent 301')
+  assert.equal(entry.permanent, false, 'must be a temporary 30x, not a permanent 308')
 })
 
 test('/cloud permanently redirects to the HITLy™ Cloud app', async () => {
   const entry = WEB_REDIRECTS.find((r: { source: string }) => r.source === '/cloud')
   assert.ok(entry, 'redirect for /cloud must exist')
   assert.equal(entry.destination, 'https://cloud.hitly.net')
-  assert.equal(entry.permanent, true, 'the placeholder is gone; this is a permanent 301')
+  assert.equal(entry.permanent, true, 'the placeholder is gone; this is a permanent 308')
 })
 
 test('/legal/privacy and /legal/terms forward to the current pages (#269 interim)', () => {

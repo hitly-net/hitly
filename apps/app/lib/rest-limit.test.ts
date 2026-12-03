@@ -81,6 +81,8 @@ describe('default-limit pins (M2)', () => {
     assert.equal(mod.INVITE_WINDOW_MS, 60_000)
     assert.equal(mod.FAILED_AUTH_LIMIT, 60)
     assert.equal(mod.FAILED_AUTH_WINDOW_MS, 60_000)
+    assert.equal(mod.OAUTH_REGISTER_LIMIT, 10)
+    assert.equal(mod.OAUTH_REGISTER_WINDOW_MS, 3_600_000)
     const ingest = await import('./ingest-route')
     assert.equal(ingest.INGEST_LIMIT, 120)
     assert.equal(ingest.INGEST_WINDOW_MS, 60_000)

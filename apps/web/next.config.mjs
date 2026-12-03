@@ -23,6 +23,19 @@ export const WEB_REDIRECTS = [
   { source: '/legal/terms', destination: '/terms', permanent: false },
 ]
 
+/**
+ * Next's app router matches paths case-sensitively, so an agent that follows
+ * the AGENTS.md convention (https://hitly.net/AGENTS.md) would 404 against the
+ * lowercase route folder. Rewrite the uppercase spelling onto the same handler
+ * instead of adding a case-variant route folder, which collides with
+ * app/agents.md on case-insensitive filesystems. /AGENTS.txt is covered too:
+ * the guide is served identically at /agents.txt.
+ */
+export const WEB_REWRITES = [
+  { source: '/AGENTS.md', destination: '/agents.md' },
+  { source: '/AGENTS.txt', destination: '/agents.txt' },
+]
+
 /** @type {import('next').NextConfig} */
 const config = {
   reactStrictMode: true,
@@ -30,6 +43,7 @@ const config = {
   transpilePackages: ['@hitly/core', '@hitly/ui', 'mermaid'],
   agentRules: false,
   redirects: async () => WEB_REDIRECTS.map((r) => ({ ...r })),
+  rewrites: async () => WEB_REWRITES.map((r) => ({ ...r })),
 }
 
 export default withMDX(config)
