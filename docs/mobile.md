@@ -35,6 +35,8 @@ Expo Router file-based routes. Tabs are Home and Inbox. A **system bar** at the 
 ```
 (auth)
   InstanceGate → HostedUrlForm → LoginScreen → SignupScreen
+    // Every signed-out launch starts at InstanceGate; a stored host only
+    // pre-selects the server for Add account and deep links (hitly#276)
 (tabs)
   HomeScreen | InboxListScreen
 workspace
@@ -73,9 +75,13 @@ There is no in-app edition toggle on the web — Cloud vs OSS is package presenc
 - **HITLy Cloud** — lock `baseUrl` to `https://cloud.hitly.net`.
 - **Hosted** — user enters origin (normalize `https://`, strip trailing slash). Probe `GET /api/v1/health`. Persist `{ baseUrl, label }` in SecureStore.
 
+The instance an earlier launch left in `hitly.instance` is the **sign-in** host, not a session: a cold start with no active token opens this chooser so the reviewer picks Cloud or a hosted instance again (hitly#276). The remembered host is what **Add account** (`/(auth)?mode=add`) and deep links sign in against. The chooser carries the current brand tile — the same H-and-check mark as the drawer header and the app icon — never the retired "HUMAN in the LOOP" lockup.
+
 ### Login
 
 Email + password against `{baseUrl}/api/auth/sign-in/email` (Better Auth). The JSON body includes `token`. Store it in SecureStore and send `Authorization: Bearer <token>` on reviewer APIs.
+
+The screen names the host it signs in to (the instance label) and offers **Use a different server** back to the chooser, so a deep link that landed on a stale host is never a dead end (hitly#276). In add-account mode the link is replaced by **Cancel**.
 
 The server enables Better Auth’s `bearer()` plugin so native clients do not depend on a cookie jar. Also send `x-hitly-workspace-id` after the user picks a workspace (web still uses the `hitly-workspace-id` cookie).
 
@@ -99,7 +105,7 @@ Workspace scope resolution (web cookie, `x-hitly-workspace-id` header, or no sel
 apps/mobile/
   app/
     _layout.tsx                    RootProviders
-    index.tsx                      Redirect by session
+    index.tsx                      Redirect: live session → tabs, otherwise (auth)
     (auth)/
       _layout.tsx
       index.tsx                    InstanceGate
