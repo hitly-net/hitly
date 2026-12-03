@@ -19,14 +19,17 @@ function link(path: string): string {
   return `[${url}](${url})`
 }
 
-/** The integrations that ship today, in docs order. */
-const INTEGRATIONS: ReadonlyArray<readonly [name: string, docsPath: string, sourcePath?: string]> = [
+/** The integrations that ship today, in docs order. No `sourcePath` means the
+ *  integration is the protocol itself, with `protocolOnly` naming which one. */
+const INTEGRATIONS: ReadonlyArray<
+  readonly [name: string, docsPath: string, sourcePath?: string, protocolOnly?: string]
+> = [
   ['Mastra', '/integrations/mastra', 'packages/plugin-mastra'],
   ['Mastra Factory', '/integrations/mastra-factory', 'packages/mastra-factory-plugin'],
   ['Hermes', '/integrations/hermes', 'packages/plugin-hermes'],
-  ['Grok Bot (MCP)', '/integrations/grok-bot'],
-  ['HTTP (any framework)', '/integrations/http'],
-  ['n8n', '/integrations/n8n'],
+  ['Grok Bot (MCP)', '/integrations/grok-bot', undefined, 'MCP'],
+  ['HTTP (any framework)', '/integrations/http', 'packages/plugin-http'],
+  ['n8n', '/integrations/n8n', undefined, 'HTTP'],
   ['LangGraph', '/integrations/langgraph', 'packages/plugin-langgraph'],
   ['Temporal', '/integrations/temporal', 'packages/plugin-temporal'],
 ]
@@ -57,8 +60,9 @@ export function buildAgentsMarkdown(): string {
     '  `hitly.mcp`. Discovery: the MCP endpoint publishes',
     '  `/.well-known/oauth-protected-resource` naming that authorization server, which',
     '  publishes `/.well-known/oauth-authorization-server` with the authorize, token and',
-    '  revoke endpoints. Use it when the connector supports OAuth and you do not want a',
-    '  pasted key.',
+    '  revoke endpoints. OAuth works today for pre-registered clients — Grok Bot ships as',
+    '  one. Dynamic client registration for other MCP clients is coming; until then, use',
+    '  the project API key above.',
     '- Grok Bot: connect as a custom MCP connector with client ID `grok-bot`, either',
     '  signed in with your HITLy account (OAuth) or with the key in the header:',
     '',
@@ -191,11 +195,11 @@ export function buildAgentsMarkdown(): string {
     '',
     '| Integration | Docs | Source |',
     '| --- | --- | --- |',
-    ...INTEGRATIONS.map(([name, docsPath, sourcePath]) => {
+    ...INTEGRATIONS.map(([name, docsPath, sourcePath, protocolOnly]) => {
       const source = sourcePath
         ? `[${sourcePath}](${REPO_URL}/tree/main/${sourcePath})`
-        : 'protocol only (MCP or HTTP)'
-      return `| [${name}](${SITE_URL}${docsPath}) | ${source} |`
+        : `protocol only (${protocolOnly})`
+      return `| ${name} | [docs](${SITE_URL}${docsPath}) | ${source} |`
     }),
     '',
     'The card a reviewer sees is defined by the [envelope](' +

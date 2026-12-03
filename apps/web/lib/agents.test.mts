@@ -122,6 +122,11 @@ test('agents guide documents MCP connect with OAuth, scope and the Grok Bot clie
   assert.match(body, /hitly\.mcp/, 'missing the hitly.mcp scope')
   assert.match(body, /PKCE/, 'OAuth must be described as PKCE')
   assert.match(body, /client ID `grok-bot`/, 'missing the Grok Bot client ID')
+  // Dynamic client registration ships default-off (hitly-net/hitly-cloud#89), so the
+  // guide must not imply any OAuth-capable client can sign in today.
+  assert.match(body, /pre-registered/, 'OAuth must be scoped to pre-registered clients')
+  assert.match(body, /Dynamic client registration[\s\S]{0,80}is coming/, 'must say DCR is coming, not here')
+  assert.doesNotMatch(body, /most (spec-compliant )?(MCP )?clients/, 'must not claim OAuth works for most clients')
 })
 
 test('agents guide documents HTTP connect with key, ingest, and callback or poll', async () => {
@@ -165,8 +170,23 @@ test('agents guide lists only shipped integrations and no unpublished npm instal
   const body = await bodyOf(agentsMd())
   assert.match(body, /do not run `npm install/, 'guide must tell agents not to npm install @hitly packages')
   for (const name of ['Mastra', 'Mastra Factory', 'Hermes', 'Grok Bot', 'HTTP', 'n8n', 'LangGraph', 'Temporal']) {
-    assert.match(body, new RegExp(`\\[${name}[^\\]]*\\]\\(${SITE_URL}/integrations/`), `missing integration link: ${name}`)
+    assert.match(body, new RegExp(`^\\| ${name}[^|]*\\| \\[docs\\]\\(${SITE_URL}/integrations/`, 'm'), `missing integration row: ${name}`)
   }
+  assert.match(
+    body,
+    /\| HTTP[^|]*\| \[docs\]\(.*\) \| \[packages\/plugin-http\]\(https:\/\/github\.com\/hitly-net\/hitly\/tree\/main\/packages\/plugin-http\) \|/,
+    'HTTP must be listed with its packages/plugin-http source',
+  )
+})
+
+test('the agents guide integrations table is well formed', async () => {
+  const body = await bodyOf(agentsMd())
+  const rows = body.split('\n').filter((line) => line.startsWith('| '))
+  assert.ok(rows.length >= 10, `expected a header, a separator and eight rows, found ${rows.length}`)
+  for (const row of rows) {
+    assert.match(row, /^\|[^|]+\|[^|]+\|[^|]+\|$/, `row does not have the three table columns: ${row}`)
+  }
+  assert.deepEqual(rows[0], '| Integration | Docs | Source |', 'unexpected table header')
 })
 
 test('agents guide states the rules an agent must follow', async () => {
