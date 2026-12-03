@@ -11,7 +11,7 @@ it.
 
 Current release: **v0.9.0** — [release notes](https://github.com/hitly-net/hitly/releases/tag/v0.9.0).
 HITLy™ Cloud is open for sign-up at [cloud.hitly.net/signup](https://cloud.hitly.net/signup); the self-hosted
-app is Apache-2.0 (see [Self-host](/self-host)).
+app is Apache-2.0 (see [Self-host](/docs/self-host)).
 
 ## Android APK
 
@@ -28,6 +28,9 @@ store, no store account: download the APK, verify it, sideload it.
    `OK` means the bytes you have match what we published. Anything else: delete the file, do not install it.
 3. Enable installing from unknown sources for your file manager on the device, open the APK, install.
 
+The APK is built for 64-bit ABIs only: `arm64-v8a` for phones and tablets, `x86_64` for
+emulators. There is no 32-bit ARM build, so it will not install on a 32-bit-only device.
+
 The app then asks for a server URL: your own instance, or [cloud.hitly.net](https://cloud.hitly.net) for
 HITLy™ Cloud. The [Android build guide](https://github.com/hitly-net/hitly/blob/main/docs/android-apk-build.md)
 covers how the APK is built and signed — including by you, from source, if you would rather not take our build.
@@ -36,7 +39,7 @@ covers how the APK is built and signed — including by you, from source, if you
 
 iOS is not a release asset. Build it from source with `scripts/build-ios.sh` and follow the
 [iOS build guide](https://github.com/hitly-net/hitly/blob/main/docs/ios-build.md); installing on a device needs
-an Apple developer account. See [Mobile](/mobile) for what the app does.
+an Apple developer account. See [Mobile](/docs/mobile) for what the app does.
 
 ## What the version numbers mean
 
