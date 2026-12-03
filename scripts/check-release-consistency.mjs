@@ -18,11 +18,15 @@
  *    …) must not come back to the prose we publish: READMEs, docs, integrations,
  *    the llms.txt sources, and the agent skills. Dated archives (`docs/news/**`)
  *    keep what they said at the time, and legal copy is legal copy.
+ * 4. **Public version claims.** The README status line and the releases docs page
+ *    name the product version to readers, so they must say the same number as the
+ *    code — a stale "Current release" is worse than none.
  *
  * The changelog must carry a section for the product version, so a version bump
  * without a release entry fails here rather than at release time.
  *
- * Exit code is non-zero with a list of failures.
+ * Exit code is non-zero with a list of failures. `--root <dir>` checks another
+ * tree, which is what the negative tests in the web test suite use.
  */
 
 import { execFileSync } from 'node:child_process'
@@ -30,7 +34,11 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+const rootFlag = process.argv.indexOf('--root')
+const ROOT =
+  rootFlag !== -1 && process.argv[rootFlag + 1]
+    ? process.argv[rootFlag + 1]
+    : join(dirname(fileURLToPath(import.meta.url)), '..')
 
 const failures = []
 const ok = (message) => console.log(`  ok   ${message}`)
@@ -115,12 +123,26 @@ function checkTag(version) {
     fail(`tag ${tag} is not a product release tag (expected vX.Y.Z)`)
     return
   }
+  // `docs/release.md` tags with `git tag -a`, so the release tag carries a
+  // message and a tagger. A lightweight tag at HEAD is someone tagging locally.
+  let tagType = ''
+  try {
+    tagType = execFileSync('git', ['cat-file', '-t', tag], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim()
+  } catch {
+    fail(`tag ${tag} cannot be inspected with git cat-file`)
+    return
+  }
+  if (tagType !== 'tag') fail(`tag ${tag} is lightweight; release tags are annotated (git tag -a)`)
   if (version === null) {
     fail(`tag ${tag} cannot be checked: product versions disagree or are missing`)
     return
   }
   if (tag !== `v${version}`) fail(`tag ${tag} does not match the product version v${version}`)
-  else ok(`tag ${tag} matches the product version`)
+  else if (tagType === 'tag') ok(`tag ${tag} matches the product version`)
 }
 
 function checkChangelog(version) {
@@ -135,6 +157,34 @@ function checkChangelog(version) {
   const heading = new RegExp(`^## v?${version.replace(/\./g, '\\.')}\\b`, 'm')
   if (!heading.test(body)) fail(`CHANGELOG.md has no section for v${version}`)
   else ok(`CHANGELOG.md documents v${version}`)
+}
+
+/**
+ * The two places that tell a reader which version is current. Both are prose, so
+ * nothing else ties them to the code and they are exactly what goes stale after
+ * a bump.
+ */
+function checkPublicVersionClaims(version) {
+  if (version === null) return
+  const pins = [
+    { where: 'README.md', text: `v${version}`, why: 'the status line must name the current version' },
+    {
+      where: 'apps/web/content/docs/releases.mdx',
+      text: `releases/tag/v${version}`,
+      why: 'the releases page must link the current tag',
+    },
+  ]
+  for (const { where, text, why } of pins) {
+    let body
+    try {
+      body = read(where)
+    } catch {
+      fail(`${where} is missing or unreadable`)
+      continue
+    }
+    if (!body.includes(text)) fail(`${where} does not mention ${text} — ${why}`)
+    else ok(`${where} names ${text}`)
+  }
 }
 
 // ------------------------------------------------------------ status words --
@@ -205,6 +255,7 @@ console.log('release consistency')
 const version = checkVersions()
 checkTag(version)
 checkChangelog(version)
+checkPublicVersionClaims(version)
 checkWording()
 
 if (failures.length > 0) {
