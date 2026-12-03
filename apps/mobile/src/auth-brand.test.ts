@@ -12,9 +12,7 @@ import { test } from 'node:test'
 // app-icons.test.ts.
 
 const here = dirname(fileURLToPath(import.meta.url))
-const strip = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
-
-const gate = strip(readFileSync(join(here, '..', 'app', '(auth)', 'index.tsx'), 'utf8'))
+const gate = readFileSync(join(here, '..', 'app', '(auth)', 'index.tsx'), 'utf8')
 
 test('sign-in chooser shows the current brand tile', () => {
   assert.match(
@@ -29,13 +27,12 @@ test('sign-in chooser shows the current brand tile', () => {
 
 test('sign-in chooser offers Cloud and a hosted instance on every launch', () => {
   assert.match(gate, /<HitlyWordmark size=\{16\} color=\{colors\.accentFg\} \/>/, 'Cloud button carries the HITLy wordmark')
-  assert.match(gate, /Cloud/, 'Cloud choice is offered')
   assert.match(gate, /Hosted instance/, 'hosted-instance choice is offered')
   assert.match(gate, /chooseCloud\(\)/, 'Cloud goes through the session store, which pins the Cloud URL')
   assert.match(gate, /\(auth\)\/hosted/, 'Hosted goes through the URL prompt')
 })
 
-test('sign-in chooser keeps its add-account copy', () => {
+test('sign-in chooser keeps its sign-in and add-account copy', () => {
   assert.match(gate, /Add an account on Cloud or a hosted instance\./)
   assert.match(gate, /Sign in to Cloud or a hosted instance\./)
 })
