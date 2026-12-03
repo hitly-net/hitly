@@ -66,6 +66,16 @@ export default function LoginScreen() {
           Create an account
         </Link>
       ) : null}
+
+      {/* Deep links (push, approval links) land here on whatever host storage
+          remembers, so signing in must never be a dead end on the wrong server.
+          In add-account mode Cancel already leaves this screen. (hitly#276) */}
+      {!adding ? (
+        <Link href="/(auth)" style={styles.link}>
+          Use a different server
+        </Link>
+      ) : null}
+
       {adding ? (
         <Pressable style={styles.cancel} onPress={() => router.replace('/(tabs)')}>
           <Text style={styles.cancelLabel}>Cancel</Text>

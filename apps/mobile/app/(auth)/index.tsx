@@ -2,7 +2,7 @@ import { Pressable, Text, View, StyleSheet } from 'react-native'
 import { useRouter, useLocalSearchParams } from 'expo-router'
 import { colors } from '../../src/theme'
 import { useSession } from '../../src/providers/SessionProvider'
-import { HitlyMark, HitlyWordmark } from '../../src/components/brand/HitlyBrand'
+import { HitlyBrandTile, HitlyWordmark } from '../../src/components/brand/HitlyBrand'
 
 export default function InstanceGate() {
   const router = useRouter()
@@ -15,7 +15,7 @@ export default function InstanceGate() {
   return (
     <View style={styles.screen}>
       <View style={styles.mark}>
-        <HitlyMark size={96} />
+        <HitlyBrandTile size={96} />
       </View>
       <Text style={styles.sub}>{adding ? 'Add an account on Cloud or a hosted instance.' : 'Sign in to Cloud or a hosted instance.'}</Text>
       <Pressable

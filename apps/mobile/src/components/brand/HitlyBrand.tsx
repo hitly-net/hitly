@@ -1,4 +1,4 @@
-import { Image, Text, View, StyleSheet } from 'react-native'
+import { Image, Text } from 'react-native'
 import { colors } from '../../theme'
 
 export function HitlyWordmark({
@@ -37,67 +37,3 @@ export function HitlyBrandTile({ size = 48 }: { size?: number }) {
     />
   )
 }
-
-/** Square lockup: HUMAN / in the / LOOP. */
-export function HitlyMark({ size = 72 }: { size?: number }) {
-  return (
-    <View
-      accessibilityLabel="HITLy"
-      style={[
-        styles.mark,
-        {
-          width: size,
-          height: size,
-          borderRadius: size * 0.18,
-          paddingHorizontal: size * 0.08,
-        },
-      ]}
-    >
-      <Text
-        style={{
-          color: colors.accentFg,
-          fontSize: size * 0.175,
-          fontWeight: '800',
-          letterSpacing: size * -0.012,
-          textAlign: 'center',
-          includeFontPadding: false,
-        }}
-      >
-        HUMAN
-      </Text>
-      <Text
-        style={{
-          color: colors.accentFg,
-          fontSize: size * 0.12,
-          fontStyle: 'italic',
-          fontWeight: '500',
-          textAlign: 'center',
-          marginVertical: size * 0.03,
-          includeFontPadding: false,
-        }}
-      >
-        in the
-      </Text>
-      <Text
-        style={{
-          color: colors.accentFg,
-          fontSize: size * 0.24,
-          fontWeight: '800',
-          letterSpacing: size * 0.01,
-          textAlign: 'center',
-          includeFontPadding: false,
-        }}
-      >
-        LOOP
-      </Text>
-    </View>
-  )
-}
-
-const styles = StyleSheet.create({
-  mark: {
-    backgroundColor: colors.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-})
