@@ -10,6 +10,19 @@ const { source, integrationsSource } = await import('@/lib/source')
 
 const BANNED = [/cloud-test\.hitly\.net/, /\b10\.\d+\.\d+\.\d+\b/, /\b192\.168\.\d+\.\d+\b/, /\b172\.(1[6-9]|2\d|3[01])\.\d+\.\d+\b/]
 
+// The staff-only area is not part of the product customers use, so it must
+// never surface in anything an agent or crawler reads: neither its paths,
+// its role names, nor the configuration that populates them. Patterns are
+// anchored so ordinary prose such as "owner/admin" does not trip them.
+const ADMIN_BANNED = [
+  /(^|[\s(`"'=])\/admin(\/|\b)/m,
+  /hitly\.net\/admin/,
+  /\bstaff role/i,
+  /\badmin console\b/i,
+  /\bstaff_(admin|viewer)\b/,
+  /\bHITLY_ADMIN_/,
+]
+
 async function bodyOf(responsePromise: Response | Promise<Response>) {
   const response = await responsePromise
   assert.equal(response.status, 200)
@@ -54,6 +67,18 @@ test('llms output exposes no internal hosts or private IPs', async () => {
   const bodies = [await bodyOf(llmsTxt()), await bodyOf(llmsFullTxt())]
   for (const body of bodies) {
     for (const pattern of BANNED) assert.ok(!pattern.test(body), `forbidden match: ${pattern}`)
+  }
+})
+
+test('llms output exposes nothing about the staff-only area', async () => {
+  const bodies = [await bodyOf(llmsTxt()), await bodyOf(llmsFullTxt())]
+  for (const body of bodies) {
+    for (const pattern of ADMIN_BANNED) assert.ok(!pattern.test(body), `forbidden staff match: ${pattern}`)
+  }
+  // The index is source-driven, so a staff page would have to be absent from
+  // the docs source itself — assert that, not just the rendering.
+  for (const page of [...source.getPages(), ...integrationsSource.getPages()]) {
+    assert.ok(!/^\/admin(\/|$)/.test(page.url), `docs source exposes ${page.url}`)
   }
 })
 

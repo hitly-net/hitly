@@ -8,6 +8,17 @@ const { GET: agentsTxt } = await import('@/app/agents.txt/route.ts')
 
 const BANNED = [/cloud-test\.hitly\.net/, /\b10\.\d+\.\d+\.\d+\b/, /\b192\.168\.\d+\.\d+\b/, /\b172\.(1[6-9]|2\d|3[01])\.\d+\.\d+\b/]
 
+// Same rule as the llms guide: the staff-only area must not appear in what
+// agents are pointed at. Anchored so prose like "owner/admin" stays clean.
+const ADMIN_BANNED = [
+  /(^|[\s(`"'=])\/admin(\/|\b)/m,
+  /hitly\.net\/admin/,
+  /\bstaff role/i,
+  /\badmin console\b/i,
+  /\bstaff_(admin|viewer)\b/,
+  /\bHITLY_ADMIN_/,
+]
+
 async function bodyOf(response: Response) {
   assert.equal(response.status, 200)
   assert.match(response.headers.get('content-type') ?? '', /^text\/markdown/)
