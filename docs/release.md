@@ -11,7 +11,7 @@ The product version is a single number shared by seven places: the root, `apps/a
 `apps/mobile/app.json`, and `SERVER_VERSION` in `apps/mcp/src/server.ts`. `yarn
 check:release` checks all of them, requires a `## v<version>` section in
 [`CHANGELOG.md`](../CHANGELOG.md), and refuses a tag that disagrees with the code.
-Run it first; CI runs it too.
+Run it first; the test suite runs it too, so a version that drifted fails CI.
 
 SDK packages (`@hitly/core`, `@hitly/plugin-*`) are versioned separately by
 Changesets and are not part of this runbook — see the `hitly-release` skill.

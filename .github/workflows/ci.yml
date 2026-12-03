@@ -35,7 +35,6 @@ jobs:
           node-version: 22
           cache: yarn
       - run: yarn install --frozen-lockfile
-      - run: yarn check:release
       - run: yarn db:migrate
         env:
           DATABASE_URL: postgres://hitly:ciPgVerify2026x@localhost:5432/hitly
