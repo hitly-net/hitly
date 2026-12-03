@@ -175,6 +175,21 @@ test('build script exists and is documented', () => {
   assert.match(docs, /sha256sum -c/)
 })
 
+test('the release runbook pins the steps that keep a release honest', () => {
+  const runbook = readFileSync(join(repoRoot, 'docs', 'release.md'), 'utf8')
+  // The changelog promises push, so the runbook has to make a push-less build fail.
+  assert.match(runbook, /GOOGLE_SERVICES_JSON/)
+  assert.match(runbook, /HITLY_ANDROID_REQUIRE_PUSH=1/)
+  // A machine pointed at the wrong keystore must not be able to publish.
+  assert.match(runbook, /HITLY_ANDROID_EXPECTED_CERT_SHA256/)
+  assert.match(runbook, /apksigner verify --print-certs/)
+  // Annotated tag, pushed before the Release exists.
+  assert.match(runbook, /git tag -a v0\.9\.0/)
+  assert.match(runbook, /git push origin v0\.9\.0/)
+  assert.match(runbook, /gh release create v0\.9\.0/)
+  assert.match(runbook, /64-bit/)
+})
+
 test('happy path: prebuild --clean, assembleRelease, verified APK with launcher resources', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
   const r = runScript(tmp, GOOD_APK_ENTRIES())
@@ -204,8 +219,7 @@ test('gate fails when the APK carries no launcher bitmaps', () => {
   const r = runScript(tmp, GOOD_APK_ENTRIES().filter((e) => !/mipmap-.*\/ic_launcher.*\.png$/.test(e)))
   assert.equal(r.status, 1)
   assert.match(r.stderr, /no launcher bitmaps/)
-  // A rejected build must not leave a publishable checksum behind.
-  assert.deepEqual(readdirNames(r.apkDir).filter((n) => n.endsWith('.sha256')), [])
+  assertNothingPublishable(r.apkDir)
 })
 
 test('gate fails when the adaptive icon XML is missing', () => {
@@ -213,6 +227,7 @@ test('gate fails when the adaptive icon XML is missing', () => {
   const r = runScript(tmp, GOOD_APK_ENTRIES().filter((e) => e !== 'res/mipmap-anydpi-v26/ic_launcher.xml'))
   assert.equal(r.status, 1)
   assert.match(r.stderr, /no adaptive icon/)
+  assertNothingPublishable(r.apkDir)
 })
 
 test('gate fails when the adaptive foreground layer is missing', () => {
@@ -220,6 +235,7 @@ test('gate fails when the adaptive foreground layer is missing', () => {
   const r = runScript(tmp, GOOD_APK_ENTRIES().filter((e) => !/ic_launcher_foreground\.png$/.test(e)))
   assert.equal(r.status, 1)
   assert.match(r.stderr, /no adaptive foreground layer/)
+  assertNothingPublishable(r.apkDir)
 })
 
 test('gate fails when the themed monochrome layer is missing', () => {
@@ -227,6 +243,7 @@ test('gate fails when the themed monochrome layer is missing', () => {
   const r = runScript(tmp, GOOD_APK_ENTRIES().filter((e) => !/ic_launcher_monochrome\.png$/.test(e)))
   assert.equal(r.status, 1)
   assert.match(r.stderr, /no themed monochrome layer/)
+  assertNothingPublishable(r.apkDir)
 })
 
 test('gate fails when the signer does not match the expected cert', () => {
@@ -236,6 +253,102 @@ test('gate fails when the signer does not match the expected cert', () => {
   })
   assert.equal(r.status, 1)
   assert.match(r.stderr, /does not match HITLY_ANDROID_EXPECTED_CERT_SHA256/)
+  assertNothingPublishable(r.apkDir)
+})
+
+// A release is published by copying whatever is in the output dir, so nothing
+// may survive a rejected build: not the APK, and above all not a checksum that
+// would pass against a different file.
+function assertNothingPublishable(dir: string) {
+  const left = readdirNames(dir).filter((n) => n.endsWith('.apk') || n.endsWith('.apk.sha256'))
+  assert.deepEqual(left, [], `rejected build left ${left.join(', ')} in the output dir`)
+}
+
+test('the checksum sidecar is sha256sum format and verifies from any directory', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
+  const r = runScript(tmp, GOOD_APK_ENTRIES())
+  assert.equal(r.status, 0, `script failed: ${r.stderr.slice(0, 600)}`)
+  const apk = readdirNames(r.apkDir).find((n) => n.endsWith('.apk'))
+  assert.ok(apk)
+  const sidecar = readFileSync(join(r.apkDir, `${apk}.sha256`), 'utf8')
+  // Bare basename, two spaces, no leading path — what `sha256sum` itself writes,
+  // and the only form that survives being downloaded next to the APK.
+  assert.match(sidecar, /^[0-9a-f]{64} {2}[^\s/\\]+\.apk\n$/)
+  const downloadDir = join(tmp, 'download')
+  mkdirSync(downloadDir)
+  for (const name of [apk, `${apk}.sha256`]) {
+    writeFileSync(join(downloadDir, name), readFileSync(join(r.apkDir, name)))
+  }
+  const check = spawnSync('sha256sum', ['-c', `${apk}.sha256`], { cwd: downloadDir, encoding: 'utf8' })
+  assert.equal(check.status, 0, `verification failed away from the build dir: ${check.stdout}${check.stderr}`)
+  assert.match(check.stdout, /OK/)
+  // A tampered APK must not verify.
+  writeFileSync(join(downloadDir, apk), 'tampered')
+  const tampered = spawnSync('sha256sum', ['-c', `${apk}.sha256`], { cwd: downloadDir, encoding: 'utf8' })
+  assert.equal(tampered.status, 1, 'a modified APK must fail checksum verification')
+})
+
+test('a previous build is cleared from the output dir before building', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
+  const staleApk = join(tmp, 'out', 'hitly-0.0.1-00000000.apk')
+  mkdirSync(join(tmp, 'out'), { recursive: true })
+  writeFileSync(staleApk, 'an APK from some earlier release')
+  writeFileSync(`${staleApk}.sha256`, `${'0'.repeat(64)}  hitly-0.0.1-00000000.apk\n`)
+  const r = runScript(tmp, GOOD_APK_ENTRIES())
+  assert.equal(r.status, 0, `script failed: ${r.stderr.slice(0, 600)}`)
+  const produced = readdirNames(r.apkDir)
+  assert.ok(!produced.includes('hitly-0.0.1-00000000.apk'), 'the stale APK survived the build')
+  assert.ok(!produced.includes('hitly-0.0.1-00000000.apk.sha256'), 'the stale checksum survived the build')
+  assert.equal(produced.length, 2, `expected only this build's pair, got ${produced.join(', ')}`)
+})
+
+test('the build is skipped when push is required and no Firebase config is given', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
+  const r = runScript(tmp, GOOD_APK_ENTRIES(), {
+    HITLY_ANDROID_REQUIRE_PUSH: '1',
+    GOOGLE_SERVICES_JSON: '',
+  })
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /push is required \(HITLY_ANDROID_REQUIRE_PUSH=1\)/)
+  assertNothingPublishable(r.apkDir)
+  // Failing before the toolchain runs is the point: no half-build, no wasted gradle.
+  assert.doesNotMatch(r.log, /assembleRelease/)
+})
+
+test('the build is skipped when the required Firebase config cannot be read or parsed', () => {
+  const missingTmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
+  const missing = runScript(missingTmp, GOOD_APK_ENTRIES(), {
+    HITLY_ANDROID_REQUIRE_PUSH: '1',
+    GOOGLE_SERVICES_JSON: join(missingTmp, 'nope', 'google-services.json'),
+  })
+  assert.equal(missing.status, 1)
+  assert.match(missing.stderr, /GOOGLE_SERVICES_JSON is not readable/)
+  assertNothingPublishable(missing.apkDir)
+
+  const badTmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
+  const bad = join(badTmp, 'google-services.json')
+  writeFileSync(bad, '{not json')
+  const r = runScript(badTmp, GOOD_APK_ENTRIES(), {
+    HITLY_ANDROID_REQUIRE_PUSH: '1',
+    GOOGLE_SERVICES_JSON: bad,
+  })
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /not valid JSON/)
+  assertNothingPublishable(r.apkDir)
+})
+
+test('with a Firebase config the build ships push', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
+  const gs = join(tmp, 'google-services.json')
+  writeFileSync(gs, JSON.stringify({ project_info: { project_id: 'hitly-mobile' } }))
+  const r = runScript(tmp, GOOD_APK_ENTRIES(), {
+    HITLY_ANDROID_REQUIRE_PUSH: '1',
+    GOOGLE_SERVICES_JSON: gs,
+  })
+  assert.equal(r.status, 0, `script failed: ${r.stderr.slice(0, 600)}`)
+  assert.match(r.stdout, /FCM config:.*google-services\.json staged/)
+  assert.ok(existsSync(join(tmp, 'repo', 'apps', 'mobile', 'google-services.json')))
+  assert.ok(existsSync(join(tmp, 'repo', 'apps', 'mobile', 'android', 'app', 'google-services.json')))
 })
 
 function GOOD_APK_ENTRIES(): string[] {

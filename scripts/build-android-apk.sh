@@ -84,6 +84,11 @@ SHA="$(git rev-parse --short=8 HEAD)"
 VERSION_CODE="${HITLY_ANDROID_VERSION_CODE:-$(git rev-list --count HEAD)}"
 VERSION_NAME="$(node -p "require('$MOBILE/app.json').expo.version")"
 echo "==> HITLy Android $VERSION_NAME ($VERSION_CODE) @ $SHA, ABIs $ABIS"
+# Anything publishable left in the output dir by an earlier run is the thing that
+# ends up uploaded to a release by mistake, so clear it before building. That way
+# a build which fails at any gate below leaves an output dir with nothing in it.
+mkdir -p "$OUT_DIR"
+find "$OUT_DIR" -maxdepth 1 -type f \( -name '*.apk' -o -name '*.apk.sha256' \) -delete
 if [[ "$HAVE_GOOGLE_SERVICES" == 1 ]]; then
   stage_google_services "$GS_STAGED"
   echo "==> google-services.json staged at $GS_STAGED (gitignored, not committed)"
@@ -140,13 +145,14 @@ JS
 
 APK_SRC=android/app/build/outputs/apk/release/app-release.apk
 [[ -f "$APK_SRC" ]] || die "release APK not produced"
-mkdir -p "$OUT_DIR"
 APK="$OUT_DIR/hitly-$VERSION_NAME-$SHA.apk"
-cp "$APK_SRC" "$APK"
 
+# Every gate below runs against gradle's own output, and the APK is only copied
+# into the release dir once all of them pass. A build that fails a gate therefore
+# leaves the output dir empty: nothing half-verified is left there to upload.
 APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
-"$APKSIGNER" verify "$APK"
-CERT="$("$APKSIGNER" verify --print-certs "$APK" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)"
+"$APKSIGNER" verify "$APK_SRC"
+CERT="$("$APKSIGNER" verify --print-certs "$APK_SRC" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)"
 if [[ -n "${HITLY_ANDROID_EXPECTED_CERT_SHA256:-}" ]]; then
   want="$(echo "$HITLY_ANDROID_EXPECTED_CERT_SHA256" | tr -d ':' | tr 'A-F' 'a-f')"
   [[ "$CERT" == "$want" ]] || die "signer $CERT does not match HITLY_ANDROID_EXPECTED_CERT_SHA256"
@@ -156,7 +162,7 @@ fi
 # stock Android robot because prebuild's icon generation silently produced
 # nothing. Fail the build unless the brand artwork is actually inside the APK.
 command -v unzip >/dev/null 2>&1 || die "unzip is required to verify launcher resources"
-APK_ENTRIES="$(unzip -Z1 "$APK" || true)"
+APK_ENTRIES="$(unzip -Z1 "$APK_SRC" || true)"
 echo "$APK_ENTRIES" | grep -Eq '^res/mipmap-[^/]+/ic_launcher(_round)?\.(png|webp)$' \
   || die "APK has no launcher bitmaps (res/mipmap-*/ic_launcher.png); expo prebuild icon generation failed"
 echo "$APK_ENTRIES" | grep -Eq '^res/mipmap-anydpi-v26/ic_launcher\.xml$' \
@@ -165,6 +171,9 @@ echo "$APK_ENTRIES" | grep -Eq '^res/drawable-[^/]+/ic_launcher_foreground\.png$
   || die "APK has no adaptive foreground layer (res/drawable-*/ic_launcher_foreground.png)"
 echo "$APK_ENTRIES" | grep -Eq '^res/drawable-[^/]+/ic_launcher_monochrome\.png$' \
   || die "APK has no themed monochrome layer (res/drawable-*/ic_launcher_monochrome.png)"
+
+mkdir -p "$OUT_DIR"
+cp "$APK_SRC" "$APK"
 
 # Checksum sidecar, written last so a failed gate above never leaves a
 # publishable pair behind. `sha256sum -c` format with a bare basename, so the

@@ -46,21 +46,44 @@ From the tagged commit. Signing material comes from the environment described in
 [Build the Android APK](android-apk-build.md); pin the expected signing certificate
 so a misconfigured machine cannot publish an APK signed with the wrong key.
 
+Get the certificate fingerprint once, from the keystore, and keep it. The build
+compares the signer against it and stops if the machine is pointed at another key:
+
+```bash
+# Placeholder — fill in the SHA-256 your keystore prints, and put the same value
+# in HITLY_ANDROID_EXPECTED_CERT_SHA256 below.
+"$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs some-previous-release.apk
+# Certificate SHA-256 digest: <64 hex — this is the value>
+```
+
+The changelog promises push, so a release build must fail rather than ship an APK
+with no Firebase config: pass the `google-services.json` from the mobile project's
+Firebase app and require it.
+
 ```bash
 export HITLY_ANDROID_KEYSTORE_FILE=~/secrets/hitly-release.jks
 export HITLY_ANDROID_KEYSTORE_PASSWORD=…
 export HITLY_ANDROID_KEY_ALIAS=…
 export HITLY_ANDROID_KEY_PASSWORD=…
-export HITLY_ANDROID_EXPECTED_CERT_SHA256=…   # the release cert fingerprint
+export HITLY_ANDROID_EXPECTED_CERT_SHA256=<64 hex from apksigner above>
+export GOOGLE_SERVICES_JSON=~/secrets/mobile/google-services.json
+export HITLY_ANDROID_REQUIRE_PUSH=1
 export JAVA_HOME=… ANDROID_HOME=…
 
 git checkout v0.9.0
 scripts/build-android-apk.sh
 ```
 
-That leaves `apps/mobile/dist-android/hitly-0.9.0-<sha8>.apk` and
-`hitly-0.9.0-<sha8>.apk.sha256` in place, after the signature check, the
+The script clears any `*.apk` / `*.apk.sha256` left in `apps/mobile/dist-android/`
+before building, so a previous release's file cannot be uploaded by mistake. It
+stops before gradle if `GOOGLE_SERVICES_JSON` is missing or unreadable while push
+is required. What it leaves behind — `hitly-0.9.0-<sha8>.apk` and
+`hitly-0.9.0-<sha8>.apk.sha256` — is the pair that passed the signature check, the
 launcher-resource gate, and the checksum sidecar.
+
+Both are built for 64-bit ABIs only (`arm64-v8a` for phones, `x86_64` for
+emulators). There is no 32-bit ARM build, so the APK will not install on a
+32-bit-only device.
 
 ## 4. Publish the GitHub Release
 

@@ -60,10 +60,13 @@ GOOGLE_SERVICES_JSON=~/secrets/hitly-firebase/google-services.json \
   scripts/build-android-apk.sh
 ```
 
-Steps the script runs: `yarn install --frozen-lockfile`, stage `google-services.json`
-when provided, `expo prebuild -p android --clean`, restage the file in the generated
+Steps the script runs: clear any stale `*.apk` / `*.apk.sha256` from the output dir,
+`yarn install --frozen-lockfile`, stage `google-services.json` when provided,
+`expo prebuild -p android --clean`, restage the file in the generated
 `android/` tree, patch the generated `android/app/build.gradle` (release signing from
-env, `versionCode`), set `reactNativeArchitectures` (default `arm64-v8a,x86_64`),
+env, `versionCode`), set `reactNativeArchitectures` (default `arm64-v8a,x86_64` —
+64-bit only, so there is no 32-bit ARM APK and the build will not install on a
+32-bit-only device),
 `./gradlew assembleRelease`, then `apksigner verify` and the launcher-resource gate
 below.
 
