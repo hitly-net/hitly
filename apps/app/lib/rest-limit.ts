@@ -15,6 +15,10 @@
  *   mcp-verify    600/min — HITLy MCP edge → /api/v1/mcp/verify-token calls,
  *                            keyed by the authenticated caller address, never
  *                            by the presented (rotatable) token
+ *   oauth-register 10/hour — RFC 7591 dynamic client registrations at
+ *                            /api/v1/oauth/register, keyed by client ADDRESS
+ *                            only (every registration field is self-declared,
+ *                            so rotating client data cannot mint budgets)
  *
  * The unauthenticated /api/v1/health probe is deliberately NOT limited at
  * all (monitoring must never be throttled and must not write to the DB).
@@ -45,12 +49,14 @@ export const FAILED_AUTH_LIMIT = 60
 export const FAILED_AUTH_WINDOW_MS = 60_000
 export const MCP_VERIFY_LIMIT = 600
 export const MCP_VERIFY_WINDOW_MS = 60_000
+export const OAUTH_REGISTER_LIMIT = 10
+export const OAUTH_REGISTER_WINDOW_MS = 3_600_000
 
 export function restLimitedLog(kind: RestLimitKind): string {
   return `[hitly rest] Request refused: too many requests (${kind}).`
 }
 
-export type RestLimitKind = 'read' | 'write' | 'invite' | 'failed-auth' | 'mcp-verify'
+export type RestLimitKind = 'read' | 'write' | 'invite' | 'failed-auth' | 'mcp-verify' | 'oauth-register'
 
 const acquirers: Record<RestLimitKind, (subject: string) => Promise<RateLimitDecision>> = {
   read: createRateAcquire('rest-read', { limit: REST_READ_LIMIT, windowMs: REST_READ_WINDOW_MS }),
@@ -61,6 +67,10 @@ const acquirers: Record<RestLimitKind, (subject: string) => Promise<RateLimitDec
   // authenticated caller (address behind the shared secret), never by the
   // presented token — rotating throwaway tokens cannot mint fresh budgets.
   'mcp-verify': createRateAcquire('mcp-verify', { limit: MCP_VERIFY_LIMIT, windowMs: MCP_VERIFY_WINDOW_MS }),
+  // /api/v1/oauth/register (RFC 7591 dynamic client registration): keyed by
+  // the client address only — registration metadata is self-declared, so it
+  // can never key a budget.
+  'oauth-register': createRateAcquire('oauth-register', { limit: OAUTH_REGISTER_LIMIT, windowMs: OAUTH_REGISTER_WINDOW_MS }),
 }
 
 export type RestLimitAcquire = (subject: string) => Promise<RateLimitDecision> | RateLimitDecision
