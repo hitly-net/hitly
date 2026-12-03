@@ -82,7 +82,7 @@ Deep links: `HITLY_MOBILE_APP_ID`, `HITLY_IOS_TEAM_ID`,
 
 ## Verified-email gate (`HITLY_REQUIRE_VERIFIED_EMAIL`)
 
-Defaults OFF (closed beta does not block); GA ships it ON. The value is
+Defaults OFF, so a fresh install accepts sign-ups without a verified email; set it ON to require one. The value is
 parsed by the same shared parser as the other boolean flags
 (`lib/boolean-flag.ts`): `1` / `true` / `yes` / `on` enable it, `0` /
 `false` / `off` disable it (compared after trim + lowercase, so `TRUE` or

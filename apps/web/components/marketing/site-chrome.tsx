@@ -93,6 +93,18 @@ export function SiteFooter() {
           >
             Log in
           </Link>
+          <a
+            href="https://github.com/hitly-net/hitly/blob/main/CHANGELOG.md"
+            className="hover:text-zinc-900 dark:hover:text-zinc-50"
+          >
+            Changelog
+          </a>
+          <a
+            href="https://github.com/hitly-net/hitly/releases"
+            className="hover:text-zinc-900 dark:hover:text-zinc-50"
+          >
+            Releases
+          </a>
           {LEGAL_FOOTER_LINKS.map((link) => (
             <Link
               key={link.href}

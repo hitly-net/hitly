@@ -1,0 +1,59 @@
+---
+title: Releases and versioning
+description: Where to get HITLy — tagged releases, the signed Android APK and its checksum — and what the version numbers promise.
+---
+
+HITLy ships from one repository, [hitly-net/hitly](https://github.com/hitly-net/hitly), on GitHub. Every tagged
+version has a [GitHub Release](https://github.com/hitly-net/hitly/releases) with release notes and the
+installable assets for that version. The [changelog](https://github.com/hitly-net/hitly/blob/main/CHANGELOG.md)
+in the repo root is the running history of what shipped; the release notes for a tag are that tag's section of
+it.
+
+Current release: **v0.9.0** — [release notes](https://github.com/hitly-net/hitly/releases/tag/v0.9.0).
+HITLy™ Cloud is open for sign-up at [cloud.hitly.net/signup](https://cloud.hitly.net/signup); the self-hosted
+app is Apache-2.0 (see [Self-host](/self-host)).
+
+## Android APK
+
+Each release carries a signed release APK built from that tag, plus a SHA-256 checksum file next to it. No app
+store, no store account: download the APK, verify it, sideload it.
+
+1. Download `hitly-<version>-<sha>.apk` and `hitly-<version>-<sha>.apk.sha256` from the release assets.
+2. Check the file against the checksum:
+
+   ```bash
+   sha256sum -c hitly-0.9.0-*.apk.sha256
+   ```
+
+   `OK` means the bytes you have match what we published. Anything else: delete the file, do not install it.
+3. Enable installing from unknown sources for your file manager on the device, open the APK, install.
+
+The app then asks for a server URL: your own instance, or [cloud.hitly.net](https://cloud.hitly.net) for
+HITLy™ Cloud. The [Android build guide](https://github.com/hitly-net/hitly/blob/main/docs/android-apk-build.md)
+covers how the APK is built and signed — including by you, from source, if you would rather not take our build.
+
+## iOS
+
+iOS is not a release asset. Build it from source with `scripts/build-ios.sh` and follow the
+[iOS build guide](https://github.com/hitly-net/hitly/blob/main/docs/ios-build.md); installing on a device needs
+an Apple developer account. See [Mobile](/mobile) for what the app does.
+
+## What the version numbers mean
+
+HITLy follows [semantic versioning](https://semver.org) at `0.x`:
+
+- **Patch** (`0.9.1`) — bug fixes. No API changes.
+- **Minor** (`0.10.0`) — new features, and anything that might change how you call HITLy.
+- **Major** (`1.0.0`) — the HTTP and MCP surfaces are frozen.
+
+At `0.x` the HTTP API (`/api/v1`) and the MCP tool surface can still change. A breaking change to either gets
+its own changelog entry, in the release that makes it, that names the change and the migration. If you are
+calling HITLy from production code, pin the version you deploy against and read the changelog before you
+upgrade.
+
+`1.0` means the HTTP and MCP surfaces are stable and stay backward-compatible within the major. It follows
+reviewer and integrator feedback on [hitl-spec](https://github.com/hitly-net/hitl-spec), the envelope format
+HITLy is built on: the shape of a work item is what has to settle before callers can rely on it.
+
+The npm packages under `packages/` (`@hitly/core`, the `@hitly/plugin-*` adapters) are versioned independently
+by [Changesets](https://changesets-packages.github.io/) and do not track the product version.
