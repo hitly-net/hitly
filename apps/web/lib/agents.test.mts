@@ -122,8 +122,8 @@ test('agents guide documents MCP connect with OAuth, scope and the Grok Bot clie
   assert.match(body, /hitly\.mcp/, 'missing the hitly.mcp scope')
   assert.match(body, /PKCE/, 'OAuth must be described as PKCE')
   assert.match(body, /client ID `grok-bot`/, 'missing the Grok Bot client ID')
-  // Dynamic client registration ships default-off (hitly-net/hitly-cloud#89), so the
-  // guide must not imply any OAuth-capable client can sign in today.
+  // Dynamic client registration ships default-off, so the guide must not imply any
+  // OAuth-capable client can sign in today.
   assert.match(body, /pre-registered/, 'OAuth must be scoped to pre-registered clients')
   assert.match(body, /Dynamic client registration[\s\S]{0,80}is coming/, 'must say DCR is coming, not here')
   assert.doesNotMatch(body, /most (spec-compliant )?(MCP )?clients/, 'must not claim OAuth works for most clients')
@@ -195,4 +195,12 @@ test('agents guide states the rules an agent must follow', async () => {
   assert.match(body, /idempotency key/i, 'missing the idempotency rule')
   assert.match(body, /Never invent an approval/, 'missing the never-invent rule')
   assert.match(body, /Respect the decision/, 'missing the respect-the-decision rule')
+})
+
+test('the Grok Bot walkthrough carries the same connect facts as the agents guide', async () => {
+  const page = readFileSync(new URL('../content/integrations/grok-bot.mdx', import.meta.url), 'utf-8')
+  assert.match(page, /https:\/\/mcp\.hitly\.net\/mcp/, 'missing the MCP endpoint')
+  assert.match(page, /client ID `grok-bot`/, 'missing the client ID to connect with')
+  assert.match(page, /`hitly\.mcp`/, 'missing the scope the connector asks for')
+  assert.match(page, /pre-registered/, 'must say no client registration is needed')
 })
