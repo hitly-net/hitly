@@ -12,7 +12,7 @@
 
 import assert from 'node:assert/strict'
 import { after, afterEach, before, describe, it, mock } from 'node:test'
-import { setRestLimitAcquireOverrideForTests, type RestLimitKind } from './rest-limit'
+import { restLimitedLog, setRestLimitAcquireOverrideForTests, type RestLimitKind } from './rest-limit'
 import { hashApiKey } from './keys'
 
 const KEY = 'hitly_' + 'b'.repeat(32)
@@ -118,6 +118,23 @@ mock.module(new URL('./workspace.ts', import.meta.url).href, {
   },
 })
 
+// The register route delegates to the edition seam; a counting stub lets the
+// #291 M3 test prove the budget gates BEFORE the registrar is reached (the
+// real OSS stub answers 404 either way, which could not prove the delegate
+// was skipped).
+const registerDelegateCalls: string[] = []
+mock.module('@hitly/cloud/mcp-oauth/routes', {
+  namedExports: {
+    handleRegisterEndpoint: async (request: Request) => {
+      registerDelegateCalls.push(new URL(request.url).pathname)
+      return new Response('{"client_id":"mcpcl_route_test"}', {
+        status: 201,
+        headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+      })
+    },
+  },
+})
+
 // ---- module imports (inside before(), after the mocks are registered) ----
 
 let sessionGuard: typeof import('./api-session')
@@ -128,6 +145,7 @@ let byRunIdRoute: typeof import('../app/api/v1/approvals/by-run-id/route')
 let cancelRoute: typeof import('../app/api/v1/approvals/[id]/cancel/route')
 let housekeepingRoute: typeof import('../app/api/v1/housekeeping/route')
 let signupStatusRoute: typeof import('../app/api/v1/signup-status/route')
+let registerRoute: typeof import('../app/api/v1/oauth/register/route')
 
 // ---- limiter seam ----
 
@@ -156,6 +174,7 @@ before(async () => {
   cancelRoute = await import('../app/api/v1/approvals/[id]/cancel/route')
   housekeepingRoute = await import('../app/api/v1/housekeeping/route')
   signupStatusRoute = await import('../app/api/v1/signup-status/route')
+  registerRoute = await import('../app/api/v1/oauth/register/route')
 })
 
 after(() => {
@@ -763,5 +782,61 @@ describe('limiter wiring scans (M2)', () => {
       /if \(at - lastSweepAt >= sweepIntervalMs\)\s*\{\s*lastSweepAt = at\s*sweepExpired\(\)\.catch\(\(\) => undefined\)/,
       'acquire must trigger the expiry sweep (throttled per process)',
     )
+  })
+})
+
+// ---------------------------------------------------------------------------
+// #291 M3: the DCR route must not be able to bypass the limiter wrapper. The
+// REAL route module (and the real wrapper it builds) runs against the limiter
+// seam with a counted budget: the first registration reaches the registrar,
+// and once the budget is spent the route itself must answer 429 +
+// Retry-After WITHOUT the registrar ever being reached.
+// ---------------------------------------------------------------------------
+
+describe('oauth-register family route-level 429 (#291 M3)', () => {
+  /** Allow `budget` acquisitions, then deny with a one-hour Retry-After. */
+  function countedSeam(budget: number): void {
+    seamCalls = []
+    let acquisitions = 0
+    setRestLimitAcquireOverrideForTests((kind, subject) => {
+      seamCalls.push({ kind, subject })
+      acquisitions += 1
+      return acquisitions <= budget
+        ? { allowed: true, retryAfterMs: 0, count: acquisitions }
+        : { allowed: false, retryAfterMs: 3_600_000, count: acquisitions }
+    })
+  }
+
+  const registration = { client_name: 'Grok Bot', redirect_uris: ['https://grok.example/callback'] }
+  const registerPost = () =>
+    postJson('/api/v1/oauth/register', registration, { 'x-forwarded-for': '203.0.113.55' })
+
+  it('POST /api/v1/oauth/register: 429 + Retry-After once the budget is spent, registrar untouched', async () => {
+    countedSeam(1)
+    registerDelegateCalls.length = 0
+    const warnings: string[] = []
+    const warn = console.warn
+    console.warn = (line?: unknown) => void warnings.push(String(line))
+    try {
+      const first = await registerRoute.POST(registerPost())
+      assert.equal(first.status, 201, 'the registrar answers while budget remains')
+      assert.match(first.headers.get('content-type') ?? '', /application\/json/)
+      assert.equal(registerDelegateCalls.length, 1)
+
+      const second = await registerRoute.POST(registerPost())
+      assert.equal(second.status, 429)
+      assert.equal(second.headers.get('retry-after'), '3600')
+      assert.deepEqual(await second.json(), { error: 'too_many_requests' })
+    } finally {
+      console.warn = warn
+    }
+    assert.equal(registerDelegateCalls.length, 1, 'the registrar must not run when the budget is spent')
+    assert.equal(seamCalls.length, 2, 'both registrations were counted')
+    for (const call of seamCalls) {
+      assert.equal(call.kind, 'oauth-register')
+      assert.match(call.subject, /^[0-9a-f]{64}$/, 'the address reaches the limiter hashed only')
+    }
+    assert.equal(seamCalls[0]!.subject, seamCalls[1]!.subject, 'the same address keeps the same bucket')
+    assert.deepEqual(warnings, [restLimitedLog('oauth-register')])
   })
 })
