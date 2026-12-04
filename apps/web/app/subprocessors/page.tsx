@@ -6,7 +6,7 @@ export const metadata = marketingMeta({
   title: 'Subprocessors',
   description:
     'The HITLy™ Cloud subprocessor list, with 30-day change notice, self-hosted components and non-subprocessor vendors.',
-  path: 'subprocessors',
+  path: '/subprocessors',
 })
 
 export default function SubprocessorsPage() {

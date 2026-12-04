@@ -31,10 +31,15 @@ export const AGENT_ROUTES = [
   '/sitemap.xml',
 ] as const
 
-/** Relative URL → absolute https://hitly.net URL. */
+/**
+ * Relative URL → absolute https://hitly.net URL, joined by exactly one '/'.
+ * Tolerates a missing leading slash, stray leading/trailing slashes, and the
+ * root ('/' or ''), so a bare path like 'legal' can never render as
+ * 'https://hitly.netlegal' (issue #272). Interior slashes are preserved.
+ */
 export function absoluteUrl(path: string): string {
-  const clean = path === '/' ? '' : path.replace(/\/$/, '')
-  return `${SITE_URL}${clean}`
+  const clean = path.replace(/^\/+/, '').replace(/\/+$/, '')
+  return clean === '' ? SITE_URL : `${SITE_URL}/${clean}`
 }
 
 /**
