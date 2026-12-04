@@ -11,7 +11,7 @@ import { extractBearer, protectedResourceMetadata, PROTECTED_RESOURCE_PATH, veri
 import { MCP_PUBLIC_ORIGIN, SERVER_TITLE, WEBSITE_URL, brandAssetBytes, findBrandAsset, serverIcons } from './brand.ts'
 
 export const SERVER_NAME = 'hitly'
-export const SERVER_VERSION = '0.0.1'
+export const SERVER_VERSION = '0.9.0'
 
 export interface ServerDeps {
   logger?: Logger

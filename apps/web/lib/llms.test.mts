@@ -10,6 +10,12 @@ const { source, integrationsSource } = await import('@/lib/source')
 const { assertStaffAreaAbsent } = await import('@/lib/docs-hygiene')
 
 const BANNED = [/cloud-test\.hitly\.net/, /\b10\.\d+\.\d+\.\d+\b/, /\b192\.168\.\d+\.\d+\b/, /\b172\.(1[6-9]|2\d|3[01])\.\d+\.\d+\b/]
+// Current-status self-labels must not return to what agents read. The repo-wide
+// `yarn check:release` guard covers the same wording in the sources; this pins
+// the rendered output, where a stale sentence can reappear without any source
+// file under content/ changing.
+const BANNED_STATUS = [/\balphan?\b/i, /\bbeta\b/i]
+const STATUS_ALLOWLIST = [/alpha[- ]?(free|channel|bounds|blend|opacity|matte)/i, /no alpha/i, /['"]beta['"]/i]
 
 async function bodyOf(responsePromise: Response | Promise<Response>) {
   const response = await responsePromise
@@ -65,6 +71,16 @@ test('llms output exposes nothing about the staff-only area', async () => {
   // the docs source itself — assert that, not just the rendering.
   for (const page of [...source.getPages(), ...integrationsSource.getPages()]) {
     assert.ok(!/^\/admin(\/|$)/.test(page.url), `docs source exposes ${page.url}`)
+  }
+})
+
+test('llms output does not label HITLy alpha or beta', async () => {
+  for (const body of [await bodyOf(llmsTxt()), await bodyOf(llmsFullTxt())]) {
+    const offenders = body
+      .split('\n')
+      .map((line) => STATUS_ALLOWLIST.reduce((text, pattern) => text.replace(pattern, ''), line))
+      .filter((line) => BANNED_STATUS.some((pattern) => pattern.test(line)))
+    assert.deepEqual(offenders, [], `status label in llms output: ${offenders.slice(0, 3).join(' | ')}`)
   }
 })
 

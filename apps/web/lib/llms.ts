@@ -49,6 +49,8 @@ export function buildLlmsIndex(): string {
       '- [GitHub](https://github.com/hitly-net/hitly): Apache-2.0 source, examples, and plugins',
       '- [AGENT.md](https://github.com/hitly-net/hitly/blob/main/AGENT.md): drop-in recipe for coding agents implementing HITLy in an existing project',
       '- [HITLy™ Cloud sign-up](https://cloud.hitly.net/signup): hosted HITLy, self-serve',
+      '- [Changelog](https://github.com/hitly-net/hitly/blob/main/CHANGELOG.md): what shipped in each version, and what a version number promises',
+      '- [Releases](https://github.com/hitly-net/hitly/releases): tagged releases with the signed Android APK and its SHA-256 checksum',
       '',
     ].join('\n'),
   )

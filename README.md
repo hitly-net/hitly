@@ -1,4 +1,8 @@
-# HITLy (alpha)
+# HITLy
+
+**v0.9.0** — HITLy™ Cloud is open for sign-up at [cloud.hitly.net/signup](https://cloud.hitly.net/signup);
+self-host is Apache-2.0. [Changelog](./CHANGELOG.md) ·
+[Releases and downloads](https://github.com/hitly-net/hitly/releases) (signed Android APK + SHA-256 checksum)
 
 HITLy is the human-in-the-loop inbox for Mastra, LangGraph, Hermes Agent, HTTP / n8n / Make, and Temporal.
 

@@ -1,5 +1,6 @@
 {
   "name": "hitly",
+  "version": "0.9.0",
   "private": true,
   "license": "Apache-2.0",
   "packageManager": "yarn@1.22.22",
@@ -28,6 +29,7 @@
     "test": "yarn workspace @hitly/mail test && yarn workspace @hitly/core test && yarn workspace @hitly/example-mastra test && yarn workspace @hitly/web test && yarn workspace @hitly/cloud test && yarn workspace @hitly/app test && yarn workspace @hitly/mobile test && yarn workspace @hitly/mcp test && yarn workspace @hitly/example-evidence-http test && yarn workspace @hitly/plugin-langgraph test && yarn workspace @hitly/plugin-temporal test && yarn workspace @hitly/plugin-hermes test && yarn workspace @hitly/plugin-openshell test && yarn workspace @hitly/plugin-http test && yarn workspace @hitly/mastra-factory-plugin test",
     "build": "turbo build",
     "lint": "turbo lint",
+    "check:release": "node scripts/check-release-consistency.mjs",
     "typecheck": "turbo typecheck",
     "changeset": "changeset",
     "blog:new": "node scripts/new-blog-post.mjs",

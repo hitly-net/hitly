@@ -60,10 +60,13 @@ GOOGLE_SERVICES_JSON=~/secrets/hitly-firebase/google-services.json \
   scripts/build-android-apk.sh
 ```
 
-Steps the script runs: `yarn install --frozen-lockfile`, stage `google-services.json`
-when provided, `expo prebuild -p android --clean`, restage the file in the generated
+Steps the script runs: clear any stale `*.apk` / `*.apk.sha256` from the output dir,
+`yarn install --frozen-lockfile`, stage `google-services.json` when provided,
+`expo prebuild -p android --clean`, restage the file in the generated
 `android/` tree, patch the generated `android/app/build.gradle` (release signing from
-env, `versionCode`), set `reactNativeArchitectures` (default `arm64-v8a,x86_64`),
+env, `versionCode`), set `reactNativeArchitectures` (default `arm64-v8a,x86_64` —
+64-bit only, so there is no 32-bit ARM APK and the build will not install on a
+32-bit-only device),
 `./gradlew assembleRelease`, then `apksigner verify` and the launcher-resource gate
 below.
 
@@ -83,8 +86,17 @@ The layers must come from `apps/mobile/assets/icons/` via `app.json`
 `apps/mobile/src/app-icons.test.ts`. If the gate fails, fix prebuild's icon
 inputs — do not weaken the gate.
 
-Output: `apps/mobile/dist-android/hitly-<versionName>-<sha8>.apk`, plus the APK SHA-256 and
-signer fingerprint on stdout.
+Output: `apps/mobile/dist-android/hitly-<versionName>-<sha8>.apk` and its checksum
+sidecar `hitly-<versionName>-<sha8>.apk.sha256`, plus the APK SHA-256 and signer
+fingerprint on stdout. The sidecar is `sha256sum` format with a bare filename, so
+both files go to the GitHub Release together and anyone can check the download:
+
+```sh
+sha256sum -c hitly-0.9.0-1a2b3c4d.apk.sha256   # -> ...: OK
+```
+
+The sidecar is written only after every gate above passes, so a rejected build
+never leaves a publishable pair behind.
 
 - `versionName` comes from `apps/mobile/app.json` (`expo.version`).
 - `versionCode` defaults to `git rev-list --count HEAD`, so later commits always upgrade
@@ -93,3 +105,6 @@ signer fingerprint on stdout.
   `GOOGLE_SERVICES_JSON`, `HITLY_ANDROID_REQUIRE_PUSH=1`.
 
 Not covered: Expo projectId / `googleServicesFile` app-config wiring, and store publishing.
+
+Publishing the APK as a release asset — tagging, the GitHub Release, and uploading the
+APK with its checksum — is [Cutting a release](release.md).

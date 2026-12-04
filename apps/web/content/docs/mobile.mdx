@@ -16,6 +16,18 @@ Web stays the admin surface for team, rules, people, logs, and API keys. Mobile 
   ]}
 />
 
+## Install
+
+- **Android**: download the signed release APK from the latest
+  [GitHub Release](https://github.com/hitly-net/hitly/releases), verify it against the `.apk.sha256` asset next
+  to it (`sha256sum -c hitly-*-*.apk.sha256` must print `OK`), then sideload it. Builds are 64-bit only
+  (`arm64-v8a` on devices, `x86_64` in emulators). See
+  [Releases and versioning](/docs/releases) for the step-by-step.
+- **iOS**: no published build — build from source with `scripts/build-ios.sh` and install through Xcode, as
+  covered in the [iOS build guide](https://github.com/hitly-net/hitly/blob/main/docs/ios-build.md).
+
+Both need a server to sign into: HITLy™ Cloud, or your own instance.
+
 ## Login
 
 1. Choose **Cloud** or **Hosted**.

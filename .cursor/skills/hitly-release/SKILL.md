@@ -32,7 +32,18 @@ Do not `changeset publish` or `npm publish` until all of this is true:
 4. npm org `hitly` exists and CI has an `NPM_TOKEN`.
 5. `yarn typecheck` and `yarn build` pass on `main`.
 
-Until then, Changesets still records intent; versions stay `0.0.1`.
+Until then, Changesets still records intent; SDK package versions stay `0.0.1` until the first `changeset publish`. The **product** version is separate and is not changeset-governed — see below.
+
+## Product release (tagged, per version)
+
+The product version lives on `package.json` (root), `apps/{app,web,mcp,mobile}/package.json`,
+`apps/mobile/app.json` (`expo.version`) and `SERVER_VERSION` in `apps/mcp/src/server.ts`.
+Set them all to the same `x.y.z`, add a `## v<version>` section to the root `CHANGELOG.md`,
+and run `yarn check:release`, which fails on drift, on a tag that disagrees with the code,
+and on a version with no changelog section. Do not run `yarn version-packages` to cut a
+product release: it consumes the pending changesets, which record SDK intent for the first
+npm publish. Tagging, the signed APK build and `gh release create` are maintainer steps —
+see [docs/release.md](../../../docs/release.md).
 
 ## What never publishes
 

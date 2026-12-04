@@ -38,6 +38,21 @@ function pngDims(bytes: Buffer): { width: number; height: number } {
   return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
 }
 
+/**
+ * Literal content-type pins (mutant B6): what each brand path must be
+ * served with, written independently of BRAND_ASSETS — the server takes
+ * its header from that table, so asserting the header against the
+ * table's own contentType lets a manifest type flip pass the suite.
+ * Adding a brand asset therefore requires a pin here too.
+ */
+const EXPECTED_CONTENT_TYPES: Record<string, string> = {
+  '/icon-512.png': 'image/png',
+  '/icon-192.png': 'image/png',
+  '/apple-touch-icon.png': 'image/png',
+  '/icon.svg': 'image/svg+xml',
+  '/favicon.ico': 'image/vnd.microsoft.icon',
+}
+
 test('initialize returns HITLy display identity, not just the machine name', async () => {
   const h = await startHarness()
   try {
@@ -114,7 +129,7 @@ test('brand assets are served unauthenticated with the right type, length and ca
       // the user has any credentials.
       const res = await fetch(`${h.url}${asset.path}`)
       assert.equal(res.status, 200, asset.path)
-      assert.equal(res.headers.get('content-type'), asset.contentType, asset.path)
+      assert.equal(res.headers.get('content-type'), EXPECTED_CONTENT_TYPES[asset.path], `${asset.path} served type`)
       const bytes = readFileSync(join(assetsDir, asset.file))
       assert.equal(res.headers.get('content-length'), String(bytes.length), asset.path)
       assert.deepEqual(Buffer.from(await res.arrayBuffer()), bytes, `${asset.path} body`)
@@ -133,8 +148,9 @@ test('committed raster sizes match the sizes advertised in serverInfo.icons', ()
   for (const asset of BRAND_ASSETS) {
     if (!asset.sizes) continue
     assert.deepEqual(asset.sizes, [advertised.get(`${MCP_PUBLIC_ORIGIN}${asset.path}`)], `${asset.path} advertisement`)
-    // The ICO is checked as a container elsewhere; here only raw PNGs carry IHDR.
-    if (asset.contentType !== 'image/png') continue
+    // Keyed by path extension, never by the declared type — a manifest flip
+    // must not skip the byte check (the ICO is checked as a container elsewhere).
+    if (!asset.path.endsWith('.png')) continue
     const { width, height } = pngDims(readFileSync(join(assetsDir, asset.file)))
     const [w, h] = asset.sizes[0]!.split('x').map(Number)
     assert.deepEqual({ width, height }, { width: w, height: h }, `${asset.path} pixels vs declared size`)
@@ -188,9 +204,15 @@ test('the asset table and the committed files agree', () => {
   const paths = BRAND_ASSETS.map((asset) => asset.path)
   assert.equal(new Set(paths).size, paths.length, 'no duplicate paths')
   assert.equal(new Set(BRAND_ASSETS.map((asset) => asset.file)).size, BRAND_ASSETS.length, 'no duplicate files')
+  assert.deepEqual(
+    BRAND_ASSETS.map((asset) => asset.path).slice().sort(),
+    Object.keys(EXPECTED_CONTENT_TYPES).sort(),
+    'every brand path pinned, no strays',
+  )
   for (const asset of BRAND_ASSETS) {
     assert.match(asset.path, /^\/[a-z0-9._-]+$/, asset.path)
     assert.equal(asset.file, asset.path.slice(1), `${asset.path} filename must match its path`)
+    assert.equal(asset.contentType, EXPECTED_CONTENT_TYPES[asset.path], `${asset.path} declared type`)
     assert.ok(readFileSync(join(assetsDir, asset.file)).length > 0, `${asset.file} must not be empty`)
   }
 })
