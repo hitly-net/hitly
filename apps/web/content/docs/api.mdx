@@ -26,7 +26,7 @@ The retention period is **10 days** by default and is published in every create 
 
 ## Rate limiting
 
-Every `/api/v1` route counts into the shared Postgres limiter, so budgets hold across replicas; over-budget answers are `429` with a `Retry-After` header in seconds. Limits are per API key (hashed — the key itself is never stored) on the key-authed surface: 120/min for the create POST, 600/min for reads (`GET /api/v1/approvals`, `by-run-id`), 120/min for requester cancel. Session-authed routes count 600/min per signed-in user; unauthenticated `health` and `signup-status` count 600/min per client address; invite lookup/accept count 30/min per invite token. Operators tune every family through `HITLY_RATE_LIMIT_*` env vars — see [Self-host → Rate limiting](/self-host#rate-limiting). Clients should honor `Retry-After` before retrying.
+Every `/api/v1` route counts into the shared Postgres limiter, so budgets hold across replicas; over-budget answers are `429` with a `Retry-After` header in seconds. Limits are per API key (hashed — the key itself is never stored) on the key-authed surface: 120/min for the create POST, 600/min for reads (`GET /api/v1/approvals`, `by-run-id`), 120/min for requester cancel. Session-authed routes count 600/min per signed-in user; unauthenticated `health` and `signup-status` count 600/min per client address; invite lookup/accept count 30/min per invite token. Operators tune every family through `HITLY_RATE_LIMIT_*` env vars — see [Self-host → Rate limiting](/docs/self-host#rate-limiting). Clients should honor `Retry-After` before retrying.
 
 ## Create approval
 
