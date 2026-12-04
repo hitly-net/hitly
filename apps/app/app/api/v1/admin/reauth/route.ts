@@ -9,10 +9,13 @@ import { isJsonContentType, isSameOrigin } from '../../../session/sign-out/route
  * (POST /api/v1/admin/reauth). Same request policy as sign-out; the slot
  * decides whether the caller is staff and what still needs proving.
  *
- * The only thing this wrapper contributes is the ability to check a password,
- * which lives here with better-auth rather than in the slot. It is checked
- * against the caller's own session headers, and the password stops here — it
- * is never forwarded, stored, or logged.
+ * The only thing this wrapper contributes is the password check: better-auth
+ * lives with the app, not with the slot, so the verification runs here against
+ * the caller's own session headers. The slot stays in-process code from the
+ * same package rather than a trust boundary, so the request and its JSON body
+ * are forwarded unchanged and every decision — who may, what still needs
+ * proving, rate limiting, the audit entry — stays with it. Neither side stores,
+ * logs, or echoes the password back.
  */
 async function verifyPassword(headers: Headers, password: string): Promise<boolean> {
   if (!auth) return false

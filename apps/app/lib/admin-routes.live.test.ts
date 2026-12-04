@@ -8,9 +8,9 @@ import { NextRequest } from 'next/server'
  * The wrappers own only Next.js specifics — the caller's identity and the
  * same request policy as sign-out — while every decision belongs to the
  * `@hitly/cloud` slots. In this edition those slots answer 404, which is what
- * these tests prove end to end: the public app exposes no staff surface, and
- * mutating requests without the right origin or content type are rejected
- * before any session work happens.
+ * these tests prove end to end: the public app exposes no staff surface, and a
+ * mutating request from a page the app does not recognise is rejected before
+ * any session work happens.
  *
  * DATABASE_URL is cleared before any module is loaded, so the session lookup
  * resolves to "no caller" regardless of whether the runner has a database.
@@ -19,11 +19,16 @@ delete process.env.DATABASE_URL
 
 const BASE = 'http://localhost:3001'
 
-function requestTo(path: string, method: string, options: { origin?: string | null; contentType?: string | null } = {}): NextRequest {
+function requestTo(
+  path: string,
+  method: string,
+  options: { origin?: string | null; contentType?: string | null; body?: string | null } = {},
+): NextRequest {
   const headers: Record<string, string> = {}
   if (options.origin !== null) headers['origin'] = options.origin ?? BASE
   if (options.contentType !== null) headers['content-type'] = options.contentType ?? 'application/json'
-  return new NextRequest(`${BASE}${path}`, { method, headers, body: method === 'GET' ? undefined : '{}' })
+  const body = method === 'GET' ? undefined : options.body === null ? undefined : (options.body ?? '{}')
+  return new NextRequest(`${BASE}${path}`, { method, headers, body })
 }
 
 async function notFound(response: Response, label: string) {
@@ -32,23 +37,47 @@ async function notFound(response: Response, label: string) {
 }
 
 describe('admin API wrappers', () => {
-  it('rejects cross-origin and non-JSON mutating requests before any session work', async () => {
+  it('rejects cross-origin mutating requests before any session work', async () => {
     const { POST: grant } = await import('../app/api/v1/admin/staff-roles/route')
     const { DELETE: revoke } = await import('../app/api/v1/admin/staff-roles/[userId]/route')
     const { POST: reauth } = await import('../app/api/v1/admin/reauth/route')
-    const mutations: Array<[string, (request: NextRequest, context: { params: Promise<{ userId: string }> }) => Promise<Response>]> = [
+    const params = { params: Promise.resolve({ userId: 'user_1' }) }
+    const mutations: Array<[string, (request: NextRequest) => Promise<Response>]> = [
       ['staff grant', (request) => grant(request)],
-      ['staff revoke', (request, context) => revoke(request, context)],
+      ['staff revoke', (request) => revoke(request, params)],
       ['reauth', (request) => reauth(request)],
     ]
-    const params = { params: Promise.resolve({ userId: 'user_1' }) }
     for (const [name, call] of mutations) {
-      const crossOrigin = await call(requestTo('/api/v1/admin/x', 'POST', { origin: 'https://evil.example' }), params)
-      assert.equal(crossOrigin.status, 403, `${name} cross-origin must be 403`)
-      const formEncoded = await call(requestTo('/api/v1/admin/x', 'POST', { contentType: 'text/plain' }), params)
-      assert.equal(formEncoded.status, 415, `${name} non-JSON must be 415`)
-      await notFound(await call(requestTo('/api/v1/admin/x', 'POST'), params), `${name} (this edition)`)
+      const foreign = await call(requestTo('/api/v1/admin/x', 'POST', { origin: 'https://evil.example' }))
+      assert.equal(foreign.status, 403, `${name} cross-origin must be 403`)
+      // A form post from a hostile page carries no Origin the app recognises;
+      // a missing one is treated the same as a foreign one.
+      const missing = await call(requestTo('/api/v1/admin/x', 'POST', { origin: null }))
+      assert.equal(missing.status, 403, `${name} without an Origin must fail closed`)
+      const malformed = await call(requestTo('/api/v1/admin/x', 'POST', { origin: 'not-a-url' }))
+      assert.equal(malformed.status, 403, `${name} with a malformed Origin must be 403`)
     }
+  })
+
+  it('requires a JSON body where one is expected, and not where there is none', async () => {
+    const { POST: grant } = await import('../app/api/v1/admin/staff-roles/route')
+    const { DELETE: revoke } = await import('../app/api/v1/admin/staff-roles/[userId]/route')
+    const { POST: reauth } = await import('../app/api/v1/admin/reauth/route')
+    const params = { params: Promise.resolve({ userId: 'user_1' }) }
+    for (const [name, call] of [
+      ['staff grant', (request: NextRequest) => grant(request)],
+      ['reauth', (request: NextRequest) => reauth(request)],
+    ] as const) {
+      const formEncoded = await call(requestTo('/api/v1/admin/x', 'POST', { contentType: 'text/plain' }))
+      assert.equal(formEncoded.status, 415, `${name} non-JSON must be 415`)
+      await notFound(await call(requestTo('/api/v1/admin/x', 'POST')), `${name} (this edition)`)
+    }
+    // Revoke targets the path parameter and carries its ticket as a header,
+    // so the plain shape of the call is a DELETE with no body at all.
+    await notFound(
+      await revoke(requestTo('/api/v1/admin/staff-roles/user_1', 'DELETE', { contentType: null, body: null }), params),
+      'bodyless staff revoke (this edition)',
+    )
   })
 
   it('answers reads with 404 in this edition', async () => {
