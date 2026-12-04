@@ -7,6 +7,7 @@ await import('./test/preload.mjs')
 const { GET: llmsTxt } = await import('@/app/llms.txt/route.ts')
 const { GET: llmsFullTxt } = await import('@/app/llms-full.txt/route.ts')
 const { source, integrationsSource } = await import('@/lib/source')
+const { assertStaffAreaAbsent } = await import('@/lib/docs-hygiene')
 
 const BANNED = [/cloud-test\.hitly\.net/, /\b10\.\d+\.\d+\.\d+\b/, /\b192\.168\.\d+\.\d+\b/, /\b172\.(1[6-9]|2\d|3[01])\.\d+\.\d+\b/]
 // Current-status self-labels must not return to what agents read. The repo-wide
@@ -60,6 +61,16 @@ test('llms output exposes no internal hosts or private IPs', async () => {
   const bodies = [await bodyOf(llmsTxt()), await bodyOf(llmsFullTxt())]
   for (const body of bodies) {
     for (const pattern of BANNED) assert.ok(!pattern.test(body), `forbidden match: ${pattern}`)
+  }
+})
+
+test('llms output exposes nothing about the staff-only area', async () => {
+  const bodies = [await bodyOf(llmsTxt()), await bodyOf(llmsFullTxt())]
+  for (const body of bodies) assertStaffAreaAbsent(body, 'llms output')
+  // The index is source-driven, so a staff page would have to be absent from
+  // the docs source itself — assert that, not just the rendering.
+  for (const page of [...source.getPages(), ...integrationsSource.getPages()]) {
+    assert.ok(!/^\/admin(\/|$)/.test(page.url), `docs source exposes ${page.url}`)
   }
 })
 
