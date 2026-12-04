@@ -6,7 +6,7 @@ export const metadata = marketingMeta({
   title: 'Acceptable Use Policy',
   description:
     'What you may and may not do with HITLy™ Cloud, and how to report abuse.',
-  path: 'aup',
+  path: '/aup',
 })
 
 export default function AupPage() {

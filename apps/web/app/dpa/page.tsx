@@ -6,7 +6,7 @@ export const metadata = marketingMeta({
   title: 'Data Processing Agreement',
   description:
     'HITLy™ Cloud Data Processing Agreement, with processing, security and subprocessor annexes.',
-  path: 'dpa',
+  path: '/dpa',
 })
 
 export default function DpaPage() {

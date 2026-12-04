@@ -1,5 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 await import('./test/preload.mjs')
 
@@ -158,4 +161,57 @@ test('marketing and docs pages carry per-page twitter:title', () => {
   assert.deepEqual(docsIndex.title, { absolute: 'HITLy' })
   assert.equal(docsIndex.openGraph?.title, 'HITLy')
   assert.equal(docsIndex.twitter?.title, 'HITLy')
+})
+
+// --- absoluteUrl normalisation + canonical/og:url (issue #272) -------------
+// /legal's canonical and og:url rendered as https://hitly.netlegal (no slash)
+// because marketingMeta passed `path: 'legal'` and absoluteUrl joined origin
+// and path directly. Pin the joiner and the page output so it can't recur.
+const ONE_SLASH = /^https:\/\/hitly\.net(\/[^/]+)*$/
+
+test('absoluteUrl joins host and path with exactly one slash (#272)', () => {
+  for (const bare of ['legal', '/legal', 'legal/', '/legal/', '//legal']) {
+    assert.equal(
+      absoluteUrl(bare),
+      'https://hitly.net/legal',
+      `every form of the path collapses to one slash: ${JSON.stringify(bare)}`,
+    )
+  }
+  assert.equal(absoluteUrl('/'), 'https://hitly.net')
+  assert.equal(absoluteUrl(''), 'https://hitly.net')
+  assert.equal(absoluteUrl('/docs/api'), 'https://hitly.net/docs/api')
+})
+
+test('marketing pages pin canonical and og:url to https://hitly.net/<path> (#272)', () => {
+  for (const path of ['/legal', '/pricing', '/terms', '/privacy', '/blog']) {
+    const meta = marketingMeta({ title: 'T', description: 'd', path })
+    const expected = `https://hitly.net${path}`
+    assert.equal(String(meta.alternates?.canonical), expected)
+    assert.equal(String(meta.openGraph?.url), expected)
+    assert.match(String(meta.alternates?.canonical), ONE_SLASH)
+    assert.match(String(meta.openGraph?.url), ONE_SLASH)
+  }
+  // Regression pin: the #272 footgun (a bare path with no leading slash) still
+  // renders correctly, because absoluteUrl normalises it.
+  const bare = marketingMeta({ title: 'Legal notice', description: 'd', path: 'legal' })
+  assert.equal(String(bare.alternates?.canonical), 'https://hitly.net/legal')
+  assert.equal(String(bare.openGraph?.url), 'https://hitly.net/legal')
+})
+
+// page.tsx modules can't be imported under the test runner (fumadocs
+// top-level await), so pin their marketingMeta `path:` literal by source,
+// mirroring components/marketing/legal.test.tsx.
+test('GA marketing pages pass a leading-slash path in MARKETING_ROUTES (#272)', () => {
+  const here = dirname(fileURLToPath(import.meta.url))
+  for (const name of ['legal', 'subprocessors', 'dpa', 'aup', 'account-deletion']) {
+    const src = readFileSync(join(here, '..', 'app', name, 'page.tsx'), 'utf8')
+    const match = src.match(/path:\s*'([^']*)'/)
+    assert.ok(match, `${name}/page.tsx must pass a path to marketingMeta`)
+    const path = match[1]
+    assert.match(path, /^\/[a-z-]+$/, `${name} path must start with a single '/': ${path}`)
+    assert.ok(
+      (MARKETING_ROUTES as readonly string[]).includes(path),
+      `${name} path ${path} must be a MARKETING_ROUTES entry`,
+    )
+  }
 })

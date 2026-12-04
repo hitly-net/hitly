@@ -6,7 +6,7 @@ export const metadata = marketingMeta({
   title: 'Legal notice',
   description:
     'Who runs HITLy™, how to contact us, trade marks and the site legal pages.',
-  path: 'legal',
+  path: '/legal',
 })
 
 export default function LegalPage() {
