@@ -72,6 +72,11 @@ export JAVA_HOME=… ANDROID_HOME=…
 
 git checkout v0.9.0
 scripts/build-android-apk.sh
+
+# The signing passwords are only needed by the build's gradle signing step; drop
+# them from this shell before publishing so nothing later — `gh release create`
+# included — inherits them.
+unset HITLY_ANDROID_KEYSTORE_PASSWORD HITLY_ANDROID_KEY_PASSWORD
 ```
 
 The script clears any `*.apk` / `*.apk.sha256` left in `apps/mobile/dist-android/`
