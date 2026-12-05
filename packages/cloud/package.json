@@ -19,10 +19,17 @@
     "./pages/billing": "./src/pages/billing.tsx",
     "./pages/invoices": "./src/pages/invoices.tsx",
     "./pages/mcp-connections": "./src/pages/mcp-connections.tsx",
-    "./mcp-oauth/routes": "./src/mcp-oauth/routes.ts"
+    "./mcp-oauth/routes": "./src/mcp-oauth/routes.ts",
+    "./admin/guard": "./src/admin/guard.ts",
+    "./admin/routes": "./src/admin/routes.ts",
+    "./admin/shell": "./src/admin/shell.tsx",
+    "./admin/pages/overview": "./src/admin/pages/overview.tsx",
+    "./admin/pages/staff": "./src/admin/pages/staff.tsx",
+    "./admin/pages/audit": "./src/admin/pages/audit.tsx"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test src/admin/admin.test.ts"
   },
   "dependencies": {
     "@hitly/core": "*"
@@ -33,11 +40,13 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@types/node": "^24.5.2",
     "@types/react": "^19.1.13",
     "@types/react-dom": "^19.1.9",
     "next": "^16.3.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
+    "tsx": "^4.23.12",
     "typescript": "^5.9.2"
   }
 }

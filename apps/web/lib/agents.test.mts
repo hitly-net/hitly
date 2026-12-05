@@ -7,6 +7,7 @@ await import('./test/preload.mjs')
 const { GET: agentsMd } = await import('@/app/agents.md/route.ts')
 const { GET: agentsTxt } = await import('@/app/agents.txt/route.ts')
 const { buildSitemap, AGENT_ROUTES, SITE_URL } = await import('@/lib/site')
+const { assertStaffAreaAbsent } = await import('@/lib/docs-hygiene')
 
 const TOOL_NAMES = ['request_approval', 'ask_user', 'get_decision', 'list_pending', 'cancel']
 
@@ -76,6 +77,11 @@ test('the AGENTS.md spelling is rewritten onto the guide route', async () => {
 test('agents guide exposes no internal hosts or private IPs', async () => {
   const body = await bodyOf(agentsMd())
   for (const pattern of BANNED) assert.ok(!pattern.test(body), `forbidden match: ${pattern}`)
+})
+
+test('agents guide exposes nothing about the staff-only area', async () => {
+  const body = await bodyOf(agentsMd())
+  assertStaffAreaAbsent(body, 'agents guide')
 })
 
 test('agents guide links to llms.txt, the sitemap and the docs', async () => {

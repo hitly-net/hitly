@@ -172,16 +172,27 @@ fi
 # Launcher-resource gate: the #205 symptom was a release APK shipping with the
 # stock Android robot because prebuild's icon generation silently produced
 # nothing. Fail the build unless the brand artwork is actually inside the APK.
-command -v unzip >/dev/null 2>&1 || die "unzip is required to verify launcher resources"
-APK_ENTRIES="$(unzip -Z1 "$APK_SRC" || true)"
-echo "$APK_ENTRIES" | grep -Eq '^res/mipmap-[^/]+/ic_launcher(_round)?\.(png|webp)$' \
-  || die "APK has no launcher bitmaps (res/mipmap-*/ic_launcher.png); expo prebuild icon generation failed"
-echo "$APK_ENTRIES" | grep -Eq '^res/mipmap-anydpi-v26/ic_launcher\.xml$' \
-  || die "APK has no adaptive icon (res/mipmap-anydpi-v26/ic_launcher.xml); check android.adaptiveIcon in app.json"
-echo "$APK_ENTRIES" | grep -Eq '^res/drawable-[^/]+/ic_launcher_foreground\.png$' \
-  || die "APK has no adaptive foreground layer (res/drawable-*/ic_launcher_foreground.png)"
-echo "$APK_ENTRIES" | grep -Eq '^res/drawable-[^/]+/ic_launcher_monochrome\.png$' \
-  || die "APK has no themed monochrome layer (res/drawable-*/ic_launcher_monochrome.png)"
+# Match on aapt2 resource names, not zip paths: release builds shorten resource
+# file names (res/FGd.png) and Expo ships the icon layers as .webp in mipmap,
+# so zip-path greps reject correct release APKs (issue #304).
+AAPT2="$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -1)"
+[[ -x "${AAPT2:-}" ]] || die "aapt2 is required to verify launcher resources"
+RESOURCES="$("$AAPT2" dump resources "$APK_SRC" 2>/dev/null || true)"
+# Both known aapt2 text formats name resources as 0x-------- type/name:
+#   resource 0x7f0e0001 drawable/x (cfg) (file) res/abc.png type=PNG
+#   spec resource 0x7f0e0001 pkg:mipmap/x: flags=0x00000000
+# The \b keeps ic_launcher from being satisfied by ic_launcher_round.
+has_launcher_resource() {
+  printf '%s\n' "$RESOURCES" | grep -Eq "0x[0-9a-f]{8} ([^:]+:)?(mipmap|drawable)/$1\b"
+}
+has_launcher_resource ic_launcher \
+  || die "APK has no launcher icon resource ic_launcher; expo prebuild icon generation failed (issue #205)"
+has_launcher_resource ic_launcher_round \
+  || die "APK has no launcher icon resource ic_launcher_round; check expo prebuild icon generation"
+has_launcher_resource ic_launcher_foreground \
+  || die "APK has no adaptive foreground layer resource ic_launcher_foreground; check android.adaptiveIcon in app.json"
+has_launcher_resource ic_launcher_monochrome \
+  || die "APK has no themed monochrome layer resource ic_launcher_monochrome; check android.adaptiveIcon in app.json"
 
 mkdir -p "$OUT_DIR"
 cp "$APK_SRC" "$APK"
@@ -195,7 +206,7 @@ CHECKSUM="$APK.sha256"
 echo "==> APK:         $APK"
 echo "==> checksum:    $CHECKSUM (verify with: sha256sum -c $(basename "$CHECKSUM"))"
 echo "==> version:     $VERSION_NAME ($VERSION_CODE)"
-echo "==> launcher:    ic_launcher mipmaps + adaptive layers verified in APK"
+echo "==> launcher:    ic_launcher(+_round/_foreground/_monochrome) resource names verified by aapt2"
 echo "==> commit:      $(git -C "$REPO_ROOT" rev-parse HEAD)"
 echo "==> APK sha256:  $(sha256sum "$APK" | cut -d' ' -f1)"
 echo "==> signer cert sha256: $CERT"

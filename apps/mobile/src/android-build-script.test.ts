@@ -19,17 +19,16 @@ const docsPath = join(repoRoot, 'docs', 'android-apk-build.md')
 
 const GOOD_CERT = 'aabbccdd00112233aabbccdd00112233aabbccdd00112233aabbccdd00112233'
 
-const BASE_ENTRIES = [
-  'AndroidManifest.xml',
-  'classes.dex',
-  'res/mipmap-anydpi-v26/ic_launcher.xml',
-  'res/mipmap-anydpi-v26/ic_launcher_round.xml',
-  'res/mipmap-hdpi/ic_launcher.png',
-  'res/mipmap-xxhdpi/ic_launcher.png',
-  'res/mipmap-xxhdpi/ic_launcher_round.png',
-  'res/drawable-hdpi/ic_launcher_foreground.png',
-  'res/drawable-xxhdpi/ic_launcher_foreground.png',
-  'res/drawable-xxhdpi/ic_launcher_monochrome.png',
+// Release-shaped `aapt2 dump resources` output: zip paths are shortened by
+// the release optimizer and Expo ships the icon layers as .webp in mipmap,
+// which is exactly what tripped the old zip-path gate (issue #304).
+const BASE_RESOURCES = [
+  '--- package ID: 0x7f',
+  '  resource 0x7f0e0000 mipmap/ic_launcher (anydpi-v26) (file) res/aa.xml type=XML',
+  '  resource 0x7f0e0000 mipmap/ic_launcher (mdpi) (file) res/ab.png type=PNG',
+  '  resource 0x7f0e0001 mipmap/ic_launcher_round (mdpi) (file) res/ac.webp type=WEBP',
+  '  resource 0x7f0d0000 drawable/ic_launcher_foreground (xxhdpi) (file) res/ad.webp type=WEBP',
+  '  resource 0x7f0d0001 drawable/ic_launcher_monochrome (xxhdpi) (file) res/ae.webp type=WEBP',
 ]
 
 function writeExec(path: string, body: string) {
@@ -123,9 +122,7 @@ GRADLEW
   chmod +x "\${android}/gradlew"
 fi`,
   )
-  // unzip -Z1 lists the APK entries the test asked for.
-  writeExec(join(bin, 'unzip'), `cat "${'${HITLY_TEST_APK_LIST}'}"`)
-  // apksigner is resolved via $ANDROID_HOME/build-tools/*/apksigner, not PATH.
+  // apksigner and aapt2 are resolved via $ANDROID_HOME/build-tools/*, not PATH.
   const sdk = join(rec, 'sdk', 'build-tools', '36.0.0')
   mkdirSync(sdk, { recursive: true })
   writeExec(
@@ -135,15 +132,19 @@ if [[ " $* " == *"--print-certs"* ]]; then
   echo "Signer #1 certificate SHA-256 digest: ${GOOD_CERT}"
 fi`,
   )
+  // aapt2 dump resources prints the resource table the test asked for.
+  writeExec(
+    join(sdk, 'aapt2'),
+    `echo "aapt2 $*" >> "${log}"
+if [[ " $* " == *"dump resources"* ]]; then
+  cat "\${HITLY_TEST_AAPT2_RESOURCES}"
+fi`,
+  )
 }
 
 type RunResult = { status: number | null; stdout: string; stderr: string; log: string; apkDir: string }
 
-function runScript(
-  tmp: string,
-  entries: string[],
-  extraEnv: Record<string, string | null> = {},
-): RunResult {
+function runScript(tmp: string, resources: string[], extraEnv: Record<string, string | null> = {}): RunResult {
   const repo = initRepo(tmp)
   const bin = join(tmp, 'bin')
   const rec = join(tmp, 'rec')
@@ -155,8 +156,8 @@ function runScript(
 
   const keystore = join(tmp, 'release.jks')
   writeFileSync(keystore, 'not-a-real-keystore')
-  const apkList = join(tmp, 'apk-entries.txt')
-  writeFileSync(apkList, `${entries.join('\n')}\n`)
+  const apkList = join(tmp, 'aapt2-resources.txt')
+  writeFileSync(apkList, `${resources.join('\n')}\n`)
 
   const env: Record<string, string> = {
     ...process.env,
@@ -173,7 +174,7 @@ function runScript(
     HITLY_ANDROID_OUT_DIR: outDir,
     HITLY_ANDROID_VERSION_CODE: '4242',
     HITLY_ANDROID_EXPECTED_CERT_SHA256: GOOD_CERT.toUpperCase().replace(/(.{2})(?!$)/g, '$1:'),
-    HITLY_TEST_APK_LIST: apkList,
+    HITLY_TEST_AAPT2_RESOURCES: apkList,
   }
   for (const [key, value] of Object.entries(extraEnv)) {
     if (value === null) delete env[key]
@@ -193,6 +194,7 @@ test('build script exists and is documented', () => {
   const docs = readFileSync(docsPath, 'utf8')
   assert.match(docs, /scripts\/build-android-apk\.sh/)
   assert.match(docs, /Launcher-resource gate/i)
+  assert.match(docs, /aapt2 dump resources/)
   assert.match(docs, /ic_launcher_foreground/)
   assert.match(docs, /ic_launcher_monochrome/)
   assert.match(docs, /\.apk\.sha256/)
@@ -223,11 +225,12 @@ test('the release runbook pins the steps that keep a release honest', () => {
 
 test('happy path: prebuild --clean, assembleRelease, verified APK with launcher resources', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
-  const r = runScript(tmp, GOOD_APK_ENTRIES())
+  const r = runScript(tmp, GOOD_APK_RESOURCES())
   assert.equal(r.status, 0, `script failed: ${r.stderr.slice(0, 600)}`)
   assert.match(r.log, /npx expo prebuild --platform android --no-install --clean/)
   assert.match(r.log, /gradlew --no-daemon assembleRelease/)
   assert.match(r.log, /apksigner verify/)
+  assert.match(r.log, /aapt2 dump resources/)
   const produced = readdirNames(r.apkDir).sort()
   const apkPattern = /^hitly-0\.0\.2-[0-9a-f]{8}\.apk$/
   assert.deepEqual(produced.filter((n) => apkPattern.test(n) || apkPattern.test(n.replace(/\.sha256$/, ''))), produced,
@@ -239,7 +242,7 @@ test('happy path: prebuild --clean, assembleRelease, verified APK with launcher 
   // to verify from the download directory with no path massaging.
   const check = spawnSync('sha256sum', ['-c', `${apk}.sha256`], { cwd: r.apkDir, encoding: 'utf8' })
   assert.equal(check.status, 0, `sha256sum -c failed: ${check.stdout}${check.stderr}`)
-  assert.match(r.stdout, /launcher:.*ic_launcher mipmaps \+ adaptive layers verified/)
+  assert.match(r.stdout, /launcher:.*resource names verified by aapt2/)
   assert.match(r.stdout, /checksum:.*\.apk\.sha256/)
   // Signing material must never reach build output.
   assert.doesNotMatch(`${r.stdout}\n${r.stderr}`, /test-keystore-password|test-key-password/)
@@ -257,7 +260,7 @@ function assertPasswordsOnlyReachGradle(r: RunResult): void {
 
 test('signing passwords in the parent env stay out of yarn install and expo prebuild', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
-  const r = runScript(tmp, GOOD_APK_ENTRIES())
+  const r = runScript(tmp, GOOD_APK_RESOURCES())
   assert.equal(r.status, 0, `script failed: ${r.stderr.slice(0, 600)}`)
   assertPasswordsOnlyReachGradle(r)
 })
@@ -277,7 +280,7 @@ test('signing passwords from HITLY_ANDROID_SIGNING_ENV stay out of yarn install 
       '',
     ].join('\n'),
   )
-  const r = runScript(tmp, GOOD_APK_ENTRIES(), {
+  const r = runScript(tmp, GOOD_APK_RESOURCES(), {
     HITLY_ANDROID_SIGNING_ENV: signingEnvFile,
     HITLY_ANDROID_KEYSTORE_FILE: null,
     HITLY_ANDROID_KEYSTORE_PASSWORD: null,
@@ -289,41 +292,51 @@ test('signing passwords from HITLY_ANDROID_SIGNING_ENV stay out of yarn install 
   assert.doesNotMatch(`${r.stdout}\n${r.stderr}`, /file-keystore-password|file-key-password/)
 })
 
-test('gate fails when the APK carries no launcher bitmaps', () => {
+test('gate fails when the APK has no ic_launcher resource', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
-  const r = runScript(tmp, GOOD_APK_ENTRIES().filter((e) => !/mipmap-.*\/ic_launcher.*\.png$/.test(e)))
+  const r = runScript(tmp, GOOD_APK_RESOURCES().filter((l) => !/mipmap\/ic_launcher[ (]/.test(l)))
   assert.equal(r.status, 1)
-  assert.match(r.stderr, /no launcher bitmaps/)
+  assert.match(r.stderr, /no launcher icon resource ic_launcher\b/)
   assertNothingPublishable(r.apkDir)
 })
 
-test('gate fails when the adaptive icon XML is missing', () => {
+test('gate fails when the APK has no ic_launcher_round resource', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
-  const r = runScript(tmp, GOOD_APK_ENTRIES().filter((e) => e !== 'res/mipmap-anydpi-v26/ic_launcher.xml'))
+  const r = runScript(tmp, GOOD_APK_RESOURCES().filter((l) => !/mipmap\/ic_launcher_round/.test(l)))
   assert.equal(r.status, 1)
-  assert.match(r.stderr, /no adaptive icon/)
+  assert.match(r.stderr, /no launcher icon resource ic_launcher_round/)
   assertNothingPublishable(r.apkDir)
 })
 
-test('gate fails when the adaptive foreground layer is missing', () => {
+test('gate fails when the APK has no ic_launcher_foreground resource', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
-  const r = runScript(tmp, GOOD_APK_ENTRIES().filter((e) => !/ic_launcher_foreground\.png$/.test(e)))
+  const r = runScript(tmp, GOOD_APK_RESOURCES().filter((l) => !/ic_launcher_foreground/.test(l)))
   assert.equal(r.status, 1)
-  assert.match(r.stderr, /no adaptive foreground layer/)
+  assert.match(r.stderr, /no adaptive foreground layer resource ic_launcher_foreground/)
   assertNothingPublishable(r.apkDir)
 })
 
-test('gate fails when the themed monochrome layer is missing', () => {
+test('gate fails when the APK has no ic_launcher_monochrome resource', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
-  const r = runScript(tmp, GOOD_APK_ENTRIES().filter((e) => !/ic_launcher_monochrome\.png$/.test(e)))
+  const r = runScript(tmp, GOOD_APK_RESOURCES().filter((l) => !/ic_launcher_monochrome/.test(l)))
   assert.equal(r.status, 1)
-  assert.match(r.stderr, /no themed monochrome layer/)
+  assert.match(r.stderr, /no themed monochrome layer resource ic_launcher_monochrome/)
+  assertNothingPublishable(r.apkDir)
+})
+
+// The gate must fail closed if the resource table cannot be read at all, not
+// treat an empty dump as "no launcher resources requested".
+test('gate fails when aapt2 produces no resource table', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
+  const r = runScript(tmp, ['--- package ID: 0x7f'])
+  assert.equal(r.status, 1)
+  assert.match(r.stderr, /no launcher icon resource ic_launcher\b/)
   assertNothingPublishable(r.apkDir)
 })
 
 test('gate fails when the signer does not match the expected cert', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
-  const r = runScript(tmp, GOOD_APK_ENTRIES(), {
+  const r = runScript(tmp, GOOD_APK_RESOURCES(), {
     HITLY_ANDROID_EXPECTED_CERT_SHA256: 'ff'.repeat(32),
   })
   assert.equal(r.status, 1)
@@ -341,7 +354,7 @@ function assertNothingPublishable(dir: string) {
 
 test('the checksum sidecar is sha256sum format and verifies from any directory', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
-  const r = runScript(tmp, GOOD_APK_ENTRIES())
+  const r = runScript(tmp, GOOD_APK_RESOURCES())
   assert.equal(r.status, 0, `script failed: ${r.stderr.slice(0, 600)}`)
   const apk = readdirNames(r.apkDir).find((n) => n.endsWith('.apk'))
   assert.ok(apk)
@@ -369,7 +382,7 @@ test('a previous build is cleared from the output dir before building', () => {
   mkdirSync(join(tmp, 'out'), { recursive: true })
   writeFileSync(staleApk, 'an APK from some earlier release')
   writeFileSync(`${staleApk}.sha256`, `${'0'.repeat(64)}  hitly-0.0.1-00000000.apk\n`)
-  const r = runScript(tmp, GOOD_APK_ENTRIES())
+  const r = runScript(tmp, GOOD_APK_RESOURCES())
   assert.equal(r.status, 0, `script failed: ${r.stderr.slice(0, 600)}`)
   const produced = readdirNames(r.apkDir)
   assert.ok(!produced.includes('hitly-0.0.1-00000000.apk'), 'the stale APK survived the build')
@@ -379,7 +392,7 @@ test('a previous build is cleared from the output dir before building', () => {
 
 test('the build is skipped when push is required and no Firebase config is given', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
-  const r = runScript(tmp, GOOD_APK_ENTRIES(), {
+  const r = runScript(tmp, GOOD_APK_RESOURCES(), {
     HITLY_ANDROID_REQUIRE_PUSH: '1',
     GOOGLE_SERVICES_JSON: '',
   })
@@ -392,7 +405,7 @@ test('the build is skipped when push is required and no Firebase config is given
 
 test('the build is skipped when the required Firebase config cannot be read or parsed', () => {
   const missingTmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
-  const missing = runScript(missingTmp, GOOD_APK_ENTRIES(), {
+  const missing = runScript(missingTmp, GOOD_APK_RESOURCES(), {
     HITLY_ANDROID_REQUIRE_PUSH: '1',
     GOOGLE_SERVICES_JSON: join(missingTmp, 'nope', 'google-services.json'),
   })
@@ -403,7 +416,7 @@ test('the build is skipped when the required Firebase config cannot be read or p
   const badTmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
   const bad = join(badTmp, 'google-services.json')
   writeFileSync(bad, '{not json')
-  const r = runScript(badTmp, GOOD_APK_ENTRIES(), {
+  const r = runScript(badTmp, GOOD_APK_RESOURCES(), {
     HITLY_ANDROID_REQUIRE_PUSH: '1',
     GOOGLE_SERVICES_JSON: bad,
   })
@@ -416,7 +429,7 @@ test('with a Firebase config the build ships push', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
   const gs = join(tmp, 'google-services.json')
   writeFileSync(gs, JSON.stringify({ project_info: { project_id: 'hitly-mobile' } }))
-  const r = runScript(tmp, GOOD_APK_ENTRIES(), {
+  const r = runScript(tmp, GOOD_APK_RESOURCES(), {
     HITLY_ANDROID_REQUIRE_PUSH: '1',
     GOOGLE_SERVICES_JSON: gs,
   })
@@ -426,8 +439,8 @@ test('with a Firebase config the build ships push', () => {
   assert.ok(existsSync(join(tmp, 'repo', 'apps', 'mobile', 'android', 'app', 'google-services.json')))
 })
 
-function GOOD_APK_ENTRIES(): string[] {
-  return [...BASE_ENTRIES]
+function GOOD_APK_RESOURCES(): string[] {
+  return [...BASE_RESOURCES]
 }
 
 function readdirNames(dir: string): string[] {
