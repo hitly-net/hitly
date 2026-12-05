@@ -72,7 +72,13 @@ fi
 for v in HITLY_ANDROID_KEYSTORE_FILE HITLY_ANDROID_KEYSTORE_PASSWORD HITLY_ANDROID_KEY_ALIAS HITLY_ANDROID_KEY_PASSWORD; do
   [[ -n "${!v:-}" ]] || die "$v is not set"
 done
-export HITLY_ANDROID_KEYSTORE_FILE HITLY_ANDROID_KEYSTORE_PASSWORD HITLY_ANDROID_KEY_ALIAS HITLY_ANDROID_KEY_PASSWORD
+# Validate up front, but keep the passwords out of the environment until the signing
+# step: yarn install, expo prebuild and any install/prebuild hook must not inherit
+# them (issue #300). export -n strips the export attribute even when the passwords
+# arrived pre-exported or via a set -a sourced HITLY_ANDROID_SIGNING_ENV; the gradle
+# subshell below re-exports them for the build.gradle that reads them via System.getenv.
+export HITLY_ANDROID_KEYSTORE_FILE HITLY_ANDROID_KEY_ALIAS
+export -n HITLY_ANDROID_KEYSTORE_PASSWORD HITLY_ANDROID_KEY_PASSWORD
 [[ -r "$HITLY_ANDROID_KEYSTORE_FILE" ]] || die "keystore file not readable"
 [[ -n "${JAVA_HOME:-}" && -n "${ANDROID_HOME:-}" ]] || die "JAVA_HOME and ANDROID_HOME must be set"
 
@@ -141,7 +147,12 @@ JS
   echo "org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g"
 } >> android/gradle.properties
 
-(cd android && NODE_ENV=production ./gradlew --no-daemon assembleRelease)
+(
+  # The only place the signing passwords enter a process environment: gradle's
+  # build.gradle reads them via System.getenv. Contained to this subshell (issue #300).
+  export HITLY_ANDROID_KEYSTORE_FILE HITLY_ANDROID_KEYSTORE_PASSWORD HITLY_ANDROID_KEY_ALIAS HITLY_ANDROID_KEY_PASSWORD
+  cd android && NODE_ENV=production ./gradlew --no-daemon assembleRelease
+)
 
 APK_SRC=android/app/build/outputs/apk/release/app-release.apk
 [[ -f "$APK_SRC" ]] || die "release APK not produced"

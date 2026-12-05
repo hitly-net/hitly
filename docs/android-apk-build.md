@@ -25,6 +25,10 @@ HITLY_ANDROID_KEY_ALIAS=...
 HITLY_ANDROID_KEY_PASSWORD=...
 ```
 
+The script validates these up front but keeps the two passwords out of the
+environment of every step it runs except the gradle signing step: `yarn install`,
+`expo prebuild`, and any install or prebuild hook never see them.
+
 ## Push (google-services.json)
 
 FCM / Expo push needs a Firebase `google-services.json` at build time. The script
