@@ -74,12 +74,20 @@ below.
 
 A release APK that ships without generated launcher icons installs with the stock
 Android robot and is easy to mistake for "working" (issue #205). After signing, the
-script fails the build unless the APK actually contains the brand artwork:
+script runs `aapt2 dump resources` on the APK and fails the build unless the
+resource table actually contains the brand artwork, matched by resource **name**
+as `mipmap`/`drawable` entries (e.g. `0x7f0d0001 drawable/ic_launcher_monochrome`):
 
-- launcher bitmaps (`res/mipmap-*/ic_launcher.png`)
-- the adaptive icon (`res/mipmap-anydpi-v26/ic_launcher.xml`)
-- the adaptive foreground layer (`res/drawable-*/ic_launcher_foreground.png`)
-- the Android 13 themed monochrome layer (`res/drawable-*/ic_launcher_monochrome.png`)
+- the launcher icon (`ic_launcher`)
+- the round launcher icon (`ic_launcher_round`)
+- the adaptive foreground layer (`ic_launcher_foreground`)
+- the Android 13 themed monochrome layer (`ic_launcher_monochrome`)
+
+Matching resource names instead of zip paths matters: release builds shorten
+resource file names (`res/FGd.png`) and Expo ships the icon layers as `.webp` in
+`mipmap`, so grepping `unzip` listings for `res/mipmap-*/ic_launcher.png`-style
+paths rejected correct release APKs (issue #304). The gate stays strict — any of
+the four names missing (or an unreadable resource table) fails the build.
 
 The layers must come from `apps/mobile/assets/icons/` via `app.json`
 (`expo.icon` + `expo.android.adaptiveIcon`); their geometry is guarded by
