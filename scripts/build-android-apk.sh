@@ -171,8 +171,12 @@ RESOURCES="$("$AAPT2" dump resources "$APK_SRC" 2>/dev/null || true)"
 #   resource 0x7f0e0001 drawable/x (cfg) (file) res/abc.png type=PNG
 #   spec resource 0x7f0e0001 pkg:mipmap/x: flags=0x00000000
 # The \b keeps ic_launcher from being satisfied by ic_launcher_round.
+# The match must not go through a pipe: grep -q exits at the first match, and
+# with a ~1.4 MB dump the writer then dies of SIGPIPE, which `set -o pipefail`
+# reports as status 141 — a present resource read as missing (issue #311).
+# The here-string gives grep a seekable file and no live writer.
 has_launcher_resource() {
-  printf '%s\n' "$RESOURCES" | grep -Eq "0x[0-9a-f]{8} ([^:]+:)?(mipmap|drawable)/$1\b"
+  grep -Eq "0x[0-9a-f]{8} ([^:]+:)?(mipmap|drawable)/$1\b" <<<"$RESOURCES"
 }
 has_launcher_resource ic_launcher \
   || die "APK has no launcher icon resource ic_launcher; expo prebuild icon generation failed (issue #205)"
