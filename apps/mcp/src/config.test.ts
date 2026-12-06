@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AddressInfo } from 'node:net'
-import { DEFAULT_API_URL, DEFAULT_LISTEN_HOST, DEFAULT_PORT, loadConfig } from './config.ts'
+import { DEFAULT_API_URL, DEFAULT_HSTS_VALUE, DEFAULT_LISTEN_HOST, DEFAULT_PORT, loadConfig } from './config.ts'
 import { createLogger } from './logger.ts'
 import { createMcpHttpServer } from './server.ts'
 
@@ -37,6 +37,16 @@ test('invalid port and unknown capability are refused', () => {
   assert.throws(() => loadConfig({ HITLY_MCP_PORT: 'abc' }), /HITLY_MCP_PORT/)
   assert.throws(() => loadConfig({ HITLY_MCP_PORT: '70000' }), /HITLY_MCP_PORT/)
   assert.throws(() => loadConfig({ HITLY_HOST_CAPABILITIES: 'decide' }), /Unknown/)
+})
+
+test('HSTS defaults to 5 minutes; HITLY_MCP_HSTS disables or overrides it verbatim', () => {
+  assert.equal(DEFAULT_HSTS_VALUE, 'max-age=300')
+  assert.equal(loadConfig({}).hsts, DEFAULT_HSTS_VALUE)
+  for (const off of ['off', '0', 'false', 'none', '', '  OFF  ']) {
+    assert.equal(loadConfig({ HITLY_MCP_HSTS: off }).hsts, undefined, `HITLY_MCP_HSTS=${JSON.stringify(off)}`)
+  }
+  assert.equal(loadConfig({ HITLY_MCP_HSTS: 'max-age=31536000; includeSubDomains' }).hsts, 'max-age=31536000; includeSubDomains')
+  assert.equal(loadConfig({ HITLY_MCP_HSTS: '  max-age=63072000; preload  ' }).hsts, 'max-age=63072000; preload')
 })
 
 test('server listens on the configured port', async () => {

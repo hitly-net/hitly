@@ -147,6 +147,7 @@ yarn workspace @hitly/mcp start
 | `HITLY_MCP_ALLOWED_ORIGINS` | empty | Comma-separated http(s) origins (no path) additionally allowed on `/mcp`, e.g. `https://bot.example,http://localhost:8080`. |
 | `HITLY_MCP_RATE_LIMIT` | `120` | Requests per key per window; `0` disables. |
 | `HITLY_MCP_RATE_LIMIT_WINDOW_MS` | `60000` | Rate-limit window in milliseconds. |
+| `HITLY_MCP_HSTS` | `max-age=300` | `Strict-Transport-Security` on every response. `off`/`0`/`false`/`none`/empty send no HSTS header (plain-HTTP self-host); any other value is sent verbatim. Read at startup, unlike the Next apps' build-time `HITLY_HSTS`. The enforced CSP (`default-src 'none'; frame-ancestors 'none'`) and `X-Content-Type-Options: nosniff` are always on. |
 | `HITLY_HOST_CAPABILITIES` | empty | Comma list of host features to use once they ship: `cb_auth_token` (M0h Bearer callbacks), `expires_at` (M0 honours the deadline). |
 
 `GET /healthz` returns `{"status":"ok"}`. The server is stateless: create-once lives on the host, so restarts lose nothing.

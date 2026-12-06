@@ -23,6 +23,12 @@ export const MAX_BODY_BYTES = 1024 * 1024
 /** Per-API-key request budget per window (PM ruling: required before dogfood). */
 export const DEFAULT_RATE_LIMIT = 120
 export const DEFAULT_RATE_WINDOW_MS = 60_000
+/**
+ * Default Strict-Transport-Security value. Deliberately short (5 minutes, no
+ * includeSubDomains/preload): the header is a commitment, and it is raised only
+ * after production traffic is verified. HITLY_MCP_HSTS overrides it.
+ */
+export const DEFAULT_HSTS_VALUE = 'max-age=300'
 
 /**
  * Host features that land in M0 / M0h. Until a capability is switched on, the server
@@ -75,6 +81,13 @@ export interface McpConfig {
    * half of the pair; unset here means the delegated flow will not start.
    */
   verifyTokenSecret?: string
+  /**
+   * Strict-Transport-Security value to emit on every response (HITLY_MCP_HSTS).
+   * Unset → DEFAULT_HSTS_VALUE; `off`/`0`/`false`/`none`/empty → undefined,
+   * meaning send no HSTS header (plain-HTTP self-host deployments); any other
+   * value is sent verbatim (trimmed). Other security headers are unaffected.
+   */
+  hsts?: string
   capabilities: Set<HostCapability>
 }
 
@@ -115,6 +128,14 @@ function parseRate(raw: string | undefined, fallback: number, name: string, min:
   return value
 }
 
+const HSTS_DISABLED = new Set(['', 'off', '0', 'false', 'none'])
+
+export function parseHsts(raw: string | undefined): string | undefined {
+  if (raw === undefined) return DEFAULT_HSTS_VALUE
+  const value = raw.trim()
+  return HSTS_DISABLED.has(value.toLowerCase()) ? undefined : value
+}
+
 export function loadConfig(env: Record<string, string | undefined> = process.env): McpConfig {
   const apiUrl = trimUrl(env.HITLY_API_URL || DEFAULT_API_URL)
   const appUrl = trimUrl(env.HITLY_APP_URL || apiUrl)
@@ -141,6 +162,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     rateDatabaseUrl: env.HITLY_MCP_DATABASE_URL?.trim() || undefined,
     oauthIssuerUrl: env.HITLY_MCP_OAUTH_ISSUER?.trim() ? trimUrl(env.HITLY_MCP_OAUTH_ISSUER) : undefined,
     verifyTokenSecret: env.HITLY_MCP_VERIFY_TOKEN_SECRET?.trim() || undefined,
+    hsts: parseHsts(env.HITLY_MCP_HSTS),
     capabilities,
   }
 }

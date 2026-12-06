@@ -76,6 +76,17 @@ export function rateLimitSubjectFor(req: IncomingMessage, auth: Bearer): string 
   return clientIdFor(`addr:${first || req.socket.remoteAddress || 'unknown'}`)
 }
 
+/**
+ * The fixed security headers applied to every response of the MCP server (see
+ * createMcpHttpServer). JSON/API server: nothing to load or frame, so the
+ * strictest policy; `frame-ancestors 'none'` covers X-Frame-Options. HSTS is
+ * not here — it comes from config (HITLY_MCP_HSTS, see config.ts).
+ */
+export const MCP_SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
+  'x-content-type-options': 'nosniff',
+}
+
 function sendJson(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers })
   res.end(JSON.stringify(body))
@@ -142,6 +153,10 @@ export function createMcpHttpServer(config: McpConfig, deps: ServerDeps = {}): S
     loopbackBound,
   }
   const memoryLimiter = createRateLimiter(config.rateLimit, config.rateWindowMs, deps.rateNow ?? Date.now)
+  const securityHeaders: Record<string, string> = {
+    ...(config.hsts ? { 'strict-transport-security': config.hsts } : {}),
+    ...MCP_SECURITY_HEADERS,
+  }
   const rateAcquire: McpRateAcquire =
     deps.rateAcquire ??
     (async (clientId: string) => {
@@ -153,6 +168,8 @@ export function createMcpHttpServer(config: McpConfig, deps: ServerDeps = {}): S
     res.on('finish', () => {
       logger.log({ event: 'http', status: res.statusCode, latencyMs: Date.now() - started })
     })
+    // Security headers on every response (writeHead merges with these).
+    for (const [name, value] of Object.entries(securityHeaders)) res.setHeader(name, value)
     const url = new URL(req.url ?? '/', 'http://localhost')
     try {
       if (url.pathname === '/healthz' && req.method === 'GET') {
