@@ -31,6 +31,16 @@ export const DEFAULT_RATE_WINDOW_MS = 60_000
 export const DEFAULT_HSTS_VALUE = 'max-age=300'
 
 /**
+ * Browser origins of the MCP connector clients that connect from a web page
+ * (ChatGPT, Claude, Grok). Always allowed on /mcp, in addition to
+ * HITLY_MCP_ALLOWED_ORIGINS entries: the Origin gate is a DNS-rebinding
+ * defence, not authentication — every request still needs Authorization, and
+ * the loopback Host check is unaffected. Operators can add further origins
+ * with HITLY_MCP_ALLOWED_ORIGINS; there is no way to drop these defaults.
+ */
+export const DEFAULT_ALLOWED_ORIGINS = ['https://chatgpt.com', 'https://claude.ai', 'https://claude.com', 'https://grok.com'] as const
+
+/**
  * Host features that land in M0 / M0h. Until a capability is switched on, the server
  * refuses (or reports "not supported by host") instead of pretending it works.
  */
@@ -56,7 +66,7 @@ export interface McpConfig {
   publicUrl?: string
   /** Origin of publicUrl, when set; auto-allowed on /mcp. */
   publicUrlOrigin?: string
-  /** Exact origins from HITLY_MCP_ALLOWED_ORIGINS (besides loopback when bound to it). */
+  /** Exact origins from HITLY_MCP_ALLOWED_ORIGINS, plus DEFAULT_ALLOWED_ORIGINS (besides loopback when bound to it). */
   allowedOrigins: string[]
   /** Requests per key per window; 0 disables. */
   rateLimit: number
@@ -105,8 +115,8 @@ function parsePort(raw: string | undefined): number {
 }
 
 function parseAllowedOrigins(raw: string | undefined): string[] {
-  if (!raw?.trim()) return []
-  const out = new Set<string>()
+  const out = new Set<string>(DEFAULT_ALLOWED_ORIGINS)
+  if (!raw?.trim()) return [...out]
   for (const item of raw.split(',')) {
     const trimmed = item.trim()
     if (!trimmed) continue

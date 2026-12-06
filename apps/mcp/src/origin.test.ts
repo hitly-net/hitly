@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http'
 import { test } from 'node:test'
 import { hostHeaderAllowed, isLoopbackBind, normaliseOrigin, originAllowed } from './security.ts'
-import { loadConfig } from './config.ts'
+import { DEFAULT_ALLOWED_ORIGINS, loadConfig } from './config.ts'
 import { startHarness, TEST_KEY } from './test-helpers.ts'
 
 const INITIALIZE = JSON.stringify({
@@ -68,7 +68,7 @@ test('no Origin (server-to-server) passes; loopback Origin passes while loopback
 test('HITLY_MCP_ALLOWED_ORIGINS extends the allowlist and still refuses foreign origins', async () => {
   const h = await startHarness({ env: { HITLY_MCP_ALLOWED_ORIGINS: 'https://bot.example, http://localhost:8080' } })
   try {
-    assert.deepEqual(h.config.allowedOrigins, ['https://bot.example', 'http://localhost:8080'])
+    assert.deepEqual(h.config.allowedOrigins, [...DEFAULT_ALLOWED_ORIGINS, 'https://bot.example', 'http://localhost:8080'])
     assert.equal((await rawPost(address(h.url).port, { ...auth, origin: 'https://bot.example' })).status, 200)
     assert.equal((await rawPost(address(h.url).port, { ...auth, origin: 'https://evil.example' })).status, 403)
   } finally {
@@ -121,7 +121,7 @@ test('malformed and null Origins are refused; env entries must be origins', asyn
   }
   assert.throws(() => loadConfig({ HITLY_MCP_ALLOWED_ORIGINS: 'https://ok.example/path' }), /HITLY_MCP_ALLOWED_ORIGINS/)
   assert.throws(() => loadConfig({ HITLY_MCP_ALLOWED_ORIGINS: 'ok.example' }), /HITLY_MCP_ALLOWED_ORIGINS/)
-  assert.deepEqual(loadConfig({ HITLY_MCP_ALLOWED_ORIGINS: ' , ' }).allowedOrigins, [])
+  assert.deepEqual(loadConfig({ HITLY_MCP_ALLOWED_ORIGINS: ' , ' }).allowedOrigins, [...DEFAULT_ALLOWED_ORIGINS])
 })
 
 test('security helpers unit behaviour', () => {
