@@ -128,11 +128,15 @@ test('agents guide documents MCP connect with OAuth, scope and the Grok Bot clie
   assert.match(body, /hitly\.mcp/, 'missing the hitly.mcp scope')
   assert.match(body, /PKCE/, 'OAuth must be described as PKCE')
   assert.match(body, /client ID `grok-bot`/, 'missing the Grok Bot client ID')
-  // Dynamic client registration ships default-off, so the guide must not imply any
-  // OAuth-capable client can sign in today.
-  assert.match(body, /pre-registered/, 'OAuth must be scoped to pre-registered clients')
-  assert.match(body, /Dynamic client registration[\s\S]{0,80}is coming/, 'must say DCR is coming, not here')
-  assert.doesNotMatch(body, /most (spec-compliant )?(MCP )?clients/, 'must not claim OAuth works for most clients')
+  // Dynamic client registration is live, so the guide must document self-registration
+  // and its consent-screen flag, not defer DCR to the future.
+  assert.match(body, /pre-registered/, 'OAuth must mention pre-registered clients')
+  assert.match(body, /dynamic\s+client\s+registration/i, 'must document DCR as available')
+  assert.match(body, /registration_endpoint|api\/v1\/oauth\/register/, 'must name the registration endpoint')
+  assert.match(body, /no secret/, 'DCR must be described as secretless public-client registration')
+  assert.match(body, /rate.?limit/i, 'DCR must be described as rate-limited')
+  assert.match(body, /unverified/, 'must warn self-registered clients show as unverified on consent')
+  assert.doesNotMatch(body, /is coming/, 'must not describe DCR as forthcoming')
 })
 
 test('agents guide documents HTTP connect with key, ingest, and callback or poll', async () => {
