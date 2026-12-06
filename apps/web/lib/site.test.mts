@@ -65,7 +65,7 @@ test('robots allows public pages, disallows app/auth/API paths and names the sit
     [...EXPECTED_DISALLOWED].sort(),
     'DISALLOWED_ROUTES must stay in lockstep with the pinned expectation',
   )
-  for (const publicPath of ['/', '/pricing', '/privacy', '/terms', '/docs', '/integrations']) {
+  for (const publicPath of ['/', '/pricing', '/privacy', '/terms', '/docs', '/integrations', '/support']) {
     assert.ok(!disallow.includes(publicPath), `robots must not disallow public ${publicPath}`)
   }
   assert.equal(robots.sitemap, 'https://hitly.net/sitemap.xml')
@@ -83,6 +83,10 @@ test('sitemap route is generated and uses absolute https://hitly.net URLs', () =
 
 test('sitemap covers every marketing route and every fumadocs page', () => {
   const urls = new Set(buildSitemap().map((entry: SitemapEntry) => entry.url))
+  // Issue #318: app-directory listings (ChatGPT, Claude) require a public
+  // support page, so /support must stay a marketing route and in the sitemap.
+  assert.ok((MARKETING_ROUTES as readonly string[]).includes('/support'), '/support must be a marketing route')
+  assert.ok(urls.has(absoluteUrl('/support')), 'sitemap must include /support')
   for (const path of MARKETING_ROUTES) assert.ok(urls.has(absoluteUrl(path)), path)
   for (const path of docsPaths()) assert.ok(urls.has(absoluteUrl(path)), path)
 })

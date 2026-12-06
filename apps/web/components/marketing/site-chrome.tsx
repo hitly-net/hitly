@@ -105,6 +105,12 @@ export function SiteFooter() {
           >
             Releases
           </a>
+          <Link
+            href="/support"
+            className="hover:text-zinc-900 dark:hover:text-zinc-50"
+          >
+            Support
+          </Link>
           {LEGAL_FOOTER_LINKS.map((link) => (
             <Link
               key={link.href}
