@@ -177,3 +177,58 @@ test('GET /healthz is unchanged', async () => {
     await h.close()
   }
 })
+
+const CSP = "default-src 'none'; frame-ancestors 'none'"
+
+function assertSecurityHeaders(res: Response, hsts: string | null = 'max-age=300') {
+  assert.equal(res.headers.get('content-security-policy'), CSP)
+  assert.equal(res.headers.get('x-content-type-options'), 'nosniff')
+  assert.equal(res.headers.get('strict-transport-security'), hsts)
+  // frame-ancestors 'none' covers it; the legacy header would be noise here.
+  assert.equal(res.headers.get('x-frame-options'), null)
+}
+
+test('every response path carries HSTS, the enforced CSP and nosniff', async () => {
+  // The headers are set with setHeader() at the top of the request handler;
+  // each of these paths ends in a writeHead(), which must keep them.
+  const h = await startHarness()
+  try {
+    const paths: [string, RequestInit, number][] = [
+      ['/healthz', {}, 200],
+      ['/mcp', { headers: { accept: 'text/html' } }, 302], // browser docs redirect
+      ['/nope', {}, 404],
+      ['/apple-touch-icon.png', {}, 200], // brand asset
+    ]
+    for (const [path, init, status] of paths) {
+      const res = await fetch(`${h.url}${path}`, { redirect: 'manual', ...init })
+      assert.equal(res.status, status, path)
+      assertSecurityHeaders(res)
+    }
+    const denied = await rawPost(h.url, {})
+    assert.equal(denied.status, 401)
+    assertSecurityHeaders(denied)
+  } finally {
+    await h.close()
+  }
+})
+
+test('HITLY_MCP_HSTS removes or replaces only the HSTS header', async () => {
+  for (const off of ['off', '0', 'false', 'none', '']) {
+    const h = await startHarness({ env: { HITLY_MCP_HSTS: off } })
+    try {
+      const res = await fetch(`${h.url}/healthz`)
+      assert.equal(res.status, 200)
+      assertSecurityHeaders(res, null)
+    } finally {
+      await h.close()
+    }
+  }
+  const h = await startHarness({ env: { HITLY_MCP_HSTS: ' max-age=31536000; includeSubDomains ' } })
+  try {
+    const res = await fetch(`${h.url}/healthz`)
+    assert.equal(res.status, 200)
+    assertSecurityHeaders(res, 'max-age=31536000; includeSubDomains')
+  } finally {
+    await h.close()
+  }
+})
