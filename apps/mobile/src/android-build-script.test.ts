@@ -263,6 +263,27 @@ test('gate fails when aapt2 produces no resource table', () => {
   assertNothingPublishable(r.apkDir)
 })
 
+// Issue #311: a real `aapt2 dump resources` is ~1.4 MB. grep -q exits at the
+// first match, so with a dump well over the pipe buffer (64 KB on Linux) the
+// writer died of SIGPIPE and `set -o pipefail` turned that into status 141 —
+// the gate read a present resource as missing and rejected a correct release
+// APK. This dump is larger than the real one and all four launcher resources
+// sit near the start, so grep exits while ~1.5 MB is still unwritten and the
+// false failure is deterministic.
+test('gate passes on a large resource dump with the launcher resources near the start', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
+  const filler = Array.from(
+    { length: 20000 },
+    (_, i) =>
+      `  resource 0x7f0f${(i % 0x10000).toString(16).padStart(4, '0')} string/filler_${i} (mdpi) (file) res/f${i}.png type=PNG`,
+  )
+  const r = runScript(tmp, [...GOOD_APK_RESOURCES(), ...filler])
+  assert.equal(r.status, 0, `script false-failed on a large dump: ${r.stderr.slice(0, 600)}`)
+  assert.match(r.stdout, /launcher:.*resource names verified by aapt2/)
+  const produced = readdirNames(r.apkDir).sort()
+  assert.equal(produced.length, 2, `expected only the APK and its sidecar, got ${produced.join(', ')}`)
+})
+
 test('gate fails when the signer does not match the expected cert', () => {
   const tmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
   const r = runScript(tmp, GOOD_APK_RESOURCES(), {
