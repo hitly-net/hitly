@@ -67,11 +67,21 @@ function writeStubs(bin: string, rec: string) {
   const log = join(rec, 'commands.log')
   writeExec(
     join(bin, 'yarn'),
-    `echo "yarn $*" >> "${log}"`,
+    `echo "yarn $*" >> "${log}"
+if [[ -n "\${HITLY_ANDROID_KEYSTORE_PASSWORD:-}" || -n "\${HITLY_ANDROID_KEY_PASSWORD:-}" ]]; then
+  echo "yarn:saw-password" >> "${log}"
+else
+  echo "yarn:no-password" >> "${log}"
+fi`,
   )
   writeExec(
     join(bin, 'npx'),
     `echo "npx $*" >> "${log}"
+if [[ -n "\${HITLY_ANDROID_KEYSTORE_PASSWORD:-}" || -n "\${HITLY_ANDROID_KEY_PASSWORD:-}" ]]; then
+  echo "npx:saw-password" >> "${log}"
+else
+  echo "npx:no-password" >> "${log}"
+fi
 if [[ " $* " == *" prebuild "* ]]; then
   android="\${HITLY_REPO_ROOT}/apps/mobile/android"
   mkdir -p "\${android}/app"
@@ -101,6 +111,11 @@ GRADLE
 #!/usr/bin/env bash
 set -euo pipefail
 echo "gradlew $*" >> "${log}"
+if [[ -n "\${HITLY_ANDROID_KEYSTORE_PASSWORD:-}" || -n "\${HITLY_ANDROID_KEY_PASSWORD:-}" ]]; then
+  echo "gradlew:saw-password" >> "${log}"
+else
+  echo "gradlew:no-password" >> "${log}"
+fi
 mkdir -p app/build/outputs/apk/release
 printf 'PK\\x03\\x04fake-apk' > app/build/outputs/apk/release/app-release.apk
 GRADLEW
@@ -129,7 +144,7 @@ fi`,
 
 type RunResult = { status: number | null; stdout: string; stderr: string; log: string; apkDir: string }
 
-function runScript(tmp: string, resources: string[], extraEnv: Record<string, string> = {}): RunResult {
+function runScript(tmp: string, resources: string[], extraEnv: Record<string, string | null> = {}): RunResult {
   const repo = initRepo(tmp)
   const bin = join(tmp, 'bin')
   const rec = join(tmp, 'rec')
@@ -144,26 +159,31 @@ function runScript(tmp: string, resources: string[], extraEnv: Record<string, st
   const apkList = join(tmp, 'aapt2-resources.txt')
   writeFileSync(apkList, `${resources.join('\n')}\n`)
 
+  const env: Record<string, string> = {
+    ...process.env,
+    PATH: `${bin}:${process.env.PATH ?? ''}`,
+    HITLY_REPO_ROOT: repo,
+    HITLY_ANDROID_SIGNING_ENV: '',
+    GOOGLE_SERVICES_JSON: '',
+    JAVA_HOME: join(tmp, 'java'),
+    ANDROID_HOME: join(rec, 'sdk'),
+    HITLY_ANDROID_KEYSTORE_FILE: keystore,
+    HITLY_ANDROID_KEYSTORE_PASSWORD: 'test-keystore-password',
+    HITLY_ANDROID_KEY_ALIAS: 'hitly-release',
+    HITLY_ANDROID_KEY_PASSWORD: 'test-key-password',
+    HITLY_ANDROID_OUT_DIR: outDir,
+    HITLY_ANDROID_VERSION_CODE: '4242',
+    HITLY_ANDROID_EXPECTED_CERT_SHA256: GOOD_CERT.toUpperCase().replace(/(.{2})(?!$)/g, '$1:'),
+    HITLY_TEST_AAPT2_RESOURCES: apkList,
+  }
+  for (const [key, value] of Object.entries(extraEnv)) {
+    if (value === null) delete env[key]
+    else env[key] = value
+  }
+
   const r = spawnSync('bash', [scriptPath], {
     encoding: 'utf8',
-    env: {
-      ...process.env,
-      PATH: `${bin}:${process.env.PATH ?? ''}`,
-      HITLY_REPO_ROOT: repo,
-      HITLY_ANDROID_SIGNING_ENV: '',
-      GOOGLE_SERVICES_JSON: '',
-      JAVA_HOME: join(tmp, 'java'),
-      ANDROID_HOME: join(rec, 'sdk'),
-      HITLY_ANDROID_KEYSTORE_FILE: keystore,
-      HITLY_ANDROID_KEYSTORE_PASSWORD: 'test-keystore-password',
-      HITLY_ANDROID_KEY_ALIAS: 'hitly-release',
-      HITLY_ANDROID_KEY_PASSWORD: 'test-key-password',
-      HITLY_ANDROID_OUT_DIR: outDir,
-      HITLY_ANDROID_VERSION_CODE: '4242',
-      HITLY_ANDROID_EXPECTED_CERT_SHA256: GOOD_CERT.toUpperCase().replace(/(.{2})(?!$)/g, '$1:'),
-      HITLY_TEST_AAPT2_RESOURCES: apkList,
-      ...extraEnv,
-    },
+    env,
   })
   const log = existsSync(join(rec, 'commands.log')) ? readFileSync(join(rec, 'commands.log'), 'utf8') : ''
   return { status: r.status, stdout: r.stdout, stderr: r.stderr, log, apkDir: outDir }
@@ -194,6 +214,13 @@ test('the release runbook pins the steps that keep a release honest', () => {
   assert.match(runbook, /git push origin v0\.9\.0/)
   assert.match(runbook, /gh release create v0\.9\.0/)
   assert.match(runbook, /64-bit/)
+  // Issue #300: the runbook must not leave the signing passwords exported in the
+  // shell that goes on to publish.
+  assert.match(runbook, /unset HITLY_ANDROID_KEYSTORE_PASSWORD HITLY_ANDROID_KEY_PASSWORD/)
+  assert.ok(
+    runbook.indexOf('unset HITLY_ANDROID_KEYSTORE_PASSWORD') < runbook.indexOf('gh release create v0.9.0'),
+    'the runbook must drop the signing passwords before gh release create',
+  )
 })
 
 test('happy path: prebuild --clean, assembleRelease, verified APK with launcher resources', () => {
@@ -219,6 +246,50 @@ test('happy path: prebuild --clean, assembleRelease, verified APK with launcher 
   assert.match(r.stdout, /checksum:.*\.apk\.sha256/)
   // Signing material must never reach build output.
   assert.doesNotMatch(`${r.stdout}\n${r.stderr}`, /test-keystore-password|test-key-password/)
+})
+
+// Issue #300: the signing passwords must only ever exist in the environment of the
+// gradle signing step — never in yarn install, expo prebuild, or any hook they run.
+function assertPasswordsOnlyReachGradle(r: RunResult): void {
+  assert.match(r.log, /yarn:no-password/, 'yarn install must not see the signing passwords')
+  assert.doesNotMatch(r.log, /yarn:saw-password/)
+  assert.match(r.log, /npx:no-password/, 'expo prebuild must not see the signing passwords')
+  assert.doesNotMatch(r.log, /npx:saw-password/)
+  assert.match(r.log, /gradlew:saw-password/, 'gradle must still receive the signing passwords')
+}
+
+test('signing passwords in the parent env stay out of yarn install and expo prebuild', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
+  const r = runScript(tmp, GOOD_APK_RESOURCES())
+  assert.equal(r.status, 0, `script failed: ${r.stderr.slice(0, 600)}`)
+  assertPasswordsOnlyReachGradle(r)
+})
+
+test('signing passwords from HITLY_ANDROID_SIGNING_ENV stay out of yarn install and expo prebuild', () => {
+  const tmp = mkdtempSync(join(tmpdir(), 'hitly-android-build-'))
+  // The signing env file is sourced under `set -a`, which auto-exports everything
+  // it contains — the containment must cover this path too.
+  const signingEnvFile = join(tmp, 'keystore.env')
+  writeFileSync(
+    signingEnvFile,
+    [
+      `HITLY_ANDROID_KEYSTORE_FILE=${join(tmp, 'release.jks')}`,
+      'HITLY_ANDROID_KEYSTORE_PASSWORD=file-keystore-password',
+      'HITLY_ANDROID_KEY_ALIAS=hitly-release',
+      'HITLY_ANDROID_KEY_PASSWORD=file-key-password',
+      '',
+    ].join('\n'),
+  )
+  const r = runScript(tmp, GOOD_APK_RESOURCES(), {
+    HITLY_ANDROID_SIGNING_ENV: signingEnvFile,
+    HITLY_ANDROID_KEYSTORE_FILE: null,
+    HITLY_ANDROID_KEYSTORE_PASSWORD: null,
+    HITLY_ANDROID_KEY_ALIAS: null,
+    HITLY_ANDROID_KEY_PASSWORD: null,
+  })
+  assert.equal(r.status, 0, `script failed: ${r.stderr.slice(0, 600)}`)
+  assertPasswordsOnlyReachGradle(r)
+  assert.doesNotMatch(`${r.stdout}\n${r.stderr}`, /file-keystore-password|file-key-password/)
 })
 
 test('gate fails when the APK has no ic_launcher resource', () => {
