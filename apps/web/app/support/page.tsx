@@ -7,12 +7,16 @@ import { marketingMeta } from '@/lib/site'
 /**
  * Public support page (issue #318). Required by the ChatGPT app directory
  * and the Claude connectors directory, which ask for a support web page
- * rather than a bare email. The support desk (Zammad) help-centre link also
- * points here, so keep the leaf discoverable and the copy public-safe:
- * no internal hostnames, no RFC1918 addresses, no status self-labels.
+ * rather than a bare email. The hosted help desk's knowledge-base link
+ * also points here, so keep the leaf discoverable and the copy
+ * public-safe: no internal hostnames, no RFC1918 addresses, no status
+ * self-labels.
+ *
+ * Support intake is email-only by product decision: keep the contact on
+ * the support email and do not link the external help-desk host, whose
+ * public root is not a working self-service page.
  */
 
-const SUPPORT_DESK_URL = 'https://support.hitly.net/'
 const CHANGELOG_URL = 'https://github.com/hitly-net/hitly/blob/main/CHANGELOG.md'
 const RELEASES_URL = 'https://github.com/hitly-net/hitly/releases'
 
@@ -22,7 +26,7 @@ export const metadata: Metadata = {
   ...marketingMeta({
     title: 'Support',
     description:
-      'How to get help with HITLy™: email support@hitly.net or use the support desk, what to include when reporting an integration or MCP connection problem, and where the docs, changelog and releases live.',
+      'How to get help with HITLy™: email support@hitly.net, what to include when reporting an integration or MCP connection problem, and where the docs, changelog and releases live.',
     path: '/support',
   }),
 }
@@ -44,21 +48,14 @@ export default function SupportPage() {
           <h2 id="how-to-get-help" className="text-xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-50">
             How to get help
           </h2>
-          <ul className="mt-3 list-disc space-y-2 pl-5 leading-7 text-zinc-600 dark:text-zinc-400">
-            <li>
-              <strong className="text-zinc-900 dark:text-zinc-50">Email</strong> — write to{' '}
-              <a href={`mailto:${SUPPORT_EMAIL}`} className={linkClass}>
-                {SUPPORT_EMAIL}
-              </a>
-              . Questions about Cloud, self-hosting, integrations, billing, or account access all
-              reach the same team.
-            </li>
-            <li>
-              <strong className="text-zinc-900 dark:text-zinc-50">Support desk</strong> — open a
-              ticket in the <a href={SUPPORT_DESK_URL} className={linkClass}>support desk portal</a>
-              . Tickets and email land in the same queue; either route works.
-            </li>
-          </ul>
+          <p className="mt-3 leading-7 text-zinc-600 dark:text-zinc-400">
+            Write to{' '}
+            <a href={`mailto:${SUPPORT_EMAIL}`} className={linkClass}>
+              {SUPPORT_EMAIL}
+            </a>
+            . Questions about Cloud, self-hosting, integrations, billing, or account access all
+            reach the same team, and we reply by email.
+          </p>
         </section>
 
         <section aria-labelledby="reporting-a-problem">
@@ -90,7 +87,7 @@ export default function SupportPage() {
           </ul>
           <p className="mt-3 rounded-md border border-zinc-200 bg-zinc-50 px-4 py-3 leading-7 text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
             <strong>Never include API keys</strong> — no <code>hitly_…</code> project keys and no
-            other tokens, secrets, or passwords — in a support email or ticket. Redact them before
+            other tokens, secrets, or passwords — in a support email. Redact them before
             you send. We can look up a request by its id without the key.
           </p>
         </section>

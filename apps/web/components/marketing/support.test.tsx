@@ -40,8 +40,32 @@ test('the support page composes the shared site chrome and metadata', () => {
 test('the support page lists the help channels', () => {
   assert.ok(text.includes('mailto:${SUPPORT_EMAIL}'), 'support email mailto link')
   assert.match(pageSource, /import \{ SUPPORT_EMAIL \} from '@\/lib\/legal'/, 'imports the shared support address')
-  assert.ok(text.includes('https://support.hitly.net/'), 'support desk portal link')
-  assert.match(text, /support desk/i, 'support desk named')
+  assert.match(text, /we reply by email/i, 'email is the contact route')
+})
+
+test('the support page does not send people to a ticket portal', () => {
+  // Product decision (issue #318 review): support intake is email-only.
+  // The help-desk host's public root is not a working portal, so the page
+  // must not link it or invite readers to open requests another way.
+  assert.ok(!pageSource.includes('support.hitly.net'), 'must not link the help-desk host')
+  for (const phrase of [/open a ticket/i, /ticket portal/i, /support desk/i, /\btickets?\b/i]) {
+    assert.ok(!phrase.test(text), `must not use portal-style wording: ${phrase}`)
+  }
+})
+
+test('the support page pins its h1', () => {
+  assert.match(pageSource, /<h1\b[^>]*>\s*Support\s*<\/h1>/, 'single h1 titled Support')
+  assert.equal((pageSource.match(/<h1\b/g) ?? []).length, 1, 'exactly one h1')
+})
+
+test('the support page serves signed-out visitors', () => {
+  // No session access of any kind, so the route is statically prerendered
+  // and returns 200 without a cookie (verified against `next start`).
+  // It is also in MARKETING_ROUTES, so robots allows it (site.test.mts).
+  assert.ok(!pageSource.includes('next/headers'), 'no cookie/header access')
+  assert.ok(!/\bcookies\s*\(/.test(pageSource), 'no cookies() call')
+  assert.ok(!/\bheaders\s*\(/.test(pageSource), 'no headers() call')
+  assert.ok(!/\bredirect\s*\(/.test(pageSource), 'no auth redirects')
 })
 
 test('the support page carries the integration/MCP reporting checklist', () => {
