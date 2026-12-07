@@ -108,6 +108,12 @@ test('the support page is public-safe and HITLy™-branded', () => {
   }
 })
 
+test('support.test.tsx stays wired into the web test script', () => {
+  // CI only runs what package.json's test script lists, so pin this file in.
+  const { scripts } = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8'))
+  assert.match(scripts.test, /components\/marketing\/support\.test\.tsx/, 'test script runs the support page tests')
+})
+
 test('the site footer links to the support page', () => {
   const html = renderToStaticMarkup(React.createElement(SiteFooter))
   assert.ok(html.includes('href="/support"'), 'footer links /support')
