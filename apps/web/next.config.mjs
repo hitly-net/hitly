@@ -1,5 +1,6 @@
 import { createMDX } from 'fumadocs-mdx/next'
 import { applyCliTelemetryDisabled } from '../../scripts/disable-cli-telemetry.mjs'
+import { securityHeaderRules } from '../../scripts/security-headers.mjs'
 
 applyCliTelemetryDisabled()
 
@@ -44,6 +45,11 @@ const config = {
   agentRules: false,
   redirects: async () => WEB_REDIRECTS.map((r) => ({ ...r })),
   rewrites: async () => WEB_REWRITES.map((r) => ({ ...r })),
+  // telemetryGated: the Plausible origin enters the CSP only when
+  // lib/telemetry.ts would actually load the script (the marketing telemetry
+  // switch plus both NEXT_PUBLIC_PLAUSIBLE_* set), so a telemetry-off build
+  // carries no third-party origin. Prod builds only; see scripts/security-headers.mjs.
+  headers: async () => securityHeaderRules(process.env, { telemetryGated: true }),
 }
 
 export default withMDX(config)

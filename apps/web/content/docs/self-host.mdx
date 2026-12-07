@@ -35,6 +35,14 @@ NEXT_PUBLIC_PLAUSIBLE_DOMAIN=hitly.net
 NEXT_PUBLIC_PLAUSIBLE_SRC=https://click.hitly.net/js/script.js
 ```
 
+## Security headers
+
+Production builds of the inbox (`apps/app`) and the marketing site (`apps/web`) send `Strict-Transport-Security`, a **Report-Only** `Content-Security-Policy`, `X-Frame-Options: DENY`, and `X-Content-Type-Options: nosniff` on every response. Dev serves send none of these. The MCP server (`apps/mcp`) always sends an enforced `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` and `X-Content-Type-Options: nosniff` on every response, plus HSTS unless disabled.
+
+The Next header values are baked in at **build** time (like the Plausible settings above): change them with `yarn build`, not a restart. `HITLY_HSTS` controls the HSTS header on both Next apps: unset sends `max-age=300`; `off`, `0`, `false`, `none`, or empty sends **no** HSTS header (set this when you serve plain HTTP); any other value is sent verbatim. The other three headers are always sent.
+
+For the MCP server, `HITLY_MCP_HSTS` is read at process **startup** (no rebuild needed) with the same values and effect — see `apps/mcp/README.md`.
+
 ## Account security
 
 Signed-in users manage email, password, authenticator-app MFA, and passkeys at **Settings → Security**.
