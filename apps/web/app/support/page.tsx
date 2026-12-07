@@ -12,13 +12,17 @@ import { marketingMeta } from '@/lib/site'
  * public-safe: no internal hostnames, no RFC1918 addresses, no status
  * self-labels.
  *
- * Support intake is email-only by product decision: keep the contact on
- * the support email and do not link the external help-desk host, whose
- * public root is not a working self-service page.
+ * Support is split by audience per product decision (issue #318 review):
+ * open-source and self-hosted HITLy is supported through GitHub Issues,
+ * while HITLy Cloud account and billing questions go to the support email.
+ * Do not link the external help-desk host, whose public root is not a
+ * working self-service page, and do not link GitHub Discussions (not
+ * enabled on the repo).
  */
 
 const CHANGELOG_URL = 'https://github.com/hitly-net/hitly/blob/main/CHANGELOG.md'
 const RELEASES_URL = 'https://github.com/hitly-net/hitly/releases'
+const GITHUB_ISSUES_URL = 'https://github.com/hitly-net/hitly/issues'
 
 const linkClass = 'underline hover:text-zinc-900 dark:hover:text-zinc-50'
 
@@ -26,7 +30,7 @@ export const metadata: Metadata = {
   ...marketingMeta({
     title: 'Support',
     description:
-      'How to get help with HITLy™: email support@hitly.net, what to include when reporting an integration or MCP connection problem, and where the docs, changelog and releases live.',
+      'How to get help with HITLy™: GitHub Issues for open-source and self-hosted HITLy, email support@hitly.net for Cloud account and billing, what to include when reporting an integration or MCP connection problem, and where the docs, changelog and releases live.',
     path: '/support',
   }),
 }
@@ -49,13 +53,27 @@ export default function SupportPage() {
             How to get help
           </h2>
           <p className="mt-3 leading-7 text-zinc-600 dark:text-zinc-400">
-            Write to{' '}
-            <a href={`mailto:${SUPPORT_EMAIL}`} className={linkClass}>
-              {SUPPORT_EMAIL}
-            </a>
-            . Questions about Cloud, self-hosting, integrations, billing, or account access all
-            reach the same team, and we reply by email.
+            Use the channel that matches how you run HITLy:
           </p>
+          <ul className="mt-3 list-disc space-y-2 pl-5 leading-7 text-zinc-600 dark:text-zinc-400">
+            <li>
+              <strong className="text-zinc-900 dark:text-zinc-50">Open-source and self-hosted HITLy</strong>{' '}
+              — ask questions and report bugs on{' '}
+              <a href={GITHUB_ISSUES_URL} className={linkClass}>
+                GitHub Issues
+              </a>
+              .
+            </li>
+            <li>
+              <strong className="text-zinc-900 dark:text-zinc-50">HITLy Cloud account and billing</strong>{' '}
+              — write to{' '}
+              <a href={`mailto:${SUPPORT_EMAIL}`} className={linkClass}>
+                {SUPPORT_EMAIL}
+              </a>
+              . Questions about your Cloud account, billing, or a Cloud integration reach the
+              team, and we reply by email.
+            </li>
+          </ul>
         </section>
 
         <section aria-labelledby="reporting-a-problem">
@@ -87,8 +105,8 @@ export default function SupportPage() {
           </ul>
           <p className="mt-3 rounded-md border border-zinc-200 bg-zinc-50 px-4 py-3 leading-7 text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
             <strong>Never include API keys</strong> — no <code>hitly_…</code> project keys and no
-            other tokens, secrets, or passwords — in a support email. Redact them before
-            you send. We can look up a request by its id without the key.
+            other tokens, secrets, or passwords — in a support email or a public GitHub issue.
+            Redact them before you post. We can look up a request by its id without the key.
           </p>
         </section>
 
@@ -121,7 +139,7 @@ export default function SupportPage() {
             </li>
             <li>
               <strong className="text-zinc-900 dark:text-zinc-50">Status</strong> — we do not run a
-              public status page today. If you suspect an outage, report it to{' '}
+              public status page today. If you suspect a Cloud outage, report it to{' '}
               <a href={`mailto:${SUPPORT_EMAIL}`} className={linkClass}>
                 {SUPPORT_EMAIL}
               </a>{' '}

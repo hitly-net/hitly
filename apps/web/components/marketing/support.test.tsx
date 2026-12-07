@@ -3,9 +3,10 @@
  *
  * ChatGPT's app directory and Claude's connectors directory require a
  * public support web page, so /support must exist, be discoverable from
- * the footer, and carry the help channels, the integration/MCP reporting
- * checklist, the never-share-API-keys warning, and best-effort response
- * wording with no SLA claim.
+ * the footer, and carry the two help routes (GitHub Issues for
+ * open-source/self-hosted, the support email for Cloud account and
+ * billing), the integration/MCP reporting checklist, the never-share-
+ * API-keys warning, and best-effort response wording with no SLA claim.
  *
  * Like legal.test.tsx, the page component itself is pinned by source (it
  * imports lib/site → fumadocs .source/server.ts, which tsx's CJS transform
@@ -37,17 +38,25 @@ test('the support page composes the shared site chrome and metadata', () => {
   assert.match(pageSource, /path: '\/support'/, 'canonical path')
 })
 
-test('the support page lists the help channels', () => {
+test('the support page routes each audience to its own channel', () => {
+  // Product decision (issue #318 review): open-source/self-hosted support
+  // runs through GitHub Issues; Cloud account and billing runs through the
+  // shared support email. Both routes must be present.
   assert.ok(text.includes('mailto:${SUPPORT_EMAIL}'), 'support email mailto link')
   assert.match(pageSource, /import \{ SUPPORT_EMAIL \} from '@\/lib\/legal'/, 'imports the shared support address')
-  assert.match(text, /we reply by email/i, 'email is the contact route')
+  assert.ok(text.includes('https://github.com/hitly-net/hitly/issues'), 'GitHub Issues route for OSS/self-hosted')
+  assert.match(text, /open-source and self-hosted/i, 'names the OSS/self-hosted audience')
+  assert.match(text, /Cloud account and billing/i, 'names the Cloud audience')
+  assert.match(text, /we reply by email/i, 'the email route replies by email')
 })
 
 test('the support page does not send people to a ticket portal', () => {
-  // Product decision (issue #318 review): support intake is email-only.
-  // The help-desk host's public root is not a working portal, so the page
-  // must not link it or invite readers to open requests another way.
+  // Product decision (issue #318 review): the only channels are the GitHub
+  // Issues route and the support email. The help-desk host's public root is
+  // not a working portal, so the page must not link it or invite readers to
+  // open requests another way; Discussions is not enabled on the repo.
   assert.ok(!pageSource.includes('support.hitly.net'), 'must not link the help-desk host')
+  assert.ok(!pageSource.includes('/discussions'), 'must not link GitHub Discussions (not enabled)')
   for (const phrase of [/open a ticket/i, /ticket portal/i, /support desk/i, /\btickets?\b/i]) {
     assert.ok(!phrase.test(text), `must not use portal-style wording: ${phrase}`)
   }
