@@ -9,6 +9,7 @@ export const MARKETING_ROUTES = [
   '/',
   '/pricing',
   '/blog',
+  '/support',
   '/privacy',
   '/terms',
   '/aup',
