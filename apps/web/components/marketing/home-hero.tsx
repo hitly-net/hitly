@@ -3,7 +3,9 @@ import { HeroChat } from './hero-chat'
 import { CLOUD_URL } from '@/lib/cloud'
 
 /**
- * Homepage hero: the live chat demo plus the HITLy™ Cloud entry points.
+ * Homepage hero: the live chat demo, the HITLy™ Cloud entry points, and a
+ * real screenshot of the product inbox (issue #266 — the home page must
+ * show what HITLy actually looks like, not only a chat mock).
  * Self-serve signup replaced the old waitlist form.
  */
 export function HomeHero() {
@@ -50,6 +52,18 @@ export function HomeHero() {
           </Link>
         </div>
       </div>
+      <figure className="col-span-full mt-4 flex flex-col gap-3">
+        <img
+          src="/marketing/product-inbox.png"
+          alt="The HITLy approval inbox listing agent work items from two projects, with pending and decided status badges"
+          width={2560}
+          height={1600}
+          className="w-full rounded-xl border border-zinc-200 shadow-sm dark:border-zinc-800"
+        />
+        <figcaption className="text-sm text-zinc-500">
+          The HITLy inbox: agent actions pause here until a human decides.
+        </figcaption>
+      </figure>
     </section>
   )
 }

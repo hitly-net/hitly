@@ -61,6 +61,8 @@ test('the pages that once linked without the /docs prefix link correctly', () =>
     ['docs/releases.mdx', '[Mobile](/docs/mobile)'],
     ['docs/mobile.mdx', '[Releases and versioning](/docs/releases)'],
     ['docs/api.mdx', '[Self-host → Rate limiting](/docs/self-host#rate-limiting)'],
+    // Issue #318: the docs index must keep its pointer to the public support page.
+    ['docs/index.mdx', '[Support](/support)'],
   ]
   const missing: string[] = []
   for (const [rel, link] of expectations) {

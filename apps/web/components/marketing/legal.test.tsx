@@ -119,5 +119,6 @@ test('the site footer carries the legal line, all seven links and support', () =
   }
   assert.equal(LEGAL_FOOTER_LINKS.length, 7, 'exactly the seven legal pages')
   assert.ok(html.includes(`mailto:${SUPPORT_EMAIL}`), 'footer links support@hitly.net')
+  assert.ok(html.includes('href="/support"'), 'footer links the public support page (#318)')
   assert.ok(LEGAL_FOOTER_COPY.startsWith('© 2026 Metaspan Ltd'))
 })

@@ -15,10 +15,12 @@ const {
   buildSitemap,
   MARKETING_ROUTES,
   DISALLOWED_ROUTES,
+  MARKETING_IMAGE,
   absoluteUrl,
   docsPaths,
   marketingMeta,
   docPageMeta,
+  socialPreview,
 } = await import('@/lib/site')
 const robotsRoute = (await import('@/app/robots.ts')).default
 const sitemapRoute = (await import('@/app/sitemap.ts')).default
@@ -65,7 +67,7 @@ test('robots allows public pages, disallows app/auth/API paths and names the sit
     [...EXPECTED_DISALLOWED].sort(),
     'DISALLOWED_ROUTES must stay in lockstep with the pinned expectation',
   )
-  for (const publicPath of ['/', '/pricing', '/privacy', '/terms', '/docs', '/integrations']) {
+  for (const publicPath of ['/', '/pricing', '/privacy', '/terms', '/docs', '/integrations', '/support']) {
     assert.ok(!disallow.includes(publicPath), `robots must not disallow public ${publicPath}`)
   }
   assert.equal(robots.sitemap, 'https://hitly.net/sitemap.xml')
@@ -83,6 +85,10 @@ test('sitemap route is generated and uses absolute https://hitly.net URLs', () =
 
 test('sitemap covers every marketing route and every fumadocs page', () => {
   const urls = new Set(buildSitemap().map((entry: SitemapEntry) => entry.url))
+  // Issue #318: app-directory listings (ChatGPT, Claude) require a public
+  // support page, so /support must stay a marketing route and in the sitemap.
+  assert.ok((MARKETING_ROUTES as readonly string[]).includes('/support'), '/support must be a marketing route')
+  assert.ok(urls.has(absoluteUrl('/support')), 'sitemap must include /support')
   for (const path of MARKETING_ROUTES) assert.ok(urls.has(absoluteUrl(path)), path)
   for (const path of docsPaths()) assert.ok(urls.has(absoluteUrl(path)), path)
 })
@@ -151,7 +157,7 @@ test('sitemap excludes app, auth and the noindexed /cloud surface', () => {
 // --- per-page twitter titles + bare-brand docs index (softs S3 + S4) ------
 test('marketing and docs pages carry per-page twitter:title', () => {
   const pricing = marketingMeta({ title: 'Pricing', description: 'd', path: '/pricing' })
-  assert.equal(pricing.twitter?.card, 'summary')
+  assert.equal(pricing.twitter?.card, 'summary_large_image')
   assert.equal(pricing.twitter?.title, 'Pricing — HITLy')
   const guide = docPageMeta({ url: '/docs/self-host', data: { title: 'Self-host', description: 'd' } })
   assert.equal(guide.twitter?.title, 'Self-host — HITLy')
@@ -214,4 +220,73 @@ test('GA marketing pages pass a leading-slash path in MARKETING_ROUTES (#272)', 
       `${name} path ${path} must be a MARKETING_ROUTES entry`,
     )
   }
+})
+
+// --- social preview images (issue #266) ------------------------------------
+// Every public surface must hand crawlers a real product image: the root
+// layout, marketingMeta and docPageMeta (blogPostMeta is pinned in
+// blog.test.mts) all share socialPreview, and the asset must actually be
+// published under apps/web/public at the pinned size.
+function readPngDimensions(file: string): { width: number; height: number } {
+  const buffer = readFileSync(file) // throws if the asset is missing
+  assert.deepEqual(
+    [...buffer.subarray(0, 8)],
+    [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+    `${file} must be a PNG`,
+  )
+  return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) }
+}
+
+test('social preview is a large-image card with one absolute product URL (#266)', () => {
+  assert.equal(socialPreview.card, 'summary_large_image')
+  const [image] = socialPreview.images
+  assert.equal(socialPreview.images.length, 1)
+  assert.equal(image.url, 'https://hitly.net/marketing/og-default.png')
+  assert.ok(image.alt.length > 10, 'og:image needs a descriptive alt')
+})
+
+test('marketing and docs metadata attach the shared social preview (#266)', () => {
+  const metas = [
+    marketingMeta({ title: 'Pricing', description: 'd', path: '/pricing' }),
+    marketingMeta({ description: 'd', path: '/' }),
+    docPageMeta({ url: '/docs/self-host', data: { title: 'Self-host', description: 'd' } }),
+    docPageMeta({ url: '/integrations/mastra', data: { title: 'Mastra', description: 'd' } }),
+  ]
+  for (const meta of metas) {
+    assert.deepEqual(meta.openGraph?.images, socialPreview.images)
+    assert.deepEqual(meta.twitter?.images, socialPreview.images)
+    assert.equal(meta.twitter?.card, 'summary_large_image')
+  }
+})
+
+test('the published social preview exists and matches its pinned size (#266)', () => {
+  const here = dirname(fileURLToPath(import.meta.url))
+  const file = join(here, '..', 'public', MARKETING_IMAGE.path)
+  const actual = readPngDimensions(file)
+  assert.deepEqual(
+    actual,
+    { width: MARKETING_IMAGE.width, height: MARKETING_IMAGE.height },
+    'pinned MARKETING_IMAGE size must match the real pixels',
+  )
+  assert.ok(
+    actual.width >= 1200 && actual.height >= 630,
+    'must clear the 1200×630 minimum for large link cards',
+  )
+})
+
+test('the root layout renders the shared social preview, never the small card (#266)', () => {
+  const here = dirname(fileURLToPath(import.meta.url))
+  const layout = readFileSync(join(here, '..', 'app', 'layout.tsx'), 'utf8')
+  assert.match(layout, /images:\s*socialPreview\.images/)
+  assert.match(layout, /card:\s*socialPreview\.card/)
+  assert.doesNotMatch(layout, /card:\s*'summary'/, "layout must not regress to card: 'summary'")
+})
+
+test('the web test script runs the support page tests (#318)', () => {
+  // Pinned from a file the node-test glob always runs: a pin living inside
+  // components/marketing/support.test.tsx cannot protect itself, because
+  // deleting that file deletes its own pin.
+  const here = dirname(fileURLToPath(import.meta.url))
+  const { scripts } = JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8'))
+  assert.match(scripts.test, /components\/marketing\/support\.test\.tsx/, 'test script runs the support page tests')
 })

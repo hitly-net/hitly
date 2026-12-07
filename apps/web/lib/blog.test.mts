@@ -23,7 +23,7 @@ const {
   postUrl,
   toRfc822,
 } = await import('@/lib/blog')
-const { MARKETING_ROUTES, SITE_URL, buildSitemap } = await import('@/lib/site')
+const { MARKETING_ROUTES, SITE_URL, buildSitemap, socialPreview } = await import('@/lib/site')
 
 // node --test runs with cwd = apps/web.
 const WEB_ROOT = process.cwd()
@@ -232,8 +232,11 @@ test('blogPostMeta provides canonical, OG article, and twitter metadata', () => 
   const meta = blogPostMeta(first)
   assert.equal(meta.alternates?.canonical, postUrl(first))
   assert.equal(meta.openGraph?.type, 'article')
-  assert.equal(meta.twitter?.card, 'summary')
+  assert.equal(meta.twitter?.card, 'summary_large_image')
   assert.ok(meta.openGraph?.title?.toString().endsWith('— HITLy'))
+  // Issue #266: posts share the product-preview image like every other page.
+  assert.deepEqual(meta.openGraph?.images, socialPreview.images)
+  assert.deepEqual(meta.twitter?.images, socialPreview.images)
 })
 
 test('blog routes are pinned to the marketing chrome and disclaimer', () => {
