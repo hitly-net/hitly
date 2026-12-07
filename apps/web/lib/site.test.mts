@@ -281,3 +281,12 @@ test('the root layout renders the shared social preview, never the small card (#
   assert.match(layout, /card:\s*socialPreview\.card/)
   assert.doesNotMatch(layout, /card:\s*'summary'/, "layout must not regress to card: 'summary'")
 })
+
+test('the web test script runs the support page tests (#318)', () => {
+  // Pinned from a file the node-test glob always runs: a pin living inside
+  // components/marketing/support.test.tsx cannot protect itself, because
+  // deleting that file deletes its own pin.
+  const here = dirname(fileURLToPath(import.meta.url))
+  const { scripts } = JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8'))
+  assert.match(scripts.test, /components\/marketing\/support\.test\.tsx/, 'test script runs the support page tests')
+})

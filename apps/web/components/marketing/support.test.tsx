@@ -38,16 +38,31 @@ test('the support page composes the shared site chrome and metadata', () => {
   assert.match(pageSource, /path: '\/support'/, 'canonical path')
 })
 
-test('the support page routes each audience to its own channel', () => {
+test('the how-to-get-help section links GitHub Issues for OSS/self-hosted', () => {
   // Product decision (issue #318 review): open-source/self-hosted support
-  // runs through GitHub Issues; Cloud account and billing runs through the
-  // shared support email. Both routes must be present.
-  assert.ok(text.includes('mailto:${SUPPORT_EMAIL}'), 'support email mailto link')
+  // runs through GitHub Issues. Pinned inside the How-to-get-help section
+  // itself, so the link cannot drift to another section or lose its href.
   assert.match(pageSource, /import \{ SUPPORT_EMAIL \} from '@\/lib\/legal'/, 'imports the shared support address')
-  assert.ok(text.includes('https://github.com/hitly-net/hitly/issues'), 'GitHub Issues route for OSS/self-hosted')
-  assert.match(text, /open-source and self-hosted/i, 'names the OSS/self-hosted audience')
-  assert.match(text, /Cloud account and billing/i, 'names the Cloud audience')
-  assert.match(text, /we reply by email/i, 'the email route replies by email')
+  const help = text.slice(text.indexOf('id="how-to-get-help"'))
+  const helpSection = help.slice(0, help.indexOf('</section>'))
+  assert.match(helpSection, /<a href=\{GITHUB_ISSUES_URL\}/, 'section links the GitHub Issues constant')
+  assert.match(
+    pageSource,
+    /const GITHUB_ISSUES_URL = 'https:\/\/github\.com\/hitly-net\/hitly\/issues'/,
+    'the issues constant points at the repo issues list',
+  )
+  assert.match(helpSection, /open-source and self-hosted/i, 'names the OSS/self-hosted audience')
+})
+
+test('the How-to-get-help Cloud list item links the support email', () => {
+  // Product decision (issue #318 review): Cloud account and billing runs
+  // through the shared support email, and that route answers by email.
+  const help = text.slice(text.indexOf('id="how-to-get-help"'))
+  const helpSection = help.slice(0, help.indexOf('</section>'))
+  assert.match(helpSection, /Cloud account and billing/i, 'names the Cloud audience')
+  const cloudItem = helpSection.slice(helpSection.indexOf('Cloud account and billing'))
+  assert.match(cloudItem, /<a href=\{`mailto:\$\{SUPPORT_EMAIL\}`\}/, 'Cloud item links the support email')
+  assert.match(cloudItem, /we reply by email/i, 'the email route replies by email')
 })
 
 test('the support page does not send people to a ticket portal', () => {
@@ -115,12 +130,6 @@ test('the support page is public-safe and HITLy™-branded', () => {
   for (const re of banned) {
     assert.ok(!re.test(pageSource), `must not contain internal host/IP form ${re}`)
   }
-})
-
-test('support.test.tsx stays wired into the web test script', () => {
-  // CI only runs what package.json's test script lists, so pin this file in.
-  const { scripts } = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8'))
-  assert.match(scripts.test, /components\/marketing\/support\.test\.tsx/, 'test script runs the support page tests')
 })
 
 test('the site footer links to the support page', () => {
