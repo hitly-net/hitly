@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AddressInfo } from 'node:net'
-import { DEFAULT_API_URL, DEFAULT_HSTS_VALUE, DEFAULT_LISTEN_HOST, DEFAULT_PORT, loadConfig } from './config.ts'
+import { DEFAULT_ALLOWED_ORIGINS, DEFAULT_API_URL, DEFAULT_HSTS_VALUE, DEFAULT_LISTEN_HOST, DEFAULT_PORT, loadConfig } from './config.ts'
 import { createLogger } from './logger.ts'
 import { createMcpHttpServer } from './server.ts'
 
@@ -37,6 +37,19 @@ test('invalid port and unknown capability are refused', () => {
   assert.throws(() => loadConfig({ HITLY_MCP_PORT: 'abc' }), /HITLY_MCP_PORT/)
   assert.throws(() => loadConfig({ HITLY_MCP_PORT: '70000' }), /HITLY_MCP_PORT/)
   assert.throws(() => loadConfig({ HITLY_HOST_CAPABILITIES: 'decide' }), /Unknown/)
+})
+
+test('connector browser origins are allowed by default; HITLY_MCP_ALLOWED_ORIGINS is additive', () => {
+  // The hosted connectors (ChatGPT, Claude, Grok) connect from a web page and must
+  // pass the Origin gate out of the box.
+  assert.deepEqual([...DEFAULT_ALLOWED_ORIGINS], ['https://chatgpt.com', 'https://claude.ai', 'https://claude.com', 'https://grok.com'])
+  assert.deepEqual(loadConfig({}).allowedOrigins, [...DEFAULT_ALLOWED_ORIGINS])
+  const config = loadConfig({ HITLY_MCP_ALLOWED_ORIGINS: 'https://bot.example' })
+  assert.deepEqual(config.allowedOrigins, [...DEFAULT_ALLOWED_ORIGINS, 'https://bot.example'])
+  // A whitespace-only value keeps the defaults (it is treated as unset).
+  assert.deepEqual(loadConfig({ HITLY_MCP_ALLOWED_ORIGINS: ' , ' }).allowedOrigins, [...DEFAULT_ALLOWED_ORIGINS])
+  // Duplicates of a default collapse rather than appearing twice.
+  assert.deepEqual(loadConfig({ HITLY_MCP_ALLOWED_ORIGINS: 'https://chatgpt.com' }).allowedOrigins, [...DEFAULT_ALLOWED_ORIGINS])
 })
 
 test('HSTS defaults to 5 minutes; HITLY_MCP_HSTS disables or overrides it verbatim', () => {

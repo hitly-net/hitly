@@ -12,7 +12,10 @@ never stores approvals itself: the host is the source of truth.
 
 - `apps/mcp/src/main.ts` - entry point: loads config, starts the HTTP server.
 - `apps/mcp/src/server.ts` - request pipeline: API-key extraction and
-  shape validation, host-header/Origin checks, rate limiting, browser
+  shape validation, host-header/Origin checks (exact-match allowlist), CORS
+  preflight (`OPTIONS /mcp`) for allowlisted browser connector origins, with
+  their `POST` responses (200 and 401 alike) echoing the canonical origin so
+  the browser client can read the answer, rate limiting, browser
   redirect (a plain browser visit to `/mcp` is sent to the public docs page),
   session routing.
 - `apps/mcp/src/tools.ts` - the MCP tool surface, registered on
@@ -37,7 +40,11 @@ never stores approvals itself: the host is the source of truth.
 Authentication: `Authorization: Bearer <project API key>`; the server
 validates the key's shape (rejecting resume tokens) and forwards it to the
 host, which is the authority on validity and scope. Per-key rate limiting is
-enforced locally.
+enforced locally. Requests with no `Origin` (server-to-server) pass the
+Origin gate; a present `Origin` must be on the allowlist — the connector
+browser origins (`DEFAULT_ALLOWED_ORIGINS` in `config.ts`: ChatGPT, Claude,
+Grok) plus `HITLY_MCP_ALLOWED_ORIGINS` and the public-URL origin — or it is
+403 before any credential is considered.
 
 ## How it talks to the others
 

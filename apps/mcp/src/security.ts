@@ -3,8 +3,11 @@
  *
  * - A request with no Origin header (server-to-server clients, curl) is allowed.
  * - A present Origin must be loopback while the server is bound to loopback, or be on
- *   the operator allowlist (HITLY_MCP_ALLOWED_ORIGINS), or be the server's own public
- *   origin (HITLY_MCP_PUBLIC_URL). Anything else (e.g. https://evil.example) is 403.
+ *   the allowlist — the documented connector origins (DEFAULT_ALLOWED_ORIGINS in
+ *   config.ts) plus the operator's HITLY_MCP_ALLOWED_ORIGINS — or be the server's own
+ *   public origin (HITLY_MCP_PUBLIC_URL). Anything else (e.g. https://evil.example) is 403.
+ * - originDecision additionally returns the canonical origin a CORS response may
+ *   echo; the raw header is never reflected.
  * - While bound to loopback the Host header must also be loopback, otherwise a
  *   rebinding DNS record could point a victim's browser at 127.0.0.1.
  */
@@ -63,24 +66,40 @@ export interface OriginPolicy {
   loopbackBound: boolean
 }
 
+/** Outcome of an Origin check: allowed with the canonical origin to echo (null when the request carried no Origin), or denied. */
+export type OriginDecision = { ok: true; echo: string | null } | { ok: false }
+
+/**
+ * Decide an Origin header value on /mcp, and which origin a CORS response may
+ * echo. Empty/undefined Origin is allowed here (server-to-server) with
+ * echo null — there is nothing to echo and nothing to reflect. A present
+ * Origin must parse as a bare http(s) origin and pass the policy; callers
+ * echo the CANONICALised value (url.origin), never the raw header, so a
+ * disallowed or malformed origin is never reflected. 'null' (sandboxed
+ * iframes) is treated as a foreign origin.
+ */
+export function originDecision(origin: string | undefined, policy: OriginPolicy): OriginDecision {
+  if (origin === undefined || origin === '') return { ok: true, echo: null }
+  if (origin === 'null') return { ok: false }
+  let url: URL
+  try {
+    url = new URL(origin)
+  } catch {
+    return { ok: false }
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return { ok: false }
+  if (url.pathname !== '/' || url.search || url.hash) return { ok: false }
+  if (policy.loopbackBound && isLoopbackHostname(url.hostname)) return { ok: true, echo: url.origin }
+  if (policy.allowedOrigins.has(url.origin)) return { ok: true, echo: url.origin }
+  if (policy.publicUrlOrigin && url.origin === policy.publicUrlOrigin) return { ok: true, echo: url.origin }
+  return { ok: false }
+}
+
 /**
  * Decide an Origin header value on /mcp. Empty/undefined Origin is allowed here
  * (server-to-server); callers pass the raw header value and 'null' (sandboxed iframes)
  * is treated as a foreign origin.
  */
 export function originAllowed(origin: string | undefined, policy: OriginPolicy): boolean {
-  if (origin === undefined || origin === '') return true
-  if (origin === 'null') return false
-  let url: URL
-  try {
-    url = new URL(origin)
-  } catch {
-    return false
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false
-  if (url.pathname !== '/' || url.search || url.hash) return false
-  if (policy.loopbackBound && isLoopbackHostname(url.hostname)) return true
-  if (policy.allowedOrigins.has(url.origin)) return true
-  if (policy.publicUrlOrigin && url.origin === policy.publicUrlOrigin) return true
-  return false
+  return originDecision(origin, policy).ok
 }
