@@ -29,8 +29,7 @@ const linkClass = 'underline hover:text-zinc-900 dark:hover:text-zinc-50'
 export const metadata: Metadata = {
   ...marketingMeta({
     title: 'Support',
-    description:
-      'How to get help with HITLy™: GitHub Issues for open-source and self-hosted HITLy, email support@hitly.net for Cloud account and billing, what to include when reporting an integration or MCP connection problem, and where the docs, changelog and releases live.',
+    description: `How to get help with HITLy™: GitHub Issues for open-source and self-hosted HITLy, email ${SUPPORT_EMAIL} for Cloud account and billing, what to include when reporting an integration or MCP connection problem, and where the docs, changelog and releases live.`,
     path: '/support',
   }),
 }

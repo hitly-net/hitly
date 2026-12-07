@@ -36,6 +36,13 @@ test('the support page composes the shared site chrome and metadata', () => {
   assert.match(pageSource, /marketingMeta\(\{/, 'marketingMeta')
   assert.match(pageSource, /title: 'Support',/, 'page title')
   assert.match(pageSource, /path: '\/support'/, 'canonical path')
+  // Soft S8 (issue #318 review): the meta description must interpolate the
+  // shared SUPPORT_EMAIL, not hardcode the address.
+  assert.match(
+    pageSource,
+    /description:\s*`[^`]*\$\{SUPPORT_EMAIL\}[^`]*`/,
+    'meta description interpolates the shared support address',
+  )
 })
 
 test('the how-to-get-help section links GitHub Issues for OSS/self-hosted', () => {
