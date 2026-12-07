@@ -1,4 +1,5 @@
 import { applyCliTelemetryDisabled } from '../../scripts/disable-cli-telemetry.mjs'
+import { securityHeaderRules } from '../../scripts/security-headers.mjs'
 
 applyCliTelemetryDisabled()
 
@@ -21,6 +22,8 @@ const config = {
   agentRules: false,
   async headers() {
     return [
+      // Global security headers FIRST so the per-route Referrer-Policy entries below still win.
+      ...securityHeaderRules(),
       {
         // The reset link carries its token in the URL; keep it out of Referer headers.
         source: '/reset-password',
