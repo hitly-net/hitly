@@ -56,13 +56,13 @@ Authorization: Bearer <your-project-api-key>
 
 ### OAuth sign-in (HITLy Cloud)
 
-Grok Bot connects today with its pre-registered client (`grok-bot`) and can sign a human in with their HITLy account instead of pasting a key. Any other OAuth-capable MCP client can connect today too, through dynamic client registration ([RFC 7591](https://www.rfc-editor.org/rfc/rfc7591)): the authorization server advertises its `registration_endpoint`, and a connecting client posts its metadata there to receive its own public `client_id` - no operator involvement, no secret. The MCP endpoint advertises the flow through [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) Protected Resource Metadata, and unauthenticated calls answer `401` with a `WWW-Authenticate` challenge pointing at that document, which is how OAuth-capable clients discover it:
+Grok Bot connects today with its pre-registered client (`grok-bot`) and can sign a human in with their HITLy account instead of pasting a key. Clients that support OAuth dynamic client registration can register themselves; no pre-registration is needed ([RFC 7591](https://www.rfc-editor.org/rfc/rfc7591)): the authorization server advertises its `registration_endpoint`, and a connecting client posts its metadata there to receive its own public `client_id` - no operator involvement, no secret. The MCP endpoint advertises the flow through [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728) Protected Resource Metadata, and unauthenticated calls answer `401` with a `WWW-Authenticate` challenge pointing at that document, which is how OAuth-capable clients discover it:
 
 ```text
 https://mcp.hitly.net/.well-known/oauth-protected-resource
 ```
 
-That document names `https://cloud.hitly.net` as its authorization server, which publishes [RFC 8414](https://www.rfc-editor.org/rfc/rfc8414) Authorization Server Metadata - the authorize, token and revoke endpoints, `authorization_code` with PKCE (`S256`) and `refresh_token` grants, public clients (**no client secret**), and the one scope the endpoint asks for:
+That document names `https://cloud.hitly.net` as its authorization server, which publishes [RFC 8414](https://www.rfc-editor.org/rfc/rfc8414) Authorization Server Metadata - the authorize, token, revoke and client-registration (`registration_endpoint`) endpoints, `authorization_code` with PKCE (`S256`) and `refresh_token` grants, public clients (**no client secret**), and the one scope the endpoint asks for:
 
 ```text
 https://cloud.hitly.net/.well-known/oauth-authorization-server
@@ -71,7 +71,7 @@ scope: hitly.mcp
 
 A person approves the sign-in in their browser, the connector stores the access token (and refreshes it), and every MCP call carries it as `Authorization: Bearer <access token>`. Tokens are minted and verified by HITLy Cloud; to the MCP server they are just a bearer credential, and it forwards them to the host, which checks signature, expiry, audience and revocation. The credential is still a *requester* credential: same five tools, still no decide tool.
 
-There are two ways to get a client ID: the operator registers one with a fixed client ID and redirect URIs - the Grok Bot connector ships as `grok-bot` - or the client self-registers by posting its name and redirect URIs to `https://cloud.hitly.net/api/v1/oauth/register` (published as `registration_endpoint` in the metadata above) and receives a public `client_id`. No secret is ever issued; PKCE (`S256`) is enforced. Registrations are rate-limited per client address (10 per hour); over budget the endpoint answers `429` with a `Retry-After`. Self-registered clients show as **unverified** on the consent screen - their name and icon are self-declared, so review them before connecting; operator-registered clients are not flagged. Self-hosted MCP servers, which have no authorization server, keep using a project API key, as above.
+There are two ways to get a client ID: the operator registers one with a fixed client ID and redirect URIs - the Grok Bot connector ships as `grok-bot` - or the client self-registers by posting its name and redirect URIs to `https://cloud.hitly.net/api/v1/oauth/register` (published as `registration_endpoint` in the metadata above) and receives a public `client_id`. A registration must include `authorization_code` in its `grant_types` (`refresh_token` alone is refused with `400`), and unrecognized grant types are ignored. No secret is ever issued; PKCE (`S256`) is enforced. Registrations are rate-limited per client address (10 per hour); over budget the endpoint answers `429` with a `Retry-After`. Self-registered clients show as **unverified** on the consent screen - their name and icon are self-declared, so review them before connecting; operator-registered clients are not flagged. Self-hosted MCP servers, which have no authorization server, keep using a project API key, as above.
 
 ## Set up a client
 
