@@ -43,6 +43,38 @@ export function absoluteUrl(path: string): string {
 }
 
 /**
+ * Default social preview (issue #266): a real screenshot of the HITLy
+ * inbox, shared by the root layout and every marketing, docs, integrations
+ * and blog page so link previews always show the product itself instead of
+ * each crawler improvising one. Stored at 2× (displayed 1200×630) so cards
+ * stay sharp on retina displays.
+ */
+export const MARKETING_IMAGE = {
+  path: '/marketing/og-default.png',
+  alt: 'The HITLy approval inbox listing agent work items awaiting a human decision',
+  width: 2400,
+  height: 1260,
+} as const
+
+/**
+ * The og:image / twitter:image tags every public page shares. The URL is
+ * made absolute with the same joiner the canonicals use, so crawlers never
+ * resolve a relative image URL themselves. Tests pin that the asset exists
+ * under apps/web/public and that its real pixels match the pinned size.
+ */
+export const socialPreview = {
+  card: 'summary_large_image' as const,
+  images: [
+    {
+      url: absoluteUrl(MARKETING_IMAGE.path),
+      alt: MARKETING_IMAGE.alt,
+      width: MARKETING_IMAGE.width,
+      height: MARKETING_IMAGE.height,
+    },
+  ],
+}
+
+/**
  * Indexable docs/integration pages, straight from the fumadocs sources.
  * Generated from source so new pages (and their meta.json entries) are
  * picked up automatically with no manual list to keep in sync.
@@ -113,15 +145,19 @@ export function marketingMeta(options: {
     openGraph: {
       type: 'website',
       url,
+      images: socialPreview.images,
       ...(options.title === undefined
         ? {}
         : { title: `${options.title} — HITLy`, siteName: 'HITLy' }),
     },
-    // Per-page twitter:title (soft S3): without this the card on every
-    // marketing leaf shows the layout-wide 'HITLy'.
-    ...(options.title === undefined
-      ? {}
-      : { twitter: { card: 'summary' as const, title: `${options.title} — HITLy` } }),
+    // Large-image card on every marketing leaf (issue #266). Per-page
+    // twitter:title (soft S3): without it the card on every marketing leaf
+    // shows the layout-wide 'HITLy'.
+    twitter: {
+      card: socialPreview.card,
+      images: socialPreview.images,
+      ...(options.title === undefined ? {} : { title: `${options.title} — HITLy` }),
+    },
   }
 }
 
@@ -145,8 +181,9 @@ export function docPageMeta(page: {
       url,
       title: ogTitle,
       siteName: 'HITLy',
+      images: socialPreview.images,
     },
-    // Per-page twitter:title (soft S3).
-    twitter: { card: 'summary', title: ogTitle },
+    // Per-page twitter:title (soft S3) + large-image card (issue #266).
+    twitter: { card: socialPreview.card, title: ogTitle, images: socialPreview.images },
   }
 }

@@ -4,7 +4,7 @@ import Script from 'next/script'
 import type { Metadata } from 'next'
 import type { ReactNode } from 'react'
 import { plausibleScript } from '@/lib/telemetry'
-import { SITE_URL } from '@/lib/site'
+import { SITE_URL, socialPreview } from '@/lib/site'
 import './globals.css'
 
 const geist = Geist({
@@ -33,11 +33,13 @@ export const metadata: Metadata = {
     url: `${SITE_URL}/`,
     title: 'HITLy',
     description: DESCRIPTION,
+    images: socialPreview.images,
   },
   twitter: {
-    card: 'summary',
+    card: socialPreview.card,
     title: 'HITLy',
     description: DESCRIPTION,
+    images: socialPreview.images,
   },
 }
 
