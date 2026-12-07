@@ -11,6 +11,9 @@
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import * as React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { CLOUD_URL } from '@/lib/cloud'
@@ -28,4 +31,28 @@ test('home hero primary CTA links to Cloud signup and never to the waitlist (#28
   for (const href of [...markup.matchAll(/href="([^"]*)"/g)].map((match) => match[1])) {
     assert.ok(!/waitlist/i.test(href), `waitlist-era href must be gone: ${href}`)
   }
+})
+
+// Issue #266: the home page must show a real product screenshot, not only
+// the chat mock. Pin the src, a descriptive alt, the intrinsic size, and
+// that the committed PNG under apps/web/public is a real large image.
+test('home hero shows the real product inbox screenshot (#266)', () => {
+  const markup = renderToStaticMarkup(React.createElement(HomeHero))
+  const img = /<img[^>]*src="\/marketing\/product-inbox\.png"[^>]*>/.exec(markup)
+  assert.ok(img, 'hero must render the product screenshot')
+  assert.match(img[0], /alt="[^"]{20,}"/, 'screenshot needs a descriptive alt')
+  assert.match(img[0], /width="2560"/)
+  assert.match(img[0], /height="1600"/)
+
+  const here = dirname(fileURLToPath(import.meta.url))
+  const buffer = readFileSync(join(here, '..', '..', 'public', 'marketing', 'product-inbox.png'))
+  assert.deepEqual(
+    [...buffer.subarray(0, 8)],
+    [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+    'product screenshot must be a PNG',
+  )
+  assert.ok(
+    buffer.readUInt32BE(16) >= 1200 && buffer.readUInt32BE(20) >= 630,
+    'product screenshot must be large enough for a credible preview',
+  )
 })

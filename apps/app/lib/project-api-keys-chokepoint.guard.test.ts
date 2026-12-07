@@ -30,6 +30,11 @@ const SKIP_DIRS = new Set([
 const ALLOW_INSERT = [
   /apps[/\\]app[/\\]lib[/\\]project-create\.ts$/,
   /apps[/\\]app[/\\]lib[/\\]m0h-fixture\.ts$/,
+  // Dev-only screenshot capture tool (hitly#266): seeds a throwaway demo
+  // workspace against a local dev DB and writes one ingest key per project
+  // directly, because the insertNewProjectApiKey chokepoint needs a request
+  // tenant context a standalone script does not have. Never a production path.
+  /apps[/\\]app[/\\]scripts[/\\]capture-product-shots\.ts$/,
 ]
 
 const INSERT_RE = /insert\s*\(\s*projectApiKeys\b|\.insert\s*\(\s*projectApiKeys\b|insert\s+into\s+project_api_keys/i
