@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { publishedPosts, type BlogPost } from '@/lib/source'
-import { SITE_URL, absoluteUrl } from '@/lib/site'
+import { SITE_URL, absoluteUrl, socialPreview } from '@/lib/site'
 
 /** Absolute URL of the blog index. */
 export const BLOG_INDEX_PATH = '/blog'
@@ -165,7 +165,13 @@ export function blogPostMeta(post: BlogPost): Metadata {
       siteName: 'HITLy',
       publishedTime: post.data.date,
       modifiedTime: postModified(post.data),
+      images: socialPreview.images,
     },
-    twitter: { card: 'summary', title: ogTitle, description: post.data.description },
+    twitter: {
+      card: socialPreview.card,
+      title: ogTitle,
+      description: post.data.description,
+      images: socialPreview.images,
+    },
   }
 }
