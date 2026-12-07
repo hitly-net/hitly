@@ -110,6 +110,58 @@ test('the default connector origins pass the Origin gate; suffix traps do not', 
   }
 })
 
+/**
+ * Lookalikes the exact-match gate must refuse: suffix, subdomain, wrong-scheme
+ * and wrong-port variants of the default connector origins. Each one must get
+ * the plain foreign-origin 403 — before auth, with no access-control-* header
+ * to read. These pin the gate against any implementation that matched loosely
+ * (endsWith/includes/case- or port-insensitively): under such a gate they
+ * would pass, and these tests must go red.
+ */
+const LOOKALIKE_ORIGINS = [
+  'https://evilchatgpt.com',
+  'https://notclaude.ai',
+  'https://www.chatgpt.com',
+  'https://evil.claude.ai',
+  'https://x.grok.com',
+  'https://x.claude.com',
+  'http://chatgpt.com',
+  'http://claude.ai',
+  'https://chatgpt.com:8443',
+  'http://chatgpt.com:3000',
+]
+
+function assertNoCorsHeaders(headers: IncomingHttpHeaders): void {
+  const leaked = Object.keys(headers).filter((name) => name.startsWith('access-control-'))
+  assert.deepEqual(leaked, [], 'response carries no access-control-* headers')
+}
+
+for (const origin of LOOKALIKE_ORIGINS) {
+  test(`POST from ${origin} is refused 403 with no CORS headers (exact-match allowlist)`, async () => {
+    const h = await startHarness()
+    try {
+      // Even with a valid key: the Origin gate runs first and only ever matches exactly.
+      const res = await rawPost(address(h.url).port, { ...auth, origin })
+      assert.equal(res.status, 403, `POST from ${origin}`)
+      assert.match(res.text, /Origin not allowed/)
+      assertNoCorsHeaders(res.headers)
+      assert.equal(h.host.ingests.length, 0)
+    } finally {
+      await h.close()
+    }
+  })
+  test(`OPTIONS from ${origin} is refused 403 with no CORS headers (exact-match allowlist)`, async () => {
+    const h = await startHarness()
+    try {
+      const res = await rawOptions(address(h.url).port, { origin, 'access-control-request-method': 'POST' })
+      assert.equal(res.status, 403, `OPTIONS from ${origin}`)
+      assertNoCorsHeaders(res.headers)
+    } finally {
+      await h.close()
+    }
+  })
+}
+
 test('the server public origin (HITLY_MCP_PUBLIC_URL) is always allowed on /mcp', async () => {
   const h = await startHarness({ env: { HITLY_MCP_PUBLIC_URL: 'https://mcp.hitly.example' } })
   try {
@@ -162,6 +214,8 @@ test('OPTIONS /mcp preflights for a default connector origin with the exact CORS
     assert.equal(res.headers['access-control-max-age'], '600')
     assert.equal(res.headers.vary, 'Origin')
     assert.equal(res.headers['cache-control'], 'no-store')
+    // Never a credentialed CORS: the credential here is the Authorization header.
+    assert.equal(res.headers['access-control-allow-credentials'], undefined)
   } finally {
     await h.close()
   }
@@ -173,10 +227,12 @@ test('OPTIONS /mcp echoes only the canonical origin: loopback and env-allowliste
     const loopback = await rawOptions(address(h.url).port, { origin: 'http://127.0.0.1:9999' })
     assert.equal(loopback.status, 204)
     assert.equal(loopback.headers['access-control-allow-origin'], 'http://127.0.0.1:9999')
+    assert.equal(loopback.headers['access-control-allow-credentials'], undefined)
     const bot = await rawOptions(address(h.url).port, { origin: 'https://Bot.Example' })
     assert.equal(bot.status, 204)
     // The canonical (lowercased) origin is echoed, never the raw header.
     assert.equal(bot.headers['access-control-allow-origin'], 'https://bot.example')
+    assert.equal(bot.headers['access-control-allow-credentials'], undefined)
   } finally {
     await h.close()
   }
@@ -203,6 +259,7 @@ test('OPTIONS /mcp without an Origin is answered 204 without any allow-origin he
     const res = await rawOptions(address(h.url).port)
     assert.equal(res.status, 204)
     assert.equal(res.headers['access-control-allow-origin'], undefined)
+    assert.equal(res.headers['access-control-allow-credentials'], undefined)
   } finally {
     await h.close()
   }
@@ -247,6 +304,58 @@ test('non-browser methods on /mcp still get 405 allow: POST (only GET-with-HTML 
   }
 })
 
+/** The CORS contract a browser connector client needs on a POST response. */
+function assertCorsEcho(res: { status: number; headers: IncomingHttpHeaders }, origin: string): void {
+  // The canonical origin is echoed — never '*', never the raw header — so the
+  // client can read the response; Vary keeps caches honest; the OAuth
+  // challenge and the session id must be readable by the browser client.
+  assert.equal(res.headers['access-control-allow-origin'], origin)
+  assert.notEqual(res.headers['access-control-allow-origin'], '*')
+  assert.equal(res.headers.vary, 'Origin')
+  const exposed = String(res.headers['access-control-expose-headers']).toLowerCase()
+  assert.ok(exposed.includes('www-authenticate'), 'exposes WWW-Authenticate')
+  assert.ok(exposed.includes('mcp-session-id'), 'exposes Mcp-Session-Id')
+  // Never a credentialed CORS: cookies are not the credential here.
+  assert.equal(res.headers['access-control-allow-credentials'], undefined)
+}
+
+test('POST 200 from an allowed origin carries the CORS contract', async () => {
+  const h = await startHarness()
+  try {
+    const res = await rawPost(address(h.url).port, { ...auth, origin: 'https://chatgpt.com' })
+    assert.equal(res.status, 200)
+    assert.match(res.text, /"name":"hitly"/)
+    assertCorsEcho(res, 'https://chatgpt.com')
+  } finally {
+    await h.close()
+  }
+})
+
+test('POST 401 OAuth challenge from an allowed origin carries the CORS contract', async () => {
+  const h = await startHarness({ env: { HITLY_MCP_PUBLIC_URL: 'https://mcp.hitly.example' } })
+  try {
+    // No credentials: the browser client must still be able to read the
+    // challenge and follow the OAuth flow.
+    const res = await rawPost(address(h.url).port, { origin: 'https://claude.ai' })
+    assert.equal(res.status, 401)
+    assert.match(String(res.headers['www-authenticate']), /resource_metadata=/)
+    assertCorsEcho(res, 'https://claude.ai')
+  } finally {
+    await h.close()
+  }
+})
+
+test('POST echoes the canonical origin, never the raw header', async () => {
+  const h = await startHarness({ env: { HITLY_MCP_ALLOWED_ORIGINS: 'https://bot.example' } })
+  try {
+    const res = await rawPost(address(h.url).port, { ...auth, origin: 'https://Bot.Example' })
+    assert.equal(res.status, 200)
+    assertCorsEcho(res, 'https://bot.example')
+  } finally {
+    await h.close()
+  }
+})
+
 test('unauthenticated POST without an Origin still gets the 401 OAuth challenge', async () => {
   const h = await startHarness({ env: { HITLY_MCP_PUBLIC_URL: 'https://mcp.hitly.example' } })
   try {
@@ -256,6 +365,9 @@ test('unauthenticated POST without an Origin still gets the 401 OAuth challenge'
       String(res.headers['www-authenticate']),
       /resource_metadata="https:\/\/mcp\.hitly\.example\/\.well-known\/oauth-protected-resource"/,
     )
+    // Server-to-server (no Origin): nothing to echo, no CORS headers at all.
+    assert.equal(res.headers['access-control-allow-origin'], undefined)
+    assert.equal(res.headers['access-control-allow-credentials'], undefined)
   } finally {
     await h.close()
   }

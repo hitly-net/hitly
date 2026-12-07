@@ -5,7 +5,7 @@ import { MAX_BODY_BYTES, MCP_PATH, type McpConfig } from './config.ts'
 import { HttpHostClient, type FetchLike, type HostClient } from './host-client.ts'
 import { clientIdFor, createLogger, type Logger } from './logger.ts'
 import { createRateLimiter, type McpRateAcquire } from './rate-limit.ts'
-import { hostHeaderAllowed, isLoopbackBind, originAllowed, originDecision } from './security.ts'
+import { hostHeaderAllowed, isLoopbackBind, originDecision } from './security.ts'
 import { registerTools } from './tools.ts'
 import { extractBearer, protectedResourceMetadata, PROTECTED_RESOURCE_PATH, verifyDelegatedToken, type Bearer, type TokenVerification } from './oauth.ts'
 import { MCP_PUBLIC_ORIGIN, SERVER_TITLE, WEBSITE_URL, brandAssetBytes, findBrandAsset, serverIcons } from './brand.ts'
@@ -143,7 +143,9 @@ export function buildMcpServer(config: McpConfig, apiKey: string, deps: ServerDe
  * Musts (MCP spec) enforced here: Origin validation with an allowlist, Host
  * validation while bound to loopback (DNS-rebinding defence), and a per-API-key rate
  * limit answering 429 with Retry-After. OPTIONS /mcp is answered with a CORS
- * preflight for allowlisted browser connector origins (ChatGPT, Claude, Grok).
+ * preflight for allowlisted browser connector origins (ChatGPT, Claude, Grok);
+ * their POST responses (200 and 401 alike) echo the canonical origin so the
+ * browser client can read the answer.
  */
 export function createMcpHttpServer(config: McpConfig, deps: ServerDeps = {}): Server {
   const logger = deps.logger ?? createLogger()
@@ -271,11 +273,24 @@ export function createMcpHttpServer(config: McpConfig, deps: ServerDeps = {}): S
         jsonRpcError(res, 403, -32003, 'Forbidden: Host not allowed')
         return
       }
-      if (!originAllowed(req.headers.origin, originPolicy)) {
+      const decision = originDecision(req.headers.origin, originPolicy)
+      if (!decision.ok) {
         req.resume()
         logger.log({ event: 'auth', status: 'origin_denied' })
         jsonRpcError(res, 403, -32003, 'Forbidden: Origin not allowed')
         return
+      }
+      if (decision.echo) {
+        // A browser connector client is waiting on this response — the 401
+        // OAuth challenge included — so every POST answer to an allowlisted
+        // origin carries the CORS headers: the canonical origin echoed
+        // (never '*' and never the raw header), Vary so caches key on the
+        // Origin, and the response headers the client may read. There is no
+        // Access-Control-Allow-Credentials anywhere: the credential here is
+        // the Authorization header, not cookies.
+        res.setHeader('access-control-allow-origin', decision.echo)
+        res.setHeader('vary', 'Origin')
+        res.setHeader('access-control-expose-headers', 'WWW-Authenticate, Mcp-Session-Id')
       }
       const auth = extractBearer(req.headers.authorization)
       if ('error' in auth) {

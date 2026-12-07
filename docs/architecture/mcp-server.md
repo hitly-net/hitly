@@ -12,8 +12,10 @@ never stores approvals itself: the host is the source of truth.
 
 - `apps/mcp/src/main.ts` - entry point: loads config, starts the HTTP server.
 - `apps/mcp/src/server.ts` - request pipeline: API-key extraction and
-  shape validation, host-header/Origin checks, CORS preflight (`OPTIONS /mcp`)
-  for allowlisted browser connector origins, rate limiting, browser
+  shape validation, host-header/Origin checks (exact-match allowlist), CORS
+  preflight (`OPTIONS /mcp`) for allowlisted browser connector origins, with
+  their `POST` responses (200 and 401 alike) echoing the canonical origin so
+  the browser client can read the answer, rate limiting, browser
   redirect (a plain browser visit to `/mcp` is sent to the public docs page),
   session routing.
 - `apps/mcp/src/tools.ts` - the MCP tool surface, registered on
