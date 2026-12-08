@@ -9,7 +9,7 @@ effective: "[EFFECTIVE DATE]"
 
 This notice explains how Metaspan Ltd ("Metaspan", "we", "us") handles personal data when you use HITLy™ Cloud (cloud.hitly.net), our websites (hitly.net), our MCP server and API, the HITLy mobile apps for Android and iOS, and HITLy Support (support@hitly.net).
 
-HITLy is a business-to-business service. It is not for consumers, and it is not for anyone under 18.
+HITLy™ is for businesses and individuals. Anyone aged 13 or over can create an account. Paid plans need an account owner who is 18 or over. Users under 18 get extra protections, explained in section 12. HITLy is not directed at children under 13.
 
 ## 1. Who we are
 
@@ -37,7 +37,7 @@ We have not appointed a representative in the EU under Article 27 GDPR. HITLy Cl
 
 | Data | Where it comes from | Why we use it | Lawful basis (UK/EU GDPR) |
 |---|---|---|---|
-| Name, work email, password hash, passkeys and MFA settings, workspace memberships and roles | You; a teammate who invites you | To create and secure your account and provide the service | Contract (Art. 6(1)(b)) |
+| Name, work email, password hash, passkeys and MFA settings, workspace memberships and roles | You; a teammate who invites you | To create and secure your account and provide the service | Contract (Art. 6(1)(b)) for users aged 18 or over. For users aged 13 to 17, legitimate interests (Art. 6(1)(f)) in providing the service they asked for, whether they signed up themselves or were added by an organisation, with extra care for young people. We do not rely on a contract with a user aged 13 to 17 as the sole basis, because a minor's contract may not be enforceable against them. |
 | API keys, MCP connections, usage records (counts, timestamps, plan limits) | Your use of the service | To provide the service, enforce plan limits, and fix faults | Contract; legitimate interests in running a reliable service |
 | Workspace content (approval items, prompts, answers, decisions, evidence) | Your organisation's agents and users | To provide the service to the customer | We act as processor (see section 2) |
 | Push tokens and device details for the mobile apps | The app, after you allow notifications | To send approval notifications to your device | Contract |
@@ -141,9 +141,17 @@ You can also complain to the UK Information Commissioner's Office (https://ico.o
 
 We protect personal data with measures appropriate to the risk. They include encryption in transit, access controls and multi-factor authentication. Our WAL-G and PBS backups are encrypted, and live data is protected by access controls. Summary measures are listed in Annex 2 of our DPA. If a personal data breach is likely to put your rights at risk, we will notify the ICO within 72 hours and tell affected people without undue delay, as the law requires.
 
-## 12. Children
+## 12. Young people and children
 
-HITLy is for business users aged 18 or over. We do not knowingly collect data from children. If we learn that we have, we delete it.
+**Minimum age.** You must be at least 13 to have a HITLy™ account or to use HITLy. HITLy is not directed at children under 13. We do not knowingly collect their personal data, and we delete it if we learn that we have.
+
+**Individuals and organisations.** Anyone aged 13 or over can create an account and use a free plan, on their own. A paid plan needs an account owner who is 18 or over, for example a parent or guardian. If your account is part of an organisation's workspace, the organisation's owners and admins decide who gets access and who may approve requests. The organisation is responsible for that, including for the legal effect of approvals and tasks given to anyone under the age of legal capacity where they live. If you use HITLy on your own, you are responsible for your own approvals. We do not check anyone's age, capacity or authority. See our Terms of Service, section 1.
+
+**What we do for young people.** For users under 18 we apply the same careful approach as for everyone, and we take extra care. We collect only the data needed to run the account. We do not show advertising, we do not sell personal data, we do not build behavioural profiles, and we do not use your data to train AI models. We use no social or public profile features, and no tools designed to keep you using HITLy for longer. Our notifications only tell you that a decision is needed or that something happened on your account. Our analytics are cookieless and aggregate.
+
+**Your rights.** If you are under 18, you can use your rights (section 9) yourself. Email support@hitly.net with "Privacy" in the subject line and we will explain things in plain language. You can delete your account yourself (https://hitly.net/account-deletion).
+
+**Report a child.** If you think a person under 13 has a HITLy account, or that we hold a child's personal data, tell us at support@hitly.net with "Privacy" in the subject line, and give the account email address if you know it. We will check, suspend the account, and delete the account and the child's personal data without undue delay, unless the law requires us to keep something. If a child's data is in an organisation's workspace, we will tell the organisation, because it is the controller of that content.
 
 ## 13. Changes to this notice
 
