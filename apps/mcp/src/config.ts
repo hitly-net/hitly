@@ -98,6 +98,14 @@ export interface McpConfig {
    * value is sent verbatim (trimmed). Other security headers are unaffected.
    */
   hsts?: string
+  /**
+   * Domain-verification token OpenAI shows when this connector is submitted to
+   * the ChatGPT Apps directory (HITLY_OPENAI_APPS_CHALLENGE_TOKEN). Served
+   * verbatim at GET /.well-known/openai-apps-challenge; unset means that route
+   * answers 404. Shared with the web app on purpose — one secret configures
+   * both hostnames OpenAI is allowed to check.
+   */
+  openaiAppsChallengeToken?: string
   capabilities: Set<HostCapability>
 }
 
@@ -172,6 +180,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     rateDatabaseUrl: env.HITLY_MCP_DATABASE_URL?.trim() || undefined,
     oauthIssuerUrl: env.HITLY_MCP_OAUTH_ISSUER?.trim() ? trimUrl(env.HITLY_MCP_OAUTH_ISSUER) : undefined,
     verifyTokenSecret: env.HITLY_MCP_VERIFY_TOKEN_SECRET?.trim() || undefined,
+    openaiAppsChallengeToken: env.HITLY_OPENAI_APPS_CHALLENGE_TOKEN?.trim() || undefined,
     hsts: parseHsts(env.HITLY_MCP_HSTS),
     capabilities,
   }

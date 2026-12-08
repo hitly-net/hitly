@@ -149,9 +149,10 @@ yarn workspace @hitly/mcp start
 | `HITLY_MCP_RATE_LIMIT` | `120` | Requests per key per window; `0` disables. |
 | `HITLY_MCP_RATE_LIMIT_WINDOW_MS` | `60000` | Rate-limit window in milliseconds. |
 | `HITLY_MCP_HSTS` | `max-age=300` | `Strict-Transport-Security` on every response. `off`/`0`/`false`/`none`/empty send no HSTS header (plain-HTTP self-host); any other value is sent verbatim. Read at startup, unlike the Next apps' build-time `HITLY_HSTS`. The enforced CSP (`default-src 'none'; frame-ancestors 'none'`) and `X-Content-Type-Options: nosniff` are always on. |
+| `HITLY_OPENAI_APPS_CHALLENGE_TOKEN` | unset | Domain-verification token OpenAI shows when this connector is submitted to the ChatGPT Apps directory. Served verbatim by `GET /.well-known/openai-apps-challenge` (`text/plain`, unauthenticated); unset means that route answers `404`. Read at startup, like the rest of the MCP config. The web app reads the *same* variable name at request time, so one secret covers `hitly.net` and `mcp.hitly.net`. |
 | `HITLY_HOST_CAPABILITIES` | empty | Comma list of host features to use once they ship: `cb_auth_token` (M0h Bearer callbacks), `expires_at` (M0 honours the deadline). |
 
-`GET /healthz` returns `{"status":"ok"}`. The server is stateless: create-once lives on the host, so restarts lose nothing.
+`GET /healthz` returns `{"status":"ok"}`. `GET /.well-known/oauth-protected-resource` serves the RFC 9728 metadata when `HITLY_MCP_PUBLIC_URL` is set, and `GET /.well-known/openai-apps-challenge` serves the OpenAI directory challenge token (`404` when `HITLY_OPENAI_APPS_CHALLENGE_TOKEN` is unset) — both public, like the brand imagery. The server is stateless: create-once lives on the host, so restarts lose nothing.
 
 ## Depends on M0 / M0h
 
