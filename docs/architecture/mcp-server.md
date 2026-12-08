@@ -61,7 +61,9 @@ Grok) plus `HITLY_MCP_ALLOWED_ORIGINS` and the public-URL origin — or it is
 `HITLY_MCP_HOST`, `HITLY_MCP_PORT`, `HITLY_MCP_PUBLIC_URL`,
 `HITLY_MCP_ALLOWED_ORIGINS`, `HITLY_MCP_RATE_LIMIT`,
 `HITLY_MCP_RATE_LIMIT_WINDOW_MS`, `HITLY_API_URL`, `HITLY_APP_URL`,
-`HITLY_HOST_CAPABILITIES`.
+`HITLY_HOST_CAPABILITIES`, `HITLY_OPENAI_APPS_CHALLENGE_TOKEN` (OpenAI Apps
+directory domain verification; the web app reads the same name at request
+time).
 
 Defaults from code: loopback bind, port value in `config.ts`, `/mcp` path,
 per-key request budget per window. `HITLY_HOST_CAPABILITIES` gates host
