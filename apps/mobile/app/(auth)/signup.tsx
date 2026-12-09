@@ -10,6 +10,7 @@ export default function SignupScreen() {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [ageConfirmed, setAgeConfirmed] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
 
@@ -52,13 +53,27 @@ export default function SignupScreen() {
       />
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <Pressable
-        disabled={pending}
-        style={styles.primary}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: ageConfirmed }}
+        style={styles.ageRow}
+        onPress={() => setAgeConfirmed((v) => !v)}
+      >
+        <Text style={styles.ageBox}>{ageConfirmed ? '☑' : '☐'}</Text>
+        <Text style={styles.ageLabel}>I confirm I am 13 or over.</Text>
+      </Pressable>
+      {!ageConfirmed ? (
+        <Text style={styles.notice}>
+          You must be 13 or over — or the age the law where you live requires — to create an account.
+        </Text>
+      ) : null}
+      <Pressable
+        disabled={pending || !ageConfirmed}
+        style={[styles.primary, !ageConfirmed && styles.primaryDisabled]}
         onPress={async () => {
           setPending(true)
           setError(null)
           try {
-            await signUp(name, email, password)
+            await signUp(name, email, password, ageConfirmed)
             const pendingLink = await consumePendingLink()
             if (pendingLink) router.replace(`/inbox/${pendingLink.approvalId}`)
             else router.replace('/(tabs)')
@@ -91,6 +106,11 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   error: { marginBottom: 8, color: colors.danger, fontSize: 13 },
+  ageRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
+  ageBox: { fontSize: 20, color: colors.text, marginRight: 8 },
+  ageLabel: { fontSize: 15, color: colors.text },
+  notice: { marginBottom: 16, fontSize: 13, color: colors.muted, lineHeight: 19 },
   primary: { backgroundColor: colors.accent, borderRadius: 10, paddingVertical: 14 },
+  primaryDisabled: { opacity: 0.5 },
   primaryLabel: { textAlign: 'center', color: colors.accentFg, fontWeight: '600' },
 })
