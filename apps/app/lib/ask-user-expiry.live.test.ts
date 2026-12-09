@@ -77,6 +77,11 @@ function fetchToHost(input: string, init?: RequestInit): Promise<Response> {
 
 async function mcpCall(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
   const h = await startHarness({
+    // The host runs on the real clock, so MCP must too: resolveDeadline
+    // validates caller-supplied `deadline`s against ToolContext.now, and a
+    // fixed harness clock turns `Date.now() + 4h` deadlines into 'deadline
+    // must be at most 30 days from now' once real time drifts past it (#342).
+    now: () => Date.now(),
     deps: { hostFor: (key) => new HttpHostClient('https://hitly.example', key, fetchToHost) },
   })
   try {
