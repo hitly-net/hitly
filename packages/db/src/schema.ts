@@ -46,6 +46,10 @@ export const users = pgTable('users', {
   email: varchar('email', { length: 255 }).notNull().unique(),
   emailVerified: boolean('email_verified').notNull().default(false),
   image: text('image'),
+  // Server-recorded time of the "I confirm I am 13 or over." self-certification
+  // (see hitly-net/hitly#335). Only ever written by the server at sign-up or
+  // invite acceptance; never trusted from clients.
+  ageConfirmedAt: timestamp('age_confirmed_at', { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 })
