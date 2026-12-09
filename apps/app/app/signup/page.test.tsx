@@ -83,6 +83,7 @@ test('disabled sign-up shows the early-access form and no consent line (S176-A)'
   render(await SignupPage())
   screen.getByTestId('early-access-form')
   assert.equal(screen.queryByTestId('auth-form'), null)
+  assert.equal(screen.queryByRole('checkbox'), null, 'no age checkbox on the early-access path')
   assert.equal(screen.queryByText(/By signing up you agree to the/), null)
   assert.equal(screen.queryByRole('link', { name: 'Terms' }), null)
   assert.equal(screen.queryByRole('link', { name: 'Privacy Notice' }), null)
@@ -95,4 +96,18 @@ test('no social sign-in button renders while no provider is configured (MUST-5)'
   )
   assert.ok(!html.includes('data-social-provider'), 'no social buttons when socialProviders is empty')
   assert.ok(!/Continue with (Google|Microsoft)/.test(html), 'no hard-coded social buttons')
+})
+
+test('account controls sit behind the unticked 13-or-over checkbox (#335)', async () => {
+  state.signupEnabled = true
+  const { container } = render(await SignupPage())
+  const checkbox = screen.getByRole('checkbox') as HTMLInputElement
+  assert.equal(checkbox.checked, false, 'unticked by default')
+  screen.getByText('I confirm I am 13 or over.')
+  const fieldset = container.querySelector('fieldset') as HTMLFieldSetElement
+  assert.ok(fieldset, 'social buttons and the auth form are wrapped in a fieldset')
+  assert.equal(fieldset.disabled, true, 'controls disabled until ticked')
+  // The consent line and its links stay readable regardless of the tick state.
+  screen.getByRole('link', { name: 'Terms' })
+  screen.getByRole('link', { name: 'Privacy Notice' })
 })
