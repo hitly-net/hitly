@@ -37,6 +37,7 @@ import {
   hashMfaChallengeToken,
   type MfaRouteDeps,
 } from './mfa-route'
+import { signUpEmail } from './test-signup-email';
 // The tier helper is loaded in `before()` — after the Cloud-edition mock is
 // registered — so this file sees the Cloud code path, not the OSS stub.
 let can: typeof import('./tier-entitlements').can
@@ -355,7 +356,7 @@ describe('existing MFA stays fully manageable while mfa is denied (S2/S-D)', () 
   it('disable, regenerate, challenge and passkey removal all survive a denial', async () => {
     assert.ok(auth, 'live test needs better-auth')
     const address = `hg3-s2-${runId}@example.com`
-    await auth!.api.signUpEmail({ body: { email: address, name: 'S2', password: PASSWORD } })
+    await signUpEmail(auth!.api, { body: { email: address, name: 'S2', password: PASSWORD, ageConfirmed: true } })
     const { headers } = await auth!.api.signInEmail({
       body: { email: address, password: PASSWORD },
       returnHeaders: true,
@@ -503,7 +504,7 @@ describe('password sign-in is still held for the MFA challenge while mfa is deni
   async function deniedSignInHolds(address: string, mode: 'demote' | 'delete'): Promise<void> {
     assert.ok(auth, 'live test needs better-auth')
     const authInstance = auth
-    await authInstance.api.signUpEmail({ body: { email: address, name: 'N2', password: PASSWORD } })
+    await signUpEmail(authInstance.api, { body: { email: address, name: 'N2', password: PASSWORD, ageConfirmed: true } })
     const { headers } = await authInstance.api.signInEmail({
       body: { email: address, password: PASSWORD },
       returnHeaders: true,

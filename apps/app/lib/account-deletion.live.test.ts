@@ -49,6 +49,7 @@ import { resolveSecurityEventHmacKey, securityEventHmac } from './account-deleti
 import { POST as deleteRoutePOST } from '../app/api/session/delete-account/route'
 import { POST as reauthRoutePOST } from '../app/api/session/delete-account/reauth/route'
 import { GET as previewRouteGET } from '../app/api/session/delete-account/preview/route'
+import { signUpEmail } from './test-signup-email';
 
 if (!db || !auth) throw new Error('DATABASE_URL and BETTER_AUTH_SECRET required for tests')
 const database = db
@@ -117,7 +118,7 @@ function stubVerify(credentialId: string, newCounter: number, verified = true) {
 
 async function signUp(label: string): Promise<{ id: string; email: string; cookie: Cookie }> {
   const email = `${label}-${run}@${emailDomain}`
-  await authApi.signUpEmail({ body: { email, password: PASSWORD, name: `User ${label}` } })
+  await signUpEmail(authApi, { body: { email, password: PASSWORD, name: `User ${label}`, ageConfirmed: true } })
   const { headers } = await authApi.signInEmail({ body: { email, password: PASSWORD }, returnHeaders: true })
   const cookie = headers
     .getSetCookie()

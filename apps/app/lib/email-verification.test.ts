@@ -54,6 +54,7 @@ import { PUBLIC_PATHS } from './constants'
 import { newId } from './ids'
 import { acceptInviteWithNewAccount, generateInviteToken, hashInviteToken } from './invites'
 import { createRateLimiter } from './reset-check-limit'
+import { signUpEmail } from './test-signup-email';
 
 if (!db || !auth) throw new Error('DATABASE_URL and BETTER_AUTH_SECRET required for tests')
 const database = db
@@ -137,7 +138,9 @@ function tokenFrom(mail: { text: string }) {
 async function createUser(local: string, name = 'Alex') {
   const address = email(local)
   await clearSentMail()
-  const created = await authApi.signUpEmail({ body: { email: address, name, password: PASSWORD } })
+  const created = (await signUpEmail(authApi, {
+    body: { email: address, name, password: PASSWORD, ageConfirmed: true },
+  })) as { user: { emailVerified: boolean } }
   await drainMail()
   const user = await userByEmail(address)
   assert.ok(user)
@@ -392,7 +395,7 @@ describe('public sign-up verification', () => {
     process.env.HITLY_SIGNUP_ENABLED = '0'
     try {
       await assert.rejects(
-        () => authApi.signUpEmail({ body: { email: email('closed'), name: 'Closed', password: PASSWORD } }),
+        () => signUpEmail(authApi, { body: { email: email('closed'), name: 'Closed', password: PASSWORD, ageConfirmed: true } }),
         /disabled/i,
       )
       const address = email('invited')
@@ -415,9 +418,9 @@ describe('public sign-up verification', () => {
       })
       await clearSentMail()
       const accepted = await acceptInviteWithNewAccount(inviteToken, async (invited) => {
-        const response = await authApi.signUpEmail({
-          body: { email: invited, name: 'Invited', password: PASSWORD },
-        })
+        const response = (await signUpEmail(authApi, {
+          body: { email: invited, name: 'Invited', password: PASSWORD, ageConfirmed: true },
+        })) as { user: { id: string } }
         return { userId: response.user.id, result: response }
       })
       assert.equal(accepted.ok, true)
@@ -553,10 +556,10 @@ describe('public sign-up verification', () => {
     `)
     try {
       await clearSentMail()
-      const response = (await authApi.signUpEmail({
-        body: { email: address, name: 'Alex', password: PASSWORD },
+      const response = (await signUpEmail(authApi, {
+        body: { email: address, name: 'Alex', password: PASSWORD, ageConfirmed: true },
         asResponse: true,
-      })) as unknown as Response
+      })) as Response
       assert.equal(response.status, 200)
       await drainMail()
       const user = await userByEmail(address)
