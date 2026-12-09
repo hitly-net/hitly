@@ -158,7 +158,11 @@ Requests created before this release have no recorded requester key, so they are
 
 `GET /api/v1/workspace` returns the current workspace (name, timezone, default SLA, `canManage`). `PATCH /api/v1/workspace` with `{ "name", "timezone", "sla" }` updates it (workspace admins).
 
-`GET /api/v1/projects` lists visible projects. `GET /api/v1/projects/:id` is the summary. `GET`/`PATCH /api/v1/projects/:id/config` is project config for admins (name, SLA, assignee, origin URL; token is write-only). Ingest API keys stay on the web app.
+`GET /api/v1/projects` lists visible projects. `GET /api/v1/projects/:id` is the summary. `GET`/`PATCH /api/v1/projects/:id/config` is project config for admins (name, SLA, assignee, origin URL; token is write-only). 
+
+`POST /api/v1/projects` creates a project in the selected workspace (workspace owner/admin session required). JSON body: `{ "name": "Approvals", "plugin": "temporal", "description": "Optional" }`. Returns `201 { "id": "prj_..." }`.
+
+`POST /api/v1/projects/:id/api-keys` creates an ingest key (project admin session required). JSON body: `{ "name": "Worker" }` (name optional). Returns `201 { "apiKey": "hitly_..." }` with `Cache-Control: no-store`; save the key securely when returned, as it cannot be retrieved later. Other key management stays in the web app. Both endpoints require a session cookie or session Bearer token, not an ingest API key. Use `X-Hitly-Workspace-Id` to select a workspace explicitly; a non-member selection is refused. Email verification and plan limits apply as in the web app; archived projects cannot receive new keys. These create operations are not idempotent.
 
 `POST /api/v1/devices` registers an Expo push token (`{ "token", "platform": "ios"|"android" }`). `DELETE /api/v1/devices` unregisters `{ "token" }`. Project API keys are requester credentials (create, read, cancel and list your own requests). Never use them from the reviewer app.
 

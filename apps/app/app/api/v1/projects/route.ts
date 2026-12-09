@@ -1,9 +1,12 @@
 import { NextResponse } from 'next/server'
 import { inArray, asc } from 'drizzle-orm'
 import { projects } from '@hitly/db/schema'
+import { isListedPluginId } from '@hitly/core'
 import { withApiTenant } from '@/lib/api-session'
-import { canAdminProject, getProjectAccess, listVisibleProjectIds } from '@/lib/rbac'
+import { canAdminProject, canManageWorkspace, getProjectAccess, listVisibleProjectIds } from '@/lib/rbac'
 import { requireDb } from '@/lib/tenant'
+import { insertNewProject } from '@/lib/project-create'
+import { readProvisioningBody, provisioningError, workspaceMatches } from '@/lib/project-provisioning-route'
 
 export async function GET() {
   return withApiTenant(async (ctx) => {
@@ -39,4 +42,31 @@ export async function GET() {
 
     return NextResponse.json({ projects: detailed })
   })
+}
+
+export async function POST(request: Request) {
+  try {
+    return await withApiTenant(async (ctx) => {
+      if (!workspaceMatches(request, ctx.workspace.id) || !canManageWorkspace(ctx.role)) {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+      }
+      const body = await readProvisioningBody(request)
+      if (body instanceof NextResponse) return body
+      const { name, description, plugin } = body
+      if (typeof name !== 'string' || !name.trim()) {
+        return NextResponse.json({ error: 'Name is required' }, { status: 400 })
+      }
+      if (typeof plugin !== 'string' || !isListedPluginId(plugin)) {
+        return NextResponse.json({ error: 'Choose a plugin' }, { status: 400 })
+      }
+      if (description !== undefined && typeof description !== 'string') {
+        return NextResponse.json({ error: 'Invalid description' }, { status: 400 })
+      }
+      const id = await insertNewProject({ userId: ctx.session.user.id, name, description, plugin })
+      return NextResponse.json({ id }, { status: 201 })
+    })
+  } catch (error) {
+    // Convert gate failures only after the tenant transaction rolls back.
+    return provisioningError(error)
+  }
 }
