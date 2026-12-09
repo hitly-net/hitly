@@ -71,9 +71,12 @@ before(async () => {
 })
 
 const body = { name: 'Approvals', plugin: 'temporal' }
+// The routes require a same-origin Origin header (session-route parity).
 const request = (data: unknown, headers: Record<string, string> = {}) =>
   new Request('http://localhost:3001/api/v1/projects', {
-    method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(data),
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: 'http://localhost:3001', ...headers },
+    body: JSON.stringify(data),
   })
 const createKey = (req = request({ name: 'Worker' }), id = 'prj_1') =>
   keys.POST(req, { params: Promise.resolve({ id }) })
@@ -127,10 +130,22 @@ test('archived projects reject key creation', async () => {
 })
 
 test('invalid input and untrusted browser origins are refused without writes', async () => {
-  for (const bad of [null, [], {}, { name: 'x', plugin: 'unknown' }, { ...body, description: 1 }]) {
+  for (const bad of [
+    null,
+    [],
+    {},
+    { name: 'x', plugin: 'unknown' },
+    { ...body, description: 1 },
+    { name: '   ', plugin: 'temporal' }, // P4-NAME-WHITESPACE-ALLOWED
+    { name: 'x'.repeat(256), plugin: 'temporal' },
+    { ...body, name: 'bad\u0000name' },
+    { ...body, description: 'bad\u0000desc' },
+  ]) {
     assert.equal((await projects.POST(request(bad))).status, 400)
   }
-  assert.equal((await createKey(request({ name: 1 }))).status, 400)
+  for (const bad of [{ name: 1 }, { name: 'k'.repeat(256) }, { name: 'bad\u0000key' }]) {
+    assert.equal((await createKey(request(bad))).status, 400)
+  }
   const origin = { origin: 'https://untrusted.invalid' }
   assert.equal((await projects.POST(request(body, origin))).status, 403)
   assert.equal((await createKey(request({}, origin))).status, 403)
@@ -138,6 +153,28 @@ test('invalid input and untrusted browser origins are refused without writes', a
   assert.equal((await projects.POST(request(body, form))).status, 415)
   assert.equal((await createKey(request({}, form))).status, 415)
   assert.deepEqual(state.calls, [])
+})
+
+test('a missing Origin header is refused like a foreign one (R6-ORIGIN-NULL-ALLOWED)', async () => {
+  const noOrigin = (url: string, data: unknown) =>
+    new Request(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })
+  assert.equal((await projects.POST(noOrigin('http://localhost:3001/api/v1/projects', body))).status, 403)
+  const keyResponse = await keys.POST(
+    noOrigin('http://localhost:3001/api/v1/projects/prj_1/api-keys', { name: 'Worker' }),
+    { params: Promise.resolve({ id: 'prj_1' }) },
+  )
+  assert.equal(keyResponse.status, 403)
+  assert.deepEqual(state.calls, [])
+})
+
+test('an omitted api-keys body is accepted as no optional fields', async () => {
+  const emptyBody = new Request('http://localhost:3001/api/v1/projects/prj_1/api-keys', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: 'http://localhost:3001' },
+  })
+  const response = await keys.POST(emptyBody, { params: Promise.resolve({ id: 'prj_1' }) })
+  assert.equal(response.status, 201)
+  assert.deepEqual(state.calls, [{ projectId: 'prj_1', userId: 'usr_1', name: undefined }])
 })
 
 test('email and tier gate errors leave the transaction before becoming REST refusals', async () => {
