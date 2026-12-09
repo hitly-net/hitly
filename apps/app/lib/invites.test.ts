@@ -679,6 +679,15 @@ describe('races', () => {
 })
 
 describe('13-or-over confirmation at acceptance (#335)', () => {
+  it('better-auth itself refuses an unconfirmed sign-up and creates no user row', async () => {
+    const address = email('age-bare-signup')
+    await assert.rejects(
+      () => signUpEmail({ name: 'Young', email: address, password: 'a-strong-password' }),
+      /13 or over/,
+    )
+    assert.equal(await userByEmail(address), null, 'an unconfirmed sign-up creates no user row')
+  })
+
   it('a new account must give the confirmation, and the invite survives the refusal', async () => {
     const address = email('age-new')
     const token = await invite(address)
