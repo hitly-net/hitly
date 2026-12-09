@@ -14,7 +14,7 @@ This policy forms part of the HITLy Cloud Terms of Service (https://hitly.net/te
 1. Break the law, or help anyone else break it. That includes data protection, consumer protection, financial services, export control and sanctions law.
 2. Run, approve or support any AI practice prohibited by Article 5 of the EU AI Act, or by equivalent laws. Examples include manipulative or exploitative techniques, social scoring, and untargeted scraping of facial images.
 3. Store or send content that is unlawful, infringing, defamatory, harassing, or that sexually exploits children.
-4. Submit special category data (such as health, biometric or genetic data, or data about racial or ethnic origin, religion, sexual orientation, political opinions or trade union membership), criminal offence data, or children's data, unless Metaspan has agreed to it in writing.
+4. Submit special category data (such as health, biometric or genetic data, or data about racial or ethnic origin, religion, sexual orientation, political opinions or trade union membership), criminal offence data, or the personal data of children, unless Metaspan has agreed to it in writing. This does not apply to the account and decision data of users who are 13 or over and are allowed to use the Service under section 1.2 of the Terms.
 5. Send spam, phishing or malware, or use HITLy notifications or emails to contact people who have not agreed to be contacted.
 6. Probe, scan or test HITLy's security without written permission. Report vulnerabilities through https://github.com/hitly-net/hitly/security/advisories/new instead.
 7. Get around rate limits, plan caps, authentication or access controls. Do not share accounts or API keys outside your organisation.

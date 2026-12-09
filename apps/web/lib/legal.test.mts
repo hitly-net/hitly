@@ -293,3 +293,131 @@ test('footer copy matches the Legal-approved legal notice line', () => {
   }
   assert.ok(quote.includes(SUPPORT_EMAIL), 'footer quote must carry the support address')
 })
+
+// --- Issue #333 Part A (r9.10): individuals and consumers, users aged 13+ -----
+// These pins are the Legal-approved clause texts, pasted byte-for-byte from the
+// issue. If one fails, the wording drifted from what Legal approved — fix the
+// markdown back to the approved text; do not "fix" the pin.
+
+const PRIVACY_PART_A_CLAUSES = [
+    "HITLy™ is for businesses and individuals. Anyone aged 13 or over can create an account. Paid plans need an account owner who is 18 or over. Users under 18 get extra protections, explained in section 12. HITLy is not directed at children under 13.",
+    "Contract (Art. 6(1)(b)) for users aged 18 or over. For users aged 13 to 17, legitimate interests (Art. 6(1)(f)) in providing the service they asked for, whether they signed up themselves or were added by an organisation, with extra care for young people. We do not rely on a contract with a user aged 13 to 17 as the sole basis, because a minor's contract may not be enforceable against them.",
+    "## 12. Young people and children",
+    "**Minimum age.** You must be at least 13 to have a HITLy™ account or to use HITLy. HITLy is not directed at children under 13. We do not knowingly collect their personal data, and we delete it if we learn that we have.",
+    "**Individuals and organisations.** Anyone aged 13 or over can create an account and use a free plan, on their own. A paid plan needs an account owner who is 18 or over, for example a parent or guardian. If your account is part of an organisation's workspace, the organisation's owners and admins decide who gets access and who may approve requests. The organisation is responsible for that, including for the legal effect of approvals and tasks given to anyone under the age of legal capacity where they live. If you use HITLy on your own, you are responsible for your own approvals. We do not check anyone's age, capacity or authority. See our Terms of Service, section 1.",
+    "**What we do for young people.** For users under 18 we apply the same careful approach as for everyone, and we take extra care. We collect only the data needed to run the account. We do not show advertising, we do not sell personal data, we do not build behavioural profiles, and we do not use your data to train AI models. We use no social or public profile features, and no tools designed to keep you using HITLy for longer. Our notifications only tell you that a decision is needed or that something happened on your account. Our analytics are cookieless and aggregate.",
+    "**Your rights.** If you are under 18, you can use your rights (section 9) yourself. Email support@hitly.net with \"Privacy\" in the subject line and we will explain things in plain language. You can delete your account yourself (https://hitly.net/account-deletion).",
+    "**Report a child.** If you think a person under 13 has a HITLy account, or that we hold a child's personal data, tell us at support@hitly.net with \"Privacy\" in the subject line, and give the account email address if you know it. We will check, suspend the account, and delete the account and the child's personal data without undue delay, unless the law requires us to keep something. If a child's data is in an organisation's workspace, we will tell the organisation, because it is the controller of that content.",
+  ]
+
+const TERMS_PART_A_CLAUSES = [
+    "These Terms are a contract between **Metaspan Ltd**, trading as HITLy™ (company number 13641200, registered in England and Wales, registered office 3 Saxon Way West, Corby NN18 9EZ) (\"Metaspan\", \"we\", \"us\"), and the business, organisation or individual that uses HITLy Cloud (\"Customer\", \"you\").",
+    "By creating an account, or by clicking to accept, you agree to these Terms. If you accept on behalf of a business or organisation, you confirm that you have authority to bind it. If you are a consumer, section 14 also applies.",
+    "## 1. Who can use HITLy",
+    "1.1 HITLy Cloud is for businesses, organisations and individuals, including consumers. Anyone aged 13 or over may create an account, as set out below.",
+    "1.2 **Minimum age.** You must be at least 13 to create an account or use the Service. HITLy is not directed at children under 13, and we delete any account that we learn belongs to a child under that age.",
+    "1.3 **Account Owner and paid plans.** The person who creates an account and accepts these Terms for it is the \"Account Owner\". Anyone aged 13 or over may be the Account Owner of a free plan. The Account Owner of any paid plan, and anyone who enters into a paid subscription for the Service, must be at least 18 years old. If the Account Owner acts for a business or organisation, they must be authorised to bind it.",
+    "1.5 **If you use HITLy as an individual.** If you use HITLy on your own, and not as part of a business or organisation, you are responsible for your own approvals and decisions. If you are under 18, an adult account owner is needed for any paid plan (see 1.3). If you are a consumer, section 14 also applies.",
+    "1.6 **No checks, and what we record.** We do not check the age, identity, capacity or authority of our customers or their users. We record each approval, rejection and answer as an instruction given through the account. We are not responsible for whether any decision is valid, binding or enforceable as between you and anyone else. Section 4.2 applies.",
+    "1.7 You are responsible for your users. That includes their compliance with these Terms and the security of their credentials, API keys and devices.",
+    "- not submitting special category data, criminal offence data, or the personal data of children, unless we have agreed to it in writing. This does not apply to the account and decision data of users who are 13 or over and are allowed to use the Service under section 1.2, which may be submitted.",
+    "If you are a consumer, you also have the cancellation rights in section 14.",
+    "If you are a consumer, section 14.7 applies instead where it gives you the right to use other courts.",
+    "7.5 Sections 3, 4, 8 to 14, and any accrued payment obligations, survive termination.",
+    "## 14. Consumers in the UK",
+    "14.1 **Who is a consumer.** You are a consumer if you are an individual and you use HITLy wholly or mainly for purposes outside your trade, business, craft or profession. If this section conflicts with another part of these Terms, this section wins for consumers.",
+    "14.2 **Your 14-day right to cancel a paid plan.** If you are a consumer and you buy a paid plan online, you can cancel it within 14 days without giving a reason, under the Consumer Contracts (Information, Cancellation and Additional Charges) Regulations 2013. The 14 days run from the day after the day you enter into the contract. You do not have this right for a free plan, because there is no payment.",
+    "14.3 **Starting the service during the 14 days.** We will start your paid plan straight away only if you expressly ask us to. At checkout we will ask you to confirm that you want the service to start now, and to acknowledge that, if you cancel after it has started, you will have to pay a proportionate amount for the service supplied up to the time you tell us you are cancelling. If you cancel after the service has started at your request, we will refund what you paid, less that proportionate amount. If we did not give you the information about your right to cancel that the law requires, or we started the service without your express request, you do not have to pay anything for the service supplied in the cancellation period.",
+    "14.4 **If the service is fully performed within the 14 days.** You lose the right to cancel only if the service has been fully performed, it began after your express request, and you acknowledged that you would lose the right once it was fully performed. A monthly paid plan that continues is not fully performed during the 14 days.",
+    "14.5 **How to cancel, and refunds.** To cancel, email support@hitly.net with \"Cancel\" in the subject line, use the cancellation option in the app if one is available, or use the model cancellation form in Part B of Schedule 3 to the Consumer Contracts Regulations 2013. You can use any clear statement. We will refund you within 14 days of the day we are told you are cancelling, using the same payment method you used to pay, unless you agree otherwise. We will not charge a fee for the refund.",
+    "14.6 **Your statutory rights, and limits on our liability.** Nothing in these Terms affects your statutory rights as a consumer under the Consumer Rights Act 2015. We must provide the Service with reasonable care and skill, and information we give you about the Service that you rely on is binding on us, as that Act provides. We cannot exclude or limit these rights. Nothing in these Terms limits our liability for death or personal injury caused by negligence, for fraud or fraudulent misrepresentation, or for anything else that cannot lawfully be limited. The liability caps in section 11, the \"as is\" statement in section 10.2 and the indemnity in section 12 apply to consumers only to the extent the law allows. Terms in these Terms must be fair and transparent. If a term is unfair under the Consumer Rights Act 2015, it does not bind you.",
+    "14.7 **Courts.** If you are a consumer, you may bring proceedings against us in the courts of the part of the United Kingdom where you live, and we may bring proceedings against you only in those courts.",
+    "14.8 **Renewals.** Paid plans renew automatically each month until cancelled (see 6.6). You can cancel a renewal at any time before it happens, in the app or by emailing support@hitly.net. Cancellation stops the next renewal. Access continues until the end of the period you have paid for, and you are not charged again.",
+  ]
+
+const AUP_PART_A_CLAUSES = [
+    "4. Submit special category data (such as health, biometric or genetic data, or data about racial or ethnic origin, religion, sexual orientation, political opinions or trade union membership), criminal offence data, or the personal data of children, unless Metaspan has agreed to it in writing. This does not apply to the account and decision data of users who are 13 or over and are allowed to use the Service under section 1.2 of the Terms.",
+  ]
+
+test('privacy notice ships the Part A clauses exactly (issue #333)', () => {
+  const body = loadLegalDoc('privacy').body
+  for (const clause of PRIVACY_PART_A_CLAUSES) {
+    assert.ok(body.includes(clause), `privacy: approved clause missing: ${clause.slice(0, 70)}...`)
+  }
+})
+
+test('terms ship the Part A clauses exactly, including new section 14 (issue #333)', () => {
+  const body = loadLegalDoc('terms').body
+  for (const clause of TERMS_PART_A_CLAUSES) {
+    assert.ok(body.includes(clause), `terms: approved clause missing: ${clause.slice(0, 70)}...`)
+  }
+  // Section 1 keeps the gap: 1.4 arrives with Part B (#334); nothing may
+  // renumber the clauses or fill the gap early.
+  assert.ok(!/^1\.4\b/m.test(body), 'terms: 1.4 is reserved for #334 and must not exist yet')
+})
+
+test('AUP ships the Part A children-data carve-out exactly (issue #333)', () => {
+  const body = loadLegalDoc('aup').body
+  for (const clause of AUP_PART_A_CLAUSES) {
+    assert.ok(body.includes(clause), `aup: approved clause missing: ${clause.slice(0, 70)}...`)
+  }
+})
+
+test('the superseded business-only and 18+ eligibility wording is gone (#333)', () => {
+  const privacy = readFileSync(join(CONTENT_DIR, 'privacy.md'), 'utf8')
+  const terms = readFileSync(join(CONTENT_DIR, 'terms.md'), 'utf8')
+  const gone: Array<[string, string]> = [
+    ['privacy.md', 'It is not for consumers, and it is not for anyone under 18.'],
+    ['privacy.md', 'business-to-business'],
+    ['privacy.md', 'HITLy is for business users aged 18 or over.'],
+    ['privacy.md', '## 12. Children'],
+    ['terms.md', 'Business use only'],
+    ['terms.md', 'It is not offered to consumers.'],
+    ['terms.md', 'Every user must be at least 18 years old.'],
+    ['terms.md', 'accepting on behalf of a business and that you have authority to bind it'],
+    ['terms.md', 'Because HITLy is a business service, there is no statutory 14-day consumer cancellation right.'],
+    ['terms.md', 'the business or organisation that uses HITLy Cloud'],
+  ]
+  for (const [where, phrase] of gone) {
+    const text = where === 'privacy.md' ? privacy : terms
+    assert.ok(!text.includes(phrase), `${where} must no longer contain "${phrase.slice(0, 60)}..."`)
+  }
+})
+
+test('per-document LEGAL_<DOC>_VERSION / _EFFECTIVE_DATE override the global publish-time values (#333)', () => {
+  const PER_DOC = [
+    'LEGAL_PRIVACY_VERSION', 'LEGAL_PRIVACY_EFFECTIVE_DATE',
+    'LEGAL_TERMS_VERSION', 'LEGAL_AUP_EFFECTIVE_DATE', 'LEGAL_ACCOUNT_DELETION_VERSION',
+  ]
+  try {
+    process.env.LEGAL_VERSION = 'r9.10'
+    process.env.LEGAL_EFFECTIVE_DATE = '8 December 2026'
+    // Per-document values win over the global pair.
+    process.env.LEGAL_PRIVACY_VERSION = 'r9.11'
+    process.env.LEGAL_PRIVACY_EFFECTIVE_DATE = '1 January 2027'
+    const privacy = loadLegalDoc('privacy')
+    assert.equal(privacy.version, 'r9.11', 'privacy version comes from LEGAL_PRIVACY_VERSION')
+    assert.equal(privacy.effective, '1 January 2027', 'privacy effective comes from LEGAL_PRIVACY_EFFECTIVE_DATE')
+    // Documents without an override still take the global pair.
+    const terms = loadLegalDoc('terms')
+    assert.equal(terms.version, 'r9.10', 'terms still take LEGAL_VERSION')
+    assert.equal(terms.effective, '8 December 2026', 'terms still take LEGAL_EFFECTIVE_DATE')
+    // An unset per-document variable falls back to the global one.
+    delete process.env.LEGAL_PRIVACY_VERSION
+    assert.equal(loadLegalDoc('privacy').version, 'r9.10', 'unset per-doc falls back to global')
+    // A per-document value that is itself an unfilled bracket counts as unset.
+    process.env.LEGAL_TERMS_VERSION = '[VERSION]'
+    assert.equal(loadLegalDoc('terms').version, 'r9.10', 'a bracket per-doc value falls back, never renders')
+    // Hyphenated file names map to underscored variable names.
+    process.env.LEGAL_ACCOUNT_DELETION_VERSION = 'r1.2'
+    assert.equal(loadLegalDoc('account-deletion').version, 'r1.2', 'account-deletion.md reads LEGAL_ACCOUNT_DELETION_VERSION')
+    // With no global pair, a per-document value alone still works; others render nothing.
+    delete process.env.LEGAL_VERSION
+    delete process.env.LEGAL_EFFECTIVE_DATE
+    process.env.LEGAL_AUP_EFFECTIVE_DATE = '2 December 2026'
+    assert.equal(loadLegalDoc('aup').effective, '2 December 2026', 'per-doc works without the global pair')
+    assert.equal(loadLegalDoc('terms').effective, null, 'no global, no override: nothing renders')
+  } finally {
+    for (const name of ['LEGAL_VERSION', 'LEGAL_EFFECTIVE_DATE', ...PER_DOC]) delete process.env[name]
+  }
+})
