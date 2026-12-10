@@ -73,7 +73,7 @@ socialProviders.google = {
 
 const originalFetch = globalThis.fetch
 const googleTokenEndpoint = 'https://oauth2.googleapis.com/token'
-globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+globalThis.fetch = (async (input: RequestInfo | URL) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
   if (url.startsWith(googleTokenEndpoint)) {
     return new Response(
