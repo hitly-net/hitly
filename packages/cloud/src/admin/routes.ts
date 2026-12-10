@@ -89,8 +89,17 @@ export type UserOpsDeleteResolutions = {
   transferOwnership?: Record<string, string>
   /** Delete shared workspaces this user sole-owns (true = all blocked ones). */
   deleteBlockedWorkspaces?: boolean | string[]
-  /** Recorded acknowledgement that billing for the workspace has ended. */
-  billingEnded?: boolean
+  /**
+   * Recorded acknowledgement that billing for the workspace has ended. A
+   * boolean is accepted only when exactly one workspace is on a live paid
+   * plan; otherwise pass the workspace ids this ruling covers.
+   */
+  billingEnded?: boolean | string[]
+  /**
+   * Recorded acknowledgement that billing was moved to the new owner (used
+   * with transferOwnership). Same boolean/list rules as billingEnded.
+   */
+  billingTransferred?: boolean | string[]
 }
 
 export type UserOpsDeleteInput = UserOpsSuspendInput & {
@@ -99,7 +108,7 @@ export type UserOpsDeleteInput = UserOpsSuspendInput & {
 
 export type UserOpsOutcome =
   | { ok: true; changed: boolean }
-  | { ok: false; error: 'not_found' | 'self_action' | 'invalid_reason' }
+  | { ok: false; error: 'not_found' | 'self_action' | 'invalid_reason' | 'failed' }
 
 export type UserOpsBlockedWorkspace = {
   id: string

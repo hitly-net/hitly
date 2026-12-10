@@ -369,3 +369,220 @@ describe('deleteUserByIdForOps blockers and resolutions', () => {
     assert.equal(wsLeft.length, 0, 'with billing ended the sole-member workspace goes as usual')
   })
 })
+
+describe('deleteUserByIdForOps paid-plan rulings', () => {
+  const PAID = { plan: 'pro', stripeSubscriptionId: 'sub_test_fake_1' } as const
+
+  async function paidShared(label: string) {
+    const target = await makeUser(label)
+    const other = await makeUser(`${label}-other`)
+    const workspaceId = await makeWorkspace(target.id, `Paid-${label}`, PAID)
+    await addMember(workspaceId, other.id, 'member')
+    return { target, other, workspaceId }
+  }
+
+  it('a force-delete or an id-list delete does not clear a shared paid workspace (B1, B2)', async () => {
+    const { target, workspaceId } = await paidShared('bill-force')
+
+    const entries: UserOpsAuditEntry[] = []
+    const forced = await opsDelete(target.id, { resolutions: { deleteBlockedWorkspaces: true }, auditEntries: entries })
+    assert.equal(forced.ok, false)
+    if (forced.ok) return
+    assert.equal(forced.error, 'blocked')
+
+    const listed = await opsDelete(target.id, {
+      resolutions: { deleteBlockedWorkspaces: [workspaceId] },
+      auditEntries: entries,
+    })
+    assert.equal(listed.ok, false)
+    if (listed.ok) return
+    assert.equal(listed.error, 'blocked')
+
+    assert.ok(await userRow(target.id), 'nothing changed while blocked')
+    assert.equal(entries.length, 0, 'a blocked attempt writes no audit row')
+  })
+
+  it('a billing ruling on its own does not clear a sole-ownership blocker (B3)', async () => {
+    const paid = await paidShared('bill-sole')
+    const paidAttempt = await opsDelete(paid.target.id, { resolutions: { billingEnded: true } })
+    assert.equal(paidAttempt.ok, false)
+    if (paidAttempt.ok) return
+    assert.equal(paidAttempt.error, 'blocked', 'the hand-over blocker still needs transfer or delete')
+    assert.ok(await userRow(paid.target.id))
+
+    const unpaid = await paidShared('bill-sole-unpaid')
+    await database.update(workspaces).set({ plan: 'free', stripeSubscriptionId: null }).where(eq(workspaces.id, unpaid.workspaceId))
+    const unpaidAttempt = await opsDelete(unpaid.target.id, { resolutions: { billingEnded: true } })
+    assert.equal(unpaidAttempt.ok, false)
+    if (unpaidAttempt.ok) return
+    assert.equal(unpaidAttempt.error, 'blocked')
+    assert.ok(await userRow(unpaid.target.id))
+  })
+
+  it('a transfer without a billing ruling leaves the paid workspace blocked (B4)', async () => {
+    const { target, other, workspaceId } = await paidShared('bill-transfer')
+
+    const entries: UserOpsAuditEntry[] = []
+    const refused = await opsDelete(target.id, {
+      resolutions: { transferOwnership: { [workspaceId]: other.id } },
+      auditEntries: entries,
+    })
+    assert.equal(refused.ok, false)
+    if (refused.ok) return
+    assert.equal(refused.error, 'blocked', 'a bare transfer does not move the bill')
+    assert.ok(await userRow(target.id))
+    const owner = await database
+      .select()
+      .from(memberships)
+      .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, other.id)))
+    assert.equal(owner[0]?.role, 'member', 'the transfer was not applied')
+    assert.equal(entries.length, 0)
+  })
+
+  it('deleteBlockedWorkspaces plus billingEnded takes the shared paid workspace (B5)', async () => {
+    const { target, other, workspaceId } = await paidShared('bill-delete')
+
+    const entries: UserOpsAuditEntry[] = []
+    const result = await opsDelete(target.id, {
+      resolutions: { deleteBlockedWorkspaces: true, billingEnded: true },
+      auditEntries: entries,
+    })
+    assert.equal(result.ok, true, JSON.stringify(result))
+    assert.equal(await userRow(target.id), null)
+    const wsLeft = await database.select().from(workspaces).where(eq(workspaces.id, workspaceId))
+    assert.equal(wsLeft.length, 0)
+    const otherLeft = await database
+      .select()
+      .from(memberships)
+      .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, other.id)))
+    assert.equal(otherLeft.length, 0)
+    assert.deepEqual(entries[0]?.detail, {
+      reasonCode: 'child_safety',
+      resolutions: { deleteBlockedWorkspaces: true, billingEnded: true },
+    })
+  })
+
+  it('a paid workspace survives a transfer when its billing is ruled, ended or transferred (B6)', async () => {
+    const transferred = await paidShared('bill-xfer-ok')
+    const entries: UserOpsAuditEntry[] = []
+    const result = await opsDelete(transferred.target.id, {
+      resolutions: {
+        transferOwnership: { [transferred.workspaceId]: transferred.other.id },
+        billingTransferred: true,
+      },
+      auditEntries: entries,
+    })
+    assert.equal(result.ok, true, JSON.stringify(result))
+    assert.equal(await userRow(transferred.target.id), null)
+    const wsLeft = await database.select().from(workspaces).where(eq(workspaces.id, transferred.workspaceId))
+    assert.equal(wsLeft.length, 1, 'the workspace survives the account')
+    assert.equal(wsLeft[0]?.plan, 'pro', 'the paid plan is left in place for the new owner')
+    const newOwner = await database
+      .select()
+      .from(memberships)
+      .where(and(eq(memberships.workspaceId, transferred.workspaceId), eq(memberships.userId, transferred.other.id)))
+    assert.equal(newOwner[0]?.role, 'owner')
+    assert.deepEqual(entries[0]?.detail, {
+      reasonCode: 'child_safety',
+      resolutions: {
+        transferOwnership: { [transferred.workspaceId]: transferred.other.id },
+        billingTransferred: true,
+      },
+    })
+
+    // An ended-billing ruling clears a transferred paid workspace just the same.
+    const ended = await paidShared('bill-xfer-ended')
+    const endedResult = await opsDelete(ended.target.id, {
+      resolutions: {
+        transferOwnership: { [ended.workspaceId]: ended.other.id },
+        billingEnded: true,
+      },
+    })
+    assert.equal(endedResult.ok, true, JSON.stringify(endedResult))
+    assert.equal(await userRow(ended.target.id), null)
+  })
+
+  it('every owned paid workspace needs its own ruling; partial cover blocks the whole delete (B7)', async () => {
+    const target = await makeUser('bill-two')
+    const other = await makeUser('bill-two-other')
+    const sharedPaid = await makeWorkspace(target.id, 'Paid-shared', PAID)
+    await addMember(sharedPaid, other.id, 'member')
+    const soloPaid = await makeWorkspace(target.id, 'Paid-solo', PAID)
+
+    // Cover only the shared one for the delete — the solo paid one is uncovered.
+    const entries: UserOpsAuditEntry[] = []
+    const deletePartial = await opsDelete(target.id, {
+      resolutions: { deleteBlockedWorkspaces: [sharedPaid], billingEnded: [sharedPaid] },
+      auditEntries: entries,
+    })
+    assert.equal(deletePartial.ok, false)
+    if (deletePartial.ok) return
+    assert.equal(deletePartial.error, 'blocked')
+
+    // Cover only the shared one for a transfer — same refusal.
+    const transferPartial = await opsDelete(target.id, {
+      resolutions: { transferOwnership: { [sharedPaid]: other.id }, billingTransferred: [sharedPaid] },
+      auditEntries: entries,
+    })
+    assert.equal(transferPartial.ok, false)
+    if (transferPartial.ok) return
+    assert.equal(transferPartial.error, 'blocked')
+
+    // A blanket boolean is ambiguous with more than one paid workspace.
+    const blanket = await opsDelete(target.id, {
+      resolutions: { deleteBlockedWorkspaces: true, billingEnded: true },
+      auditEntries: entries,
+    })
+    assert.equal(blanket.ok, false)
+    if (blanket.ok) return
+    assert.equal(blanket.error, 'blocked')
+
+    assert.ok(await userRow(target.id), 'a partial ruling deletes nothing')
+    assert.equal(entries.length, 0, 'no audit row for blocked attempts')
+
+    // Naming both paid workspaces clears everything.
+    const full = await opsDelete(target.id, {
+      resolutions: { deleteBlockedWorkspaces: [sharedPaid], billingEnded: [sharedPaid, soloPaid] },
+      auditEntries: entries,
+    })
+    assert.equal(full.ok, true, JSON.stringify(full))
+    assert.equal(await userRow(target.id), null)
+    for (const id of [sharedPaid, soloPaid]) {
+      const wsLeft = await database.select().from(workspaces).where(eq(workspaces.id, id))
+      assert.equal(wsLeft.length, 0, `workspace ${id} goes with the account`)
+    }
+    assert.equal(entries.length, 1)
+    assert.deepEqual(entries[0]?.detail, {
+      reasonCode: 'child_safety',
+      resolutions: { deleteBlockedWorkspaces: [sharedPaid], billingEnded: [sharedPaid, soloPaid] },
+    })
+  })
+
+  it('a billing ruling naming a workspace that is not paid is an invalid resolution', async () => {
+    const { target, workspaceId } = await paidShared('bill-name-unpaid')
+    await database
+      .update(workspaces)
+      .set({ plan: 'free', stripeSubscriptionId: null })
+      .where(eq(workspaces.id, workspaceId))
+
+    const result = await opsDelete(target.id, {
+      resolutions: { deleteBlockedWorkspaces: [workspaceId], billingEnded: [workspaceId] },
+    })
+    assert.equal(result.ok, false)
+    if (result.ok) return
+    assert.equal(result.error, 'invalid_resolution')
+    assert.ok(await userRow(target.id))
+  })
+
+  it('ownership cannot be transferred to the user being deleted', async () => {
+    const { target, workspaceId } = await paidShared('bill-selftransfer')
+
+    const result = await opsDelete(target.id, {
+      resolutions: { transferOwnership: { [workspaceId]: target.id } },
+    })
+    assert.equal(result.ok, false)
+    if (result.ok) return
+    assert.equal(result.error, 'invalid_resolution')
+    assert.ok(await userRow(target.id))
+  })
+})
