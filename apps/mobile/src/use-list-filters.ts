@@ -18,6 +18,26 @@ export function projectItemsFilterKey(projectId: string) {
   return `hitly.project-items-filters.${projectId}`
 }
 
+/**
+ * Drop a workspace's persisted project filter (keep scope/q). Used when a
+ * deep link switches workspaces (issue #352): the switch must land on All
+ * projects, and clearing the record before the switch lets the inbox's
+ * hydrate pick that up whether or not the screen is already mounted.
+ */
+export async function clearInboxFilterProject(workspaceId: string): Promise<void> {
+  const key = inboxFilterKey(workspaceId)
+  try {
+    const raw = await getItem(key)
+    if (!raw) return
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    if (!('projectId' in parsed)) return
+    delete parsed.projectId
+    await setItem(key, JSON.stringify(parsed))
+  } catch {
+    // Best effort: an unreadable record already hydrates to defaults (All projects).
+  }
+}
+
 function parseFilters(raw: string | null): ListFilters | null {
   if (!raw) return null
   try {

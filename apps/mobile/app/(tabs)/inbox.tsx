@@ -24,7 +24,7 @@ import { createInboxRefreshGate } from '../../src/inbox-refresh'
 import type { ProjectRow, WorkItemRow } from '../../src/types'
 
 export default function InboxListScreen() {
-  const { client, workspaceId, workspaces, setWorkspace } = useSession()
+  const { client, workspaceId, workspaces, setWorkspace, workspacesError, refreshWorkspaces } = useSession()
   const { screenEpoch, refresh } = useAttention()
   const router = useRouter()
   const { scope, setScope, q, setQ, projectId, setProjectId, resetProjectOnHydrate, ready } = useListFilters(
@@ -99,12 +99,15 @@ export default function InboxListScreen() {
     if (ready && isStaleInboxProjectFilter(projectId, projects)) setProjectId(undefined)
   }, [ready, projectId, projects, setProjectId])
 
+  // With a persisted project filter, wait for the project list that validates
+  // it: fetching unfiltered first would flash the wrong (un-narrowed) list.
+  // No stored filter → no added latency. A derived boolean (review on #356):
+  // depending on the list identity instead would re-key refreshFromStart when
+  // the list arrives and fetch the inbox twice per focus.
+  const awaitingProjects = Boolean(projectId) && projects === null && !projectsError
+
   const refreshFromStart = useCallback(async () => {
-    if (!client || !ready) return
-    // With a persisted project filter, wait for the project list that
-    // validates it: fetching unfiltered first would flash the wrong (un-
-    // narrowed) list. No stored filter → no added latency.
-    if (projectId && projects === null && !projectsError) return
+    if (!client || !ready || awaitingProjects) return
     try {
       await gateRef.current.refresh(
         () => fetchInboxPage(client.inbox, { scope, q: q.trim() || undefined, projectId: effectiveProjectId }),
@@ -123,7 +126,7 @@ export default function InboxListScreen() {
       // server error look like an empty inbox (issue #250).
       setError(err instanceof Error ? err.message : 'Could not load your inbox')
     }
-  }, [client, effectiveProjectId, projectId, projects, projectsError, q, ready, refresh, scope])
+  }, [awaitingProjects, client, effectiveProjectId, q, ready, refresh, scope])
 
   const loadMore = useCallback(async () => {
     if (!client || !ready || !nextCursor || loadingMore || refreshing || gateRef.current.busy) return
@@ -218,6 +221,8 @@ export default function InboxListScreen() {
         workspaces={workspaces}
         activeWorkspaceId={workspaceId}
         onSelectWorkspace={selectWorkspace}
+        workspacesError={workspacesError}
+        onRetryWorkspaces={() => void refreshWorkspaces()}
         projects={projects}
         projectsError={projectsError}
         projectsLoading={projectsLoading}

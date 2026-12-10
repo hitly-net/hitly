@@ -45,12 +45,6 @@ export function WorkspacePicker() {
   )
 }
 
-/**
- * The workspace the current screen is showing, for use in a screen header
- * (issue #250: an inbox that never says which workspace it is reads as an empty
- * account). The inbox replaced this with its own filter control (issue #352);
- * screens that only name the workspace still use this.
- */
 const styles = StyleSheet.create({
   single: { fontSize: 13, color: colors.muted, marginBottom: 12 },
   chip: {

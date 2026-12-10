@@ -16,6 +16,8 @@ export function InboxFilterSheet({
   workspaces,
   activeWorkspaceId,
   onSelectWorkspace,
+  workspacesError,
+  onRetryWorkspaces,
   projects,
   projectsError,
   projectsLoading,
@@ -28,6 +30,8 @@ export function InboxFilterSheet({
   workspaces: WorkspaceRow[]
   activeWorkspaceId: string | null
   onSelectWorkspace: (id: string) => void
+  workspacesError: string | null
+  onRetryWorkspaces: () => void
   projects: ProjectRow[] | null
   projectsError: string | null
   projectsLoading: boolean
@@ -44,6 +48,16 @@ export function InboxFilterSheet({
           <View style={styles.handle} />
           <ScrollView>
             <Text style={styles.section}>Workspace</Text>
+            {workspacesError ? (
+              // A failed workspace load or switch must say so here, not just
+              // in the settings picker's banner (issue #352 review).
+              <View style={styles.errorRow}>
+                <Text style={styles.errorText}>{workspacesError}</Text>
+                <Pressable onPress={onRetryWorkspaces} hitSlop={8} accessibilityRole="button" accessibilityLabel="Retry loading workspaces">
+                  <Text style={styles.retry}>Retry</Text>
+                </Pressable>
+              </View>
+            ) : null}
             {workspaces.map((workspace) => (
               <OptionRow
                 key={workspace.id}

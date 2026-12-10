@@ -67,7 +67,7 @@ type SessionContextValue = {
   acceptSwitch: (id: string) => Promise<AttentionLink | null>
   /** Dismiss the switch prompt: current account unchanged, link not opened. */
   cancelSwitch: () => void
-  setWorkspace: (id: string) => Promise<void>
+  setWorkspace: (id: string) => Promise<boolean>
   refreshWorkspaces: () => Promise<void>
   setPendingLink: (link: AttentionLink | null) => Promise<void>
   consumePendingLink: () => Promise<AttentionLink | null>
@@ -334,17 +334,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const setWorkspace = useCallback(
     async (id: string) => {
-      if (!client) return
+      if (!client) return false
       const activeId = sessionRef.current.activeAccountId
-      if (!activeId) return
+      if (!activeId) return false
       try {
         await client.setWorkspace(id)
         await applySession(setAccountWorkspace(sessionRef.current, activeId, id))
         setWorkspacesError(null)
+        return true
       } catch (err) {
         // Stay pointed at the previous workspace — the header and the cookie both
         // still say the old one — and say why in the picker's banner.
         setWorkspacesError(err instanceof Error ? err.message : 'Could not switch workspace')
+        return false
       }
     },
     [client, applySession],
