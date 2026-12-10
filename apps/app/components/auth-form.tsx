@@ -8,14 +8,17 @@ export function AuthForm({
   extraFields,
   redirectTo,
   fixedEmail,
+  extraBody,
 }: {
-  action: '/api/auth/sign-in/email' | '/api/auth/sign-up/email'
+  action: '/api/auth/sign-up/email' | '/api/auth/sign-in/email'
   submitLabel: string
   extraFields?: 'name'
   /** Same-site path to open after success (defaults: /inbox after sign-up, / after sign-in). */
   redirectTo?: string
   /** Pre-fills the email and makes it read-only. */
   fixedEmail?: string
+  /** Merged into the JSON body (e.g. the age-confirmation flag, #335). */
+  extraBody?: Record<string, unknown>
 }) {
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
@@ -25,7 +28,7 @@ export function AuthForm({
     setPending(true)
     setError(null)
     const form = new FormData(event.currentTarget)
-    const body = Object.fromEntries(form.entries())
+    const body = { ...Object.fromEntries(form.entries()), ...extraBody }
     try {
       const response = await fetch(action, {
         method: 'POST',

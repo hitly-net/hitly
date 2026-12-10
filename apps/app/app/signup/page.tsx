@@ -4,6 +4,7 @@ import { SocialAuthButtons } from '@hitly/cloud/auth/buttons'
 import { AuthForm } from '@/components/auth-form'
 import { AuthLayout } from '@/components/auth-layout'
 import { EarlyAccessForm } from '@/components/early-access-form'
+import { SignupAgeGate } from '@/components/signup-age-gate'
 import { PRIVACY_URL, TERMS_URL } from '@/lib/legal-links'
 import { inviteAcceptPathFromSignup, isSignupEnabled } from '@/lib/signup'
 
@@ -26,8 +27,15 @@ export default async function SignupPage({
 
   return (
     <AuthLayout title="Create an account">
-      <SocialAuthButtons />
-      <AuthForm action="/api/auth/sign-up/email" submitLabel="Sign up" extraFields="name" />
+      <SignupAgeGate>
+        <SocialAuthButtons />
+        <AuthForm
+          action="/api/auth/sign-up/email"
+          submitLabel="Sign up"
+          extraFields="name"
+          extraBody={{ ageConfirmed: true }}
+        />
+      </SignupAgeGate>
       <p className="mt-3 text-xs text-zinc-500">
         By signing up you agree to the{' '}
         <a
