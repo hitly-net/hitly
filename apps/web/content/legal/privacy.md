@@ -145,6 +145,8 @@ We protect personal data with measures appropriate to the risk. They include enc
 
 HITLy is for business users aged 18 or over. We do not knowingly collect data from children. If we learn that we have, we delete it.
 
+If you believe a HITLy account belongs to a child, tell us through the report route on our [support page](/support) — please put "Child safety" in the subject line — and we will act on every report, up to suspending or deleting the account.
+
 ## 13. Changes to this notice
 
 We will post changes here and update the effective date. If a change is material, we will tell account holders by email or in the app before it takes effect.
