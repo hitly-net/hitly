@@ -2,6 +2,7 @@ import { auth } from '@/lib/auth'
 import { withNativeAuthOrigin } from '@/lib/cors'
 import { isRawAccountDeletePath } from '@/lib/account-deletion'
 import { holdPasswordSignInIfMfa } from '@/lib/mfa-sign-in'
+import { safeReturnPath } from '@/lib/safe-return'
 import {
   assertionHasUserVerification,
   isPasskeyPluginAuthenticatePath,
@@ -14,6 +15,44 @@ import { NextResponse } from 'next/server'
 function handlers() {
   if (!auth) return null
   return toNextJsHandler(auth)
+}
+
+/**
+ * Endpoints that read a client-supplied callbackURL and redirect to it once
+ * sign-in completes (paths as better-auth reports them, /api/auth stripped).
+ * GET carries the value in the query string, POST in the JSON body.
+ */
+const CALLBACK_URL_ENTRY_POINTS: { method: 'GET' | 'POST'; path: RegExp }[] = [
+  { method: 'POST', path: /^\/sign-in\/social$/ },
+  { method: 'GET', path: /^\/callback\/[^/]+$/ },
+  { method: 'POST', path: /^\/callback\/[^/]+$/ },
+  { method: 'GET', path: /^\/magic-link\/verify$/ },
+  { method: 'POST', path: /^\/sign-in\/email-otp$/ },
+  { method: 'POST', path: /^\/email-otp\/verify-email$/ },
+  { method: 'GET', path: /^\/oauth2\/callback\/[^/]+$/ },
+]
+
+/**
+ * True when a sign-in entry point carries a callbackURL that is not a
+ * same-site path (hitly#353). The client always sends a value already
+ * validated by safeReturnPath, so anything else here is hand-crafted:
+ * an absolute or protocol-relative URL, an encoded traversal, or another
+ * scheme. Rejecting it before better-auth runs keeps every provider —
+ * mounted today or later — behind the same rule.
+ */
+async function hasUnsafeCallbackUrl(request: Request): Promise<boolean> {
+  const url = new URL(request.url)
+  const path = url.pathname.replace(/^\/api\/auth/, '')
+  if (!CALLBACK_URL_ENTRY_POINTS.some((e) => e.method === request.method && e.path.test(path))) {
+    return false
+  }
+  let value: unknown = url.searchParams.get('callbackURL')
+  if (value === null && request.method === 'POST') {
+    const body = (await request.clone().json().catch(() => null)) as Record<string, unknown> | null
+    value = body && typeof body === 'object' ? body.callbackURL : null
+  }
+  if (value === null || value === undefined) return false
+  return safeReturnPath(value) === undefined
 }
 
 /**
@@ -41,6 +80,10 @@ export async function handleAuthRequest(
   // is not reachable: /api/session/delete-account is the only way in.
   if (isRawAccountDeletePath(request.url)) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 })
+  }
+  // A sign-in endpoint must never be handed an off-site destination.
+  if (await hasUnsafeCallbackUrl(request)) {
+    return NextResponse.json({ error: 'INVALID_CALLBACK_URL' }, { status: 400 })
   }
   // The stock plugin hardcodes userVerification: preferred and
   // requireUserVerification: false. Reject UV-less assertions before the
