@@ -118,12 +118,19 @@ Resolve via the `resolve` object (or the CLI flags below):
 | `billingEnded` | `true` or `["ws_1", ...]` | Acknowledge billing for a workspace has ended |
 | `billingTransferred` | `true` or `["ws_1", ...]` | Acknowledge billing for a transferred workspace has moved with it |
 
-A transfer on its own does not clear the paid-plan blocker: every workspace
-the user owns on a live paid plan needs its own `billingEnded` or
-`billingTransferred` ruling — whether it is transferred or deleted — or the
-delete returns `409` and nothing changes. A blanket `true` is accepted only
-when exactly one workspace is on a live paid plan; with more, name the
-covered workspace ids.
+A billing ruling must match what the delete actually does with the
+workspace. A transferred workspace on a live paid plan accepts
+`billingEnded` or `billingTransferred`. A deleted one accepts only
+`billingEnded` — `billingTransferred` clears nothing there, and the delete
+returns `409` with nothing changed. `billingTransferred` is valid only where
+ownership is transferred in the same run; spent on a workspace that is not
+being transferred it is refused `400 invalid_resolution`. A paid workspace
+the user co-owns is not a billing gate at all: it stays with its other
+owners and the delete removes only this user's membership — a ruling naming
+it is refused as a mistake in the request. If the user is the billing
+contact of such a workspace, move billing to a remaining owner before
+deleting them. A blanket `true` is accepted only when exactly one workspace
+needs a ruling; with more, name the covered workspace ids.
 
 Stale ids, transfers to the deleted user, transfers to non-members, or
 billing rulings naming a workspace this user does not own on a live paid plan
