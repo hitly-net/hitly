@@ -16,13 +16,18 @@
  * - sole_owner_of_shared: transferOwnership[workspaceId] names an existing
  *   member (not the deleted user) who becomes the owner, or the workspace is
  *   deleted outright via deleteBlockedWorkspaces.
- * - active_subscription: billingEnded records the explicit ruling that the
- *   subscription was ended first; the deletion then proceeds.
+ * - A workspace this user owns that is on a live paid plan needs an explicit
+ *   audited billing ruling too, whether it is transferred or deleted:
+ *   billingEnded (the plan was ended) or billingTransferred (billing moved to
+ *   the new owner). A boolean is accepted only when exactly one workspace is
+ *   on a live paid plan; otherwise the ruling must name the workspace ids.
+ * - active_subscription: cleared only by one of those billing rulings.
  * Every blocker must be covered or the run refuses, listing the blockers.
  *
  * The audit callback runs inside the transaction, so the mutation and the
- * trail commit together or not at all. Nothing here logs an email address:
- * failures are logged as fixed lines.
+ * trail commit together or not at all. Ops delete requires it: an action
+ * that cannot leave a trail does not run. Nothing here logs an email
+ * address: failures are logged as fixed lines.
  */
 
 import { and, count, eq, inArray, ne } from 'drizzle-orm'
@@ -51,6 +56,7 @@ import { newId } from './ids'
 import { decodeTenantJson, encodeTenantJson } from './tenant-crypto'
 import {
   anonymiseDecisionContext,
+  hasActivePaidSubscriptionOwned,
   planAccountDeletion,
   securityEventHmac,
   securityEventRetentionDays,
@@ -224,8 +230,18 @@ export type DeletionResolutions = {
   transferOwnership?: Record<string, string>
   /** true covers every blocked workspace, or pass the blocked workspace ids. */
   deleteBlockedWorkspaces?: boolean | string[]
-  /** The explicit ruling that the paid plan was ended before this delete. */
-  billingEnded?: boolean
+  /**
+   * Explicit ruling that the paid plan was ended before this delete. A
+   * boolean is accepted only when exactly one workspace is on a live paid
+   * plan; otherwise pass the workspace ids this ruling covers.
+   */
+  billingEnded?: boolean | string[]
+  /**
+   * Explicit ruling that billing for the workspace was moved to the new
+   * owner (used with transferOwnership). Same boolean/list rules as
+   * billingEnded.
+   */
+  billingTransferred?: boolean | string[]
 }
 
 type ResolvedBuckets = {
@@ -275,6 +291,33 @@ async function resolveBlockedWorkspaces(
     }
   }
 
+  // Every workspace this user owns that is on a live paid plan needs an
+  // explicit audited billing ruling, whether it is then transferred or
+  // deleted — a plain ownership transfer does not move the bill. The plan
+  // itself stays the only definition of "on a live paid plan".
+  const paidIds = new Set(inputs.filter((w) => hasActivePaidSubscriptionOwned(w)).map((w) => w.id))
+  for (const key of ['billingEnded', 'billingTransferred'] as const) {
+    const value = resolutions[key]
+    if (Array.isArray(value)) {
+      for (const id of value) {
+        if (!paidIds.has(id)) {
+          return { ok: false, kind: 'invalid_resolution', message: `${key} names "${id}", which this user does not own on a live paid plan` }
+        }
+      }
+    }
+  }
+  // A blanket boolean is only unambiguous when exactly one workspace is on
+  // a live paid plan; with several, the ruling must name the ids it covers.
+  const singlePaid = paidIds.size === 1
+  const billingCovers = (workspaceId: string): boolean => {
+    for (const key of ['billingEnded', 'billingTransferred'] as const) {
+      const value = resolutions[key]
+      if (value === true && singlePaid) return true
+      if (Array.isArray(value) && value.includes(workspaceId)) return true
+    }
+    return false
+  }
+
   for (const blocked of plan.blockedWorkspaces) {
     if (blocked.reason === 'sole_owner_of_shared') {
       const newOwnerId = transferTargets[blocked.id]
@@ -292,17 +335,21 @@ async function resolveBlockedWorkspaces(
         }
         buckets.transfers.push({ workspaceId: blocked.id, newOwnerId })
         buckets.keptIds.push(blocked.id)
-        continue
-      }
-      if (coversBlockedWorkspace(resolutions, blocked.id)) {
+      } else if (coversBlockedWorkspace(resolutions, blocked.id)) {
         buckets.deletableIds.push(blocked.id)
-        continue
+      } else {
+        return { ok: false, kind: 'blocked' }
       }
-      return { ok: false, kind: 'blocked' }
+      // A transferred or deleted shared workspace on a live paid plan still
+      // needs its own billing ruling.
+      if (paidIds.has(blocked.id) && !billingCovers(blocked.id)) {
+        return { ok: false, kind: 'blocked' }
+      }
+      continue
     }
 
-    // active_subscription: only the explicit "billing was ended" ruling clears it.
-    if (resolutions.billingEnded === true) {
+    // active_subscription: only an explicit billing ruling clears it.
+    if (billingCovers(blocked.id)) {
       const input = inputById.get(blocked.id)
       if (input && input.memberCount <= 1) buckets.deletableIds.push(blocked.id)
       else buckets.keptIds.push(blocked.id)
@@ -530,6 +577,9 @@ export async function deleteUserByIdForOps(
   const log = deps.log ?? ((line: string) => console.warn(line))
   if (!isSuspensionReasonCode(deps.reasonCode)) return { ok: false, error: 'invalid_reason' }
   if (!deps.actorUserId || deps.actorUserId === targetUserId) return { ok: false, error: 'self_action' }
+  // No trail, no action: the delete must never run without its audit writer.
+  const audit = deps.audit
+  if (!audit) return { ok: false, error: 'failed' }
 
   const result = await executeAccountDeletion(targetUserId, {
     database: deps.database,
@@ -538,21 +588,19 @@ export async function deleteUserByIdForOps(
     log,
     ipAddress: deps.ipAddress,
     resolutions: deps.resolutions,
-    audit: deps.audit
-      ? async (tx) => {
-          await deps.audit?.(tx, {
-            actorUserId: deps.actorUserId,
-            action: 'user.delete',
-            targetType: 'user',
-            targetId: targetUserId,
-            detail: {
-              reasonCode: deps.reasonCode,
-              resolutions: deps.resolutions ?? {},
-            },
-            ipAddress: deps.ipAddress ?? null,
-          })
-        }
-      : undefined,
+    audit: async (tx) => {
+      await audit(tx, {
+        actorUserId: deps.actorUserId,
+        action: 'user.delete',
+        targetType: 'user',
+        targetId: targetUserId,
+        detail: {
+          reasonCode: deps.reasonCode,
+          resolutions: deps.resolutions ?? {},
+        },
+        ipAddress: deps.ipAddress ?? null,
+      })
+    },
   })
 
   if (result.ok) {

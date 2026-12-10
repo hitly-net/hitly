@@ -17,6 +17,7 @@ import { eq } from 'drizzle-orm'
 import { sessions, users } from '@hitly/db/schema'
 import { auth } from './auth'
 import { db } from './db'
+import { signUpEmail } from './test-signup-email'
 import { newId } from './ids'
 import {
   readSuspension,
@@ -38,7 +39,7 @@ const createdEmails: string[] = []
 async function makeUser(label: string): Promise<{ id: string; email: string; cookie: string }> {
   const email = `${label}-${run}@${emailDomain}`
   createdEmails.push(email)
-  await authApi.signUpEmail({ body: { email, password: PASSWORD, name: `User ${label}` } })
+  await signUpEmail(authApi, { body: { email, password: PASSWORD, name: `User ${label}`, ageConfirmed: true } })
   const { headers } = await authApi.signInEmail({ body: { email, password: PASSWORD }, returnHeaders: true })
   const cookie = headers
     .getSetCookie()
@@ -137,8 +138,29 @@ describe('suspendUserById', () => {
 
   it('404s an unknown id without touching anything', async () => {
     const actor = await makeUser('susp-actor4')
-    const result = await suspendUserById(actor.id, newId('nope'), 'child_safety', { database })
+    const result = await suspendUserById(actor.id, newId('nope'), 'child_safety', {
+      database,
+      audit: auditSink([]),
+    })
     assert.deepEqual(result, { ok: false, error: 'not_found' })
+  })
+
+  it('refuses to run without an audit writer, changing nothing', async () => {
+    const target = await makeUser('susp-noaudit')
+    const actor = await makeUser('susp-actor-noaudit')
+    const result = await suspendUserById(actor.id, target.id, 'child_safety', { database })
+    assert.deepEqual(result, { ok: false, error: 'failed' }, 'no trail, no action')
+    const stored = await readSuspension(target.id, { database })
+    assert.ok(stored)
+    assert.equal(stored.suspendedAt, null, 'the flag must stay unset')
+    assert.ok((await sessionCount(target.id)) >= 1, 'sessions must stay alive')
+
+    // Sign-in still works: nothing happened.
+    const { headers } = await authApi.signInEmail({
+      body: { email: target.email, password: PASSWORD },
+      returnHeaders: true,
+    })
+    assert.ok(headers.getSetCookie().some((c) => /better-auth\.session_token=/.test(c)))
   })
 })
 
@@ -146,7 +168,7 @@ describe('unsuspendUserById', () => {
   it('clears the flag and reason and audits the lift', async () => {
     const target = await makeUser('unsusp1')
     const actor = await makeUser('unsusp-actor1')
-    await suspendUserById(actor.id, target.id, 'child_safety', { database })
+    await suspendUserById(actor.id, target.id, 'child_safety', { database, audit: auditSink([]) })
 
     const entries: UserOpsAuditEntry[] = []
     const result = await unsuspendUserById(actor.id, target.id, 'support_other', {
@@ -184,8 +206,36 @@ describe('unsuspendUserById', () => {
 
   it('404s an unknown id', async () => {
     const actor = await makeUser('unsusp-actor3')
-    const result = await unsuspendUserById(actor.id, newId('nope'), 'legal', { database })
+    const result = await unsuspendUserById(actor.id, newId('nope'), 'legal', {
+      database,
+      audit: auditSink([]),
+    })
     assert.deepEqual(result, { ok: false, error: 'not_found' })
+  })
+
+  it('refuses to run without an audit writer, changing nothing', async () => {
+    const target = await makeUser('unsusp-noaudit')
+    const actor = await makeUser('unsusp-actor-noaudit')
+    await suspendUserById(actor.id, target.id, 'child_safety', { database, audit: auditSink([]) })
+
+    const result = await unsuspendUserById(actor.id, target.id, 'support_other', { database })
+    assert.deepEqual(result, { ok: false, error: 'failed' }, 'no trail, no action')
+    const stored = await readSuspension(target.id, { database })
+    assert.ok(stored?.suspendedAt, 'the suspension must stay in place')
+  })
+
+  it('rolls back when the audit write fails, leaving the suspension in place', async () => {
+    const target = await makeUser('unsusp-auditfail')
+    const actor = await makeUser('unsusp-actor-auditfail')
+    await suspendUserById(actor.id, target.id, 'child_safety', { database, audit: auditSink([]) })
+
+    await assert.rejects(
+      unsuspendUserById(actor.id, target.id, 'support_other', { database, audit: auditSink([], true) }),
+      /audit write failed/,
+    )
+    const stored = await readSuspension(target.id, { database })
+    assert.ok(stored?.suspendedAt, 'a failed audit must keep the account suspended')
+    assert.equal(stored.suspensionReason, 'child_safety')
   })
 })
 

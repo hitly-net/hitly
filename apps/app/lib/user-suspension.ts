@@ -63,14 +63,20 @@ export type UserOpsAuditSink = (tx: Tx, entry: UserOpsAuditEntry) => Promise<voi
 export interface UserOpsDeps {
   database?: Database
   now?: () => number
-  /** Writes the audit row inside the mutation's transaction (Cloud supplies this). */
+  /**
+   * Writes the audit row inside the mutation's transaction (Cloud supplies
+   * this). Required: an action that cannot leave a trail does not run.
+   */
   audit?: UserOpsAuditSink
   log?: (line: string) => void
 }
 
 export type UserOpsOutcome =
   | { ok: true; changed: boolean }
-  | { ok: false; error: 'not_found' | 'self_action' | 'invalid_reason' }
+  | {
+      ok: false
+      error: 'not_found' | 'self_action' | 'invalid_reason' | 'failed'
+    }
 
 const SUSPENDED_LOG = '[hitly user-ops] user_suspended'
 const UNSUSPENDED_LOG = '[hitly user-ops] user_unsuspended'
@@ -104,6 +110,9 @@ export async function suspendUserById(
   const log = deps.log ?? ((line: string) => console.warn(line))
   if (!isSuspensionReasonCode(reasonCode)) return { ok: false, error: 'invalid_reason' }
   if (targetUserId === actorUserId) return { ok: false, error: 'self_action' }
+  // No trail, no action: without an audit writer the mutation must not run.
+  const audit = deps.audit
+  if (!audit) return { ok: false, error: 'failed' }
   const database = requireDatabase(deps.database)
   const now = deps.now ?? Date.now
 
@@ -118,15 +127,13 @@ export async function suspendUserById(
     // anything else that reads the sessions table. (Workspace API keys are
     // machine credentials, not user sessions, and are intentionally untouched.)
     await tx.delete(sessions).where(eq(sessions.userId, targetUserId))
-    if (deps.audit) {
-      await deps.audit(tx, {
-        actorUserId,
-        action: 'user.suspend',
-        targetType: 'user',
-        targetId: targetUserId,
-        detail: { reasonCode },
-      })
-    }
+    await audit(tx, {
+      actorUserId,
+      action: 'user.suspend',
+      targetType: 'user',
+      targetId: targetUserId,
+      detail: { reasonCode },
+    })
   })
   log(`${SUSPENDED_LOG} target=${targetUserId} actor=${actorUserId} reason=${reasonCode}`)
   return { ok: true, changed: true }
@@ -146,8 +153,10 @@ export async function unsuspendUserById(
   const log = deps.log ?? ((line: string) => console.warn(line))
   if (!isSuspensionReasonCode(reasonCode)) return { ok: false, error: 'invalid_reason' }
   if (targetUserId === actorUserId) return { ok: false, error: 'self_action' }
+  // No trail, no action: without an audit writer the mutation must not run.
+  const audit = deps.audit
+  if (!audit) return { ok: false, error: 'failed' }
   const database = requireDatabase(deps.database)
-  const now = deps.now ?? Date.now
 
   const target = await loadTarget(database, targetUserId)
   if (!target) return { ok: false, error: 'not_found' }
@@ -158,15 +167,13 @@ export async function unsuspendUserById(
       .update(users)
       .set({ suspendedAt: null, suspensionReason: null })
       .where(eq(users.id, targetUserId))
-    if (deps.audit) {
-      await deps.audit(tx, {
-        actorUserId,
-        action: 'user.unsuspend',
-        targetType: 'user',
-        targetId: targetUserId,
-        detail: { reasonCode },
-      })
-    }
+    await audit(tx, {
+      actorUserId,
+      action: 'user.unsuspend',
+      targetType: 'user',
+      targetId: targetUserId,
+      detail: { reasonCode },
+    })
   })
   log(`${UNSUSPENDED_LOG} target=${targetUserId} actor=${actorUserId} reason=${reasonCode}`)
   return { ok: true, changed: true }

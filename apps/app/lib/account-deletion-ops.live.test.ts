@@ -28,6 +28,7 @@ import {
 } from '@hitly/db/schema'
 import { auth } from './auth'
 import { db } from './db'
+import { signUpEmail } from './test-signup-email'
 import { newId } from './ids'
 import { deleteUserByIdForOps } from './account-deletion-core'
 import { securityEventHmac } from './account-deletion-plan'
@@ -54,7 +55,7 @@ after(async () => {
 
 async function makeUser(label: string) {
   const email = `${label}-${run}@${emailDomain}`
-  await authApi.signUpEmail({ body: { email, password: PASSWORD, name: `Ops ${label}` } })
+  await signUpEmail(authApi, { body: { email, password: PASSWORD, name: `Ops ${label}`, ageConfirmed: true } })
   const { headers } = await authApi.signInEmail({ body: { email, password: PASSWORD }, returnHeaders: true })
   const cookie = headers
     .getSetCookie()
@@ -91,6 +92,8 @@ function opsDelete(
     resolutions?: Parameters<typeof deleteUserByIdForOps>[1]['resolutions']
     auditEntries?: UserOpsAuditEntry[]
     failAudit?: boolean
+    /** Omit the audit writer entirely to prove the core refuses without one. */
+    noAudit?: boolean
   } = {},
 ) {
   return deleteUserByIdForOps(targetUserId, {
@@ -101,12 +104,12 @@ function opsDelete(
     hmacKey: HMAC_KEY,
     log: () => undefined,
     ipAddress: '203.0.113.9',
-    audit: options.auditEntries || options.failAudit
-      ? async (_tx, entry) => {
+    audit: options.noAudit
+      ? undefined
+      : async (_tx, entry) => {
           if (options.failAudit) throw new Error('audit write failed')
           options.auditEntries?.push(entry)
-        }
-      : undefined,
+        },
   })
 }
 
@@ -126,10 +129,36 @@ describe('deleteUserByIdForOps refusals', () => {
     })
     assert.deepEqual(self, { ok: false, error: 'self_action' })
 
-    const missing = await opsDelete('user-does-not-exist')
+    const missing = await opsDelete('user-does-not-exist', { auditEntries: [] })
     assert.deepEqual(missing, { ok: false, error: 'not_found' })
 
     assert.ok(await userRow(target.id), 'the failed calls must not delete anything')
+  })
+
+  it('refuses to run without an audit writer, leaving everything in place', async () => {
+    const target = await makeUser('noaudit')
+    const other = await makeUser('noaudit-other')
+    const workspaceId = await makeWorkspace(target.id, 'Kept')
+    await addMember(workspaceId, other.id, 'member')
+
+    const result = await opsDelete(target.id, {
+      resolutions: { deleteBlockedWorkspaces: true },
+      noAudit: true,
+    })
+    assert.deepEqual(result, { ok: false, error: 'failed' }, 'no trail, no action')
+    assert.ok(await userRow(target.id), 'the account survives')
+    const wsLeft = await database.select().from(workspaces).where(eq(workspaces.id, workspaceId))
+    assert.equal(wsLeft.length, 1, 'the workspace survives')
+    const memberLeft = await database
+      .select()
+      .from(memberships)
+      .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, other.id)))
+    assert.equal(memberLeft.length, 1, 'the membership survives')
+    const ownerLeft = await database
+      .select()
+      .from(memberships)
+      .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, target.id)))
+    assert.equal(ownerLeft[0]?.role, 'owner', 'ownership is untouched')
   })
 })
 

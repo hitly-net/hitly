@@ -23,6 +23,7 @@ import { base64 } from '@better-auth/utils/base64'
 import { passkeys, sessions, userMfa, users } from '@hitly/db/schema'
 import { auth } from './auth'
 import { db, pool } from './db'
+import { signUpEmail } from './test-signup-email'
 import { GET as authGet, POST as authPost } from '../app/api/auth/[...all]/route'
 import { newId } from './ids'
 import { MFA_CHALLENGE_COOKIE } from './mfa'
@@ -45,7 +46,7 @@ const createdEmails: string[] = []
 async function makeUser(label: string): Promise<{ id: string; email: string }> {
   const email = `${label}-${run}@${emailDomain}`
   createdEmails.push(email)
-  await authApi.signUpEmail({ body: { email, password: PASSWORD, name: `User ${label}` } })
+  await signUpEmail(authApi, { body: { email, password: PASSWORD, name: `User ${label}`, ageConfirmed: true } })
   const rows = await database.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1)
   const user = rows[0]
   if (!user) throw new Error(`sign-up did not store ${email}`)
@@ -78,12 +79,12 @@ async function sessionCount(userId: string): Promise<number> {
 }
 
 async function suspend(userId: string) {
-  const result = await suspendUserById(ACTOR, userId, 'child_safety', { database })
+  const result = await suspendUserById(ACTOR, userId, 'child_safety', { database, audit: async () => {} })
   assert.deepEqual(result, { ok: true, changed: true })
 }
 
 async function unsuspend(userId: string) {
-  const result = await unsuspendUserById(ACTOR, userId, 'support_other', { database })
+  const result = await unsuspendUserById(ACTOR, userId, 'support_other', { database, audit: async () => {} })
   assert.deepEqual(result, { ok: true, changed: true })
 }
 

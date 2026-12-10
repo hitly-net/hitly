@@ -153,8 +153,6 @@ We protect personal data with measures appropriate to the risk. They include enc
 
 **Report a child.** If you think a person under 13 has a HITLy account, or that we hold a child's personal data, tell us at support@hitly.net with "Privacy" in the subject line, and give the account email address if you know it. We will check, suspend the account, and delete the account and the child's personal data without undue delay, unless the law requires us to keep something. If a child's data is in an organisation's workspace, we will tell the organisation, because it is the controller of that content.
 
-If you believe a HITLy account belongs to a child, tell us through the report route on our [support page](/support) — please put "Child safety" in the subject line — and we will act on every report, up to suspending or deleting the account.
-
 ## 13. Changes to this notice
 
 We will post changes here and update the effective date. If a change is material, we will tell account holders by email or in the app before it takes effect.
