@@ -51,6 +51,12 @@ Signed-in users manage email, password, authenticator-app MFA, and passkeys at *
 
 The WebAuthn relying-party ID and origin are the hostname and origin of `BETTER_AUTH_URL`. Optional `HITLY_WEBAUTHN_RP_NAME` is a display name only.
 
+### Sign in with a deep link
+
+Opening a protected page while signed out — for example a workspace inbox link like `/inbox?workspaceId=…` shared from email or chat — sends you to `/login?next=…`, and the page you asked for (query string included) is where you land after signing in. The return path survives every sign-in route: password, passkey, the MFA second step, social sign-in, sign-up (including the 13-or-over confirmation), and joining via an invite link.
+
+The return path is honoured only when it is a path **on your own HITLy deployment**. Anything else — an absolute URL, a protocol-relative `//host`, an encoded traversal, or a non-HTTP scheme such as `javascript:` — is dropped and you land on the default inbox instead. The same rule applies on the server to every provider callback destination, so a shared deep link can never send a signed-in user off-site.
+
 ## Database
 
 Local Compose runs **Postgres 16** (`postgres://USER:PASSWORD@localhost:5432/hitly`; `apps/app/.env.example` ships the local dev defaults). OSS does not enable row-level security or envelope encryption; those are Cloud overlay concerns.
