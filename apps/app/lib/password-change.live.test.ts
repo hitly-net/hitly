@@ -40,6 +40,7 @@ import { CHANGE_PASSWORD_LIMITED_LOG } from './change-password-limit'
 import { handlePasswordChange } from './password-change-route'
 import { createSendPasswordChangedNotification } from './password-change-emails'
 import { newId } from './ids'
+import { signUpEmail } from './test-signup-email';
 
 if (!db || !auth) throw new Error('DATABASE_URL and BETTER_AUTH_SECRET required for tests')
 const database = db
@@ -101,7 +102,7 @@ async function settle() {
 const trackedNotify = createSendPasswordChangedNotification(sendMail, { track: trackMail })
 
 async function createUser(address: string, password = PASSWORD) {
-  await authApi.signUpEmail({ body: { email: address, name: 'Alex', password } })
+  await signUpEmail(authApi, { body: { email: address, name: 'Alex', password, ageConfirmed: true } })
 }
 
 function cookieHeader(response: Response): string {

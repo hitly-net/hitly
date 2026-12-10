@@ -29,6 +29,7 @@ import {
   PASSKEY_USER_VERIFICATION,
   assertionHasUserVerification,
 } from './passkey'
+import { signUpEmail } from './test-signup-email';
 
 if (!db || !auth) throw new Error('DATABASE_URL and BETTER_AUTH_SECRET required for tests')
 const database = db
@@ -45,7 +46,7 @@ function email(local: string) {
 }
 
 async function createUser(address: string) {
-  await authApi.signUpEmail({ body: { email: address, name: 'Alex', password: PASSWORD } })
+  await signUpEmail(authApi, { body: { email: address, name: 'Alex', password: PASSWORD, ageConfirmed: true } })
 }
 
 async function userByEmail(address: string) {

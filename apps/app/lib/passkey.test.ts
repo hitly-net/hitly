@@ -62,6 +62,7 @@ import {
 } from './passkey-route'
 import { webAuthnRelyingParty } from './webauthn-rp'
 import { isEmailPasswordSignIn, isSignInHeld, sessionRoutePolicyFor } from './mfa-sign-in'
+import { signUpEmail } from './test-signup-email';
 
 if (!db || !auth) throw new Error('DATABASE_URL and BETTER_AUTH_SECRET required for tests')
 const database = db
@@ -100,7 +101,7 @@ function email(local: string) {
 }
 
 async function createUser(address: string, name = 'Alex') {
-  await authApi.signUpEmail({ body: { email: address, name, password: PASSWORD } })
+  await signUpEmail(authApi, { body: { email: address, name, password: PASSWORD, ageConfirmed: true } })
 }
 
 async function signInCookie(address: string, password = PASSWORD) {

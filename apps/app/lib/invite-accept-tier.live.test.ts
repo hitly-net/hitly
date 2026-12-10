@@ -91,7 +91,7 @@ function acceptRequest(token: string): Request {
 /** The REST accept route with stubbed auth edges: the session is this account. */
 function acceptAs(userId: string, email: string, token: string) {
   return handleInviteAccept(acceptRequest(token), {
-    getSessionUser: async () => ({ id: userId, email }),
+    getSessionUser: async () => ({ id: userId, email, ageConfirmedAt: new Date() }),
     findUserIdByEmail: async () => userId,
     signUp: async () => {
       throw new Error('not used: these tests accept while signed in')

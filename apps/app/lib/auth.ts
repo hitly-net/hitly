@@ -21,6 +21,7 @@ import { authLogger, handleAuthApiError } from './auth-logging'
 import { authRateLimitEnabled, createAuthRateLimitStorage } from './rate-limit'
 import { PASSKEY_USER_VERIFICATION } from './passkey'
 import { webAuthnRelyingParty } from './webauthn-rp'
+import { readCookieHeaderFromAuthContext, requireAgeConfirmation } from './age-confirmation'
 
 export { resolveAuthSecret } from './auth-secret'
 
@@ -48,15 +49,35 @@ function createAuth(database: NonNullable<typeof db>) {
     }),
     emailAndPassword: emailAndPasswordOptions(appUrl, sendMail),
     socialProviders,
+    user: {
+      additionalFields: {
+        // Server-written only: the time the person confirmed they are 13 or
+        // over (lib/age-confirmation.ts). `input: false` makes Better Auth
+        // reject any client-supplied value, so the timestamp can only come
+        // from the server clock in the user-create hook below.
+        ageConfirmedAt: { type: 'date', required: false, input: false },
+      },
+    },
     databaseHooks: {
       user: {
         create: {
-          before: async (user) => {
+          before: async (user, context) => {
+            // Age gate first (lib/age-confirmation.ts): a rejected attempt
+            // must create no user row and must not consume an invite token.
+            // Accepted signals: `ageConfirmed: true` in the request body
+            // (email/password and mobile sign-up) or a valid signed
+            // confirmation cookie (social sign-up, whose callback is a GET).
+            requireAgeConfirmation(
+              { body: context?.body, cookieHeader: readCookieHeaderFromAuthContext(context) },
+              resolveAuthSecret(),
+            )
             // Public signup, or a valid invite token for exactly this email,
             // validated and consumed here (lib/invites.ts). A pending invite
             // matched on email alone is not enough.
             await gateAccountCreation(user.email, isSignupEnabled())
-            return { data: user }
+            // Server clock only — the client can neither set nor forge this
+            // value (the additionalField is input: false).
+            return { data: { ...user, ageConfirmedAt: new Date() } }
           },
           after: async (user) => {
             await bootstrapUserWorkspaces({

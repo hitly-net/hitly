@@ -12,6 +12,7 @@ type Lookup =
       accountExists: boolean
       signedInEmail: string | null
       emailMatches: boolean | null
+      ageConfirmed: boolean | null
     }
   | { ok: false; error: string }
 
@@ -26,10 +27,14 @@ async function post(path: string, body: unknown) {
   return { response, data }
 }
 
+/** The affirmation copy Legal approved for #335. Checked by the person themselves; nothing else verifies age. */
+export const AGE_CONFIRM_LABEL = 'I confirm I am 13 or over.'
+
 export function InviteAccept({ token }: { token: string }) {
   const [lookup, setLookup] = useState<Lookup | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+  const [ageConfirmed, setAgeConfirmed] = useState(false)
 
   useEffect(() => {
     post('/api/v1/invites/lookup', { token })
@@ -37,7 +42,7 @@ export function InviteAccept({ token }: { token: string }) {
       .catch(() => setLookup({ ok: false, error: 'Could not reach HITLy. Check your connection and try again.' }))
   }, [token])
 
-  async function accept(extra: Record<string, string> = {}) {
+  async function accept(extra: Record<string, unknown> = {}) {
     setPending(true)
     setError(null)
     try {
@@ -57,7 +62,11 @@ export function InviteAccept({ token }: { token: string }) {
   function onCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
-    void accept({ name: String(form.get('name') ?? ''), password: String(form.get('password') ?? '') })
+    void accept({
+      name: String(form.get('name') ?? ''),
+      password: String(form.get('password') ?? ''),
+      ageConfirmed: true,
+    })
   }
 
   if (!lookup) return <p className="text-sm text-zinc-500">Checking your invite…</p>
@@ -72,6 +81,20 @@ export function InviteAccept({ token }: { token: string }) {
   const button =
     'h-10 w-full rounded-md bg-zinc-900 text-sm font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900'
   const input = 'h-10 rounded-md border border-zinc-200 px-3 text-sm dark:border-zinc-700 dark:bg-zinc-900'
+  // Existing accounts created before #335 confirm once, on their first
+  // acceptance; the server requires the affirmation and stamps the time.
+  const needsAgeConfirm = lookup.signedInEmail ? lookup.ageConfirmed === false : true
+  const ageGate = needsAgeConfirm ? (
+    <label className="flex items-start gap-2 text-sm text-zinc-700 dark:text-zinc-300">
+      <input
+        type="checkbox"
+        checked={ageConfirmed}
+        onChange={(event) => setAgeConfirmed(event.target.checked)}
+        className="mt-0.5 size-4"
+      />
+      <span>{AGE_CONFIRM_LABEL}</span>
+    </label>
+  ) : null
 
   if (lookup.signedInEmail) {
     if (!lookup.emailMatches) {
@@ -91,7 +114,13 @@ export function InviteAccept({ token }: { token: string }) {
     return (
       <div>
         {intro}
-        <button type="button" disabled={pending} className={button} onClick={() => void accept()}>
+        <div className="mb-4">{ageGate}</div>
+        <button
+          type="button"
+          disabled={pending || needsAgeConfirm && !ageConfirmed}
+          className={button}
+          onClick={() => void accept({ ageConfirmed: true })}
+        >
           Join {lookup.workspaceName}
         </button>
         {errorLine}
@@ -124,7 +153,8 @@ export function InviteAccept({ token }: { token: string }) {
           autoComplete="new-password"
           className={input}
         />
-        <button type="submit" disabled={pending} className={button}>
+        {ageGate}
+        <button type="submit" disabled={pending || !ageConfirmed} className={button}>
           Create account and join
         </button>
       </form>

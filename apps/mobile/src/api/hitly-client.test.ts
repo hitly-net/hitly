@@ -291,3 +291,26 @@ test('non-401 errors on an authenticated call do not fire onUnauthorized', async
   await assert.rejects(() => client.workspace(), { message: /nope/ })
   assert.equal(fired, 0, 'only 401 means the session is gone')
 })
+
+test('sign-up posts the 13-or-over confirmation with the credentials (#335)', async () => {
+  let captured: { url: string; body: Record<string, unknown> } | undefined
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    captured = { url: String(url), body: JSON.parse(String(init?.body)) }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ token: 'tok', user: { id: 'usr_1', email: 'ada@example.test' } }),
+    } as Response
+  }) as typeof fetch
+
+  const client = createHitlyClient({ baseUrl: 'http://localhost:3001' })
+  const data = await client.signUp('Ada', 'ada@example.test', 'correct-horse', true)
+  assert.equal(data.token, 'tok')
+  assert.equal(captured?.url, 'http://localhost:3001/api/auth/sign-up/email')
+  assert.deepEqual(captured?.body, {
+    name: 'Ada',
+    email: 'ada@example.test',
+    password: 'correct-horse',
+    ageConfirmed: true,
+  })
+})
