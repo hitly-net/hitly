@@ -12,7 +12,8 @@ yarn version-packages   # release time only: applies changesets, writes CHANGELO
 ```
 
 Two rules keep `yarn version-packages` from aborting at release time, and
-`yarn check:packages` (also run in CI) enforces both: a changeset must not mix a
+`yarn check:packages` (the first thing `yarn test` does, so it runs on every PR) enforces
+both: a changeset must not mix a
 published package with one changesets skips, and every non-published package must be in
 the `ignore` list.
 

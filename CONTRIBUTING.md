@@ -31,7 +31,9 @@ Agent skills: `.cursor/skills/hitly-coding`, `.cursor/skills/hitly-release`, `.c
 User-facing SDK changes: `yarn changeset` on the PR. Publishing is a `workflow_dispatch`
 on **SDK Release** (`.github/workflows/sdk-release.yml`), which versions, builds,
 smoke-tests the tarballs and publishes with npm provenance — see the release skill.
-`yarn check:packages` enforces the packaging rules in CI. To publish another package, add
+`yarn check:packages` enforces the packaging rules; it is the first thing `yarn test` does,
+so every PR fails on it, and the release workflow runs it again before anything reaches the
+registry. To publish another package, add
 it to `scripts/sdk-packages.mjs` and remove it from the `ignore` list in
 `.changeset/config.json`.
 
