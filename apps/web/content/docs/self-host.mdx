@@ -53,7 +53,7 @@ The WebAuthn relying-party ID and origin are the hostname and origin of `BETTER_
 
 ### Sign in with a deep link
 
-Opening a protected page while signed out — for example a workspace inbox link like `/inbox?workspaceId=…` shared from email or chat — sends you to `/login?next=…`, and the page you asked for (query string included) is where you land after signing in. The return path survives every sign-in route: password, passkey, the MFA second step, social sign-in, sign-up (including the 13-or-over confirmation), and joining via an invite link.
+Opening a protected page while signed out — for example a workspace inbox link like `/inbox?workspaceId=…` shared from email or chat — sends you to `/login?next=…`, and the page you asked for (query string included) is where you land after signing in. The return path survives every sign-in route: password, passkey, the MFA second step, social sign-in, and sign-up (including the 13-or-over confirmation). Joining via an invite link is the exception: after signing in and accepting the invite you land on the default inbox, not on a `next` path.
 
 The return path is honoured only when it is a path **on your own HITLy deployment**. Anything else — an absolute URL, a protocol-relative `//host`, an encoded traversal, or a non-HTTP scheme such as `javascript:` — is dropped and you land on the default inbox instead. The same rule applies on the server to every provider callback destination, so a shared deep link can never send a signed-in user off-site.
 
