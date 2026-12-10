@@ -16,12 +16,17 @@
  * - sole_owner_of_shared: transferOwnership[workspaceId] names an existing
  *   member (not the deleted user) who becomes the owner, or the workspace is
  *   deleted outright via deleteBlockedWorkspaces.
- * - A workspace this user owns that is on a live paid plan needs an explicit
- *   audited billing ruling too, whether it is transferred or deleted:
- *   billingEnded (the plan was ended) or billingTransferred (billing moved to
- *   the new owner). A boolean is accepted only when exactly one workspace is
- *   on a live paid plan; otherwise the ruling must name the workspace ids.
- * - active_subscription: cleared only by one of those billing rulings.
+ * - A workspace this user owns that is on a live paid plan is billing-gated:
+ *   a transferred workspace needs billingEnded (the plan was ended) or
+ *   billingTransferred (billing moved to the new owner); a deleted workspace
+ *   needs billingEnded — billingTransferred clears nothing there. A boolean
+ *   is accepted only when exactly one workspace is on a live paid plan;
+ *   otherwise the ruling must name the workspace ids.
+ * - A co-owned paid workspace (another owner remains) stays with the other
+ *   owners: the delete removes only this user's membership. It is not gated
+ *   by the billing rule and needs no resolution.
+ * - active_subscription on a workspace nobody else is a member of: cleared
+ *   only by billingEnded.
  * Every blocker must be covered or the run refuses, listing the blockers.
  *
  * The audit callback runs inside the transaction, so the mutation and the
@@ -238,8 +243,9 @@ export type DeletionResolutions = {
   billingEnded?: boolean | string[]
   /**
    * Explicit ruling that billing for the workspace was moved to the new
-   * owner (used with transferOwnership). Same boolean/list rules as
-   * billingEnded.
+   * owner. Valid only for a workspace whose ownership is being transferred
+   * in the same run — it clears nothing on a workspace being deleted. Same
+   * boolean/list rules as billingEnded.
    */
   billingTransferred?: boolean | string[]
 }
@@ -291,10 +297,10 @@ async function resolveBlockedWorkspaces(
     }
   }
 
-  // Every workspace this user owns that is on a live paid plan needs an
-  // explicit audited billing ruling, whether it is then transferred or
-  // deleted — a plain ownership transfer does not move the bill. The plan
-  // itself stays the only definition of "on a live paid plan".
+  // Every workspace this user owns that is on a live paid plan is billing-
+  // gated below — a plain ownership transfer does not move the bill, and a
+  // transfer ruling does not clear a delete. The plan itself stays the only
+  // definition of "on a live paid plan".
   const paidIds = new Set(inputs.filter((w) => hasActivePaidSubscriptionOwned(w)).map((w) => w.id))
   for (const key of ['billingEnded', 'billingTransferred'] as const) {
     const value = resolutions[key]
@@ -309,14 +315,13 @@ async function resolveBlockedWorkspaces(
   // A blanket boolean is only unambiguous when exactly one workspace is on
   // a live paid plan; with several, the ruling must name the ids it covers.
   const singlePaid = paidIds.size === 1
-  const billingCovers = (workspaceId: string): boolean => {
-    for (const key of ['billingEnded', 'billingTransferred'] as const) {
-      const value = resolutions[key]
-      if (value === true && singlePaid) return true
-      if (Array.isArray(value) && value.includes(workspaceId)) return true
-    }
-    return false
+  const rulingCovers = (key: 'billingEnded' | 'billingTransferred', workspaceId: string): boolean => {
+    const value = resolutions[key]
+    if (value === true) return singlePaid
+    return Array.isArray(value) && value.includes(workspaceId)
   }
+  const billingEndedCovers = (workspaceId: string) => rulingCovers('billingEnded', workspaceId)
+  const billingTransferredCovers = (workspaceId: string) => rulingCovers('billingTransferred', workspaceId)
 
   for (const blocked of plan.blockedWorkspaces) {
     if (blocked.reason === 'sole_owner_of_shared') {
@@ -335,27 +340,50 @@ async function resolveBlockedWorkspaces(
         }
         buckets.transfers.push({ workspaceId: blocked.id, newOwnerId })
         buckets.keptIds.push(blocked.id)
+        // The transfer moves the workspace but not the invoice: a live-paid
+        // transfer still needs its own billing ruling.
+        if (paidIds.has(blocked.id) && !billingEndedCovers(blocked.id) && !billingTransferredCovers(blocked.id)) {
+          return { ok: false, kind: 'blocked' }
+        }
       } else if (coversBlockedWorkspace(resolutions, blocked.id)) {
         buckets.deletableIds.push(blocked.id)
+        // A deleted workspace's bill must be explicitly ended; a transfer
+        // ruling clears nothing here, so the run comes back blocked.
+        if (paidIds.has(blocked.id) && !billingEndedCovers(blocked.id)) {
+          return { ok: false, kind: 'blocked' }
+        }
       } else {
-        return { ok: false, kind: 'blocked' }
-      }
-      // A transferred or deleted shared workspace on a live paid plan still
-      // needs its own billing ruling.
-      if (paidIds.has(blocked.id) && !billingCovers(blocked.id)) {
         return { ok: false, kind: 'blocked' }
       }
       continue
     }
 
-    // active_subscription: only an explicit billing ruling clears it.
-    if (billingCovers(blocked.id)) {
-      const input = inputById.get(blocked.id)
-      if (input && input.memberCount <= 1) buckets.deletableIds.push(blocked.id)
-      else buckets.keptIds.push(blocked.id)
+    // active_subscription, co-owned: another owner remains, so the workspace
+    // and its plan stay with them — the delete removes only this user's
+    // membership. It is not billing-gated and needs no resolution; a ruling
+    // spent on it is a mistake in the request, refused rather than ignored.
+    const input = inputById.get(blocked.id)
+    if (input && input.memberCount > 1) {
+      if (transferTargets[blocked.id] !== undefined) {
+        return { ok: false, kind: 'invalid_resolution', message: `transferOwnership names "${blocked.id}", a workspace its other owners keep` }
+      }
+      if (Array.isArray(resolutions.deleteBlockedWorkspaces) && resolutions.deleteBlockedWorkspaces.includes(blocked.id)) {
+        return { ok: false, kind: 'invalid_resolution', message: `deleteBlockedWorkspaces names "${blocked.id}", a workspace its other owners keep` }
+      }
+      if (billingTransferredCovers(blocked.id)) {
+        return { ok: false, kind: 'invalid_resolution', message: `billingTransferred names "${blocked.id}", which is not being transferred` }
+      }
+      buckets.keptIds.push(blocked.id)
       continue
     }
-    return { ok: false, kind: 'blocked' }
+
+    // active_subscription, nobody else is a member: the workspace goes with
+    // the account, but only under an explicit billing-ended ruling.
+    if (transferTargets[blocked.id] !== undefined) {
+      return { ok: false, kind: 'invalid_resolution', message: `transferOwnership names "${blocked.id}", which has no other member to hand it to` }
+    }
+    if (billingEndedCovers(blocked.id)) buckets.deletableIds.push(blocked.id)
+    else return { ok: false, kind: 'blocked' }
   }
   return { ok: true, ...buckets }
 }
@@ -587,7 +615,9 @@ export async function deleteUserByIdForOps(
     now: deps.now,
     log,
     ipAddress: deps.ipAddress,
-    resolutions: deps.resolutions,
+    // The ops path always runs in the resolutions world: a co-owned paid
+    // workspace needs no ruling to stay with its other owners.
+    resolutions: deps.resolutions ?? {},
     audit: async (tx) => {
       await audit(tx, {
         actorUserId: deps.actorUserId,

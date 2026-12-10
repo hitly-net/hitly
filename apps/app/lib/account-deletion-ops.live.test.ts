@@ -585,4 +585,86 @@ describe('deleteUserByIdForOps paid-plan rulings', () => {
     assert.equal(result.error, 'invalid_resolution')
     assert.ok(await userRow(target.id))
   })
+
+  /** Target owns a paid workspace together with another owner. */
+  async function coOwnedPaid(label: string) {
+    const target = await makeUser(label)
+    const other = await makeUser(`${label}-other`)
+    const workspaceId = await makeWorkspace(target.id, `Paid-co-${label}`, PAID)
+    await addMember(workspaceId, other.id, 'owner')
+    return { target, other, workspaceId }
+  }
+
+  it('a co-owned paid workspace stays with its other owners, ungated by billing (B9)', async () => {
+    const { target, other, workspaceId } = await coOwnedPaid('bill-coown')
+
+    const entries: UserOpsAuditEntry[] = []
+    const result = await opsDelete(target.id, { auditEntries: entries })
+    assert.equal(result.ok, true, JSON.stringify(result))
+    assert.equal(await userRow(target.id), null, 'the user is gone')
+
+    const wsLeft = await database.select().from(workspaces).where(eq(workspaces.id, workspaceId))
+    assert.equal(wsLeft.length, 1)
+    assert.equal(wsLeft[0]?.plan, 'pro', 'the workspace keeps its paid plan')
+    assert.equal(wsLeft[0]?.stripeSubscriptionId, PAID.stripeSubscriptionId, 'the subscription is untouched')
+    const otherLeft = await database
+      .select()
+      .from(memberships)
+      .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, other.id)))
+    assert.equal(otherLeft[0]?.role, 'owner', 'the other owner remains')
+    const targetLeft = await database
+      .select()
+      .from(memberships)
+      .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, target.id)))
+    assert.equal(targetLeft.length, 0, 'only the deleted user’s membership is gone')
+    assert.equal(entries.length, 1)
+  })
+
+  it('billingTransferred never clears a delete: solo and shared paid stay blocked (B10)', async () => {
+    const solo = await makeUser('bill-xfer-only-solo')
+    await makeWorkspace(solo.id, 'Paid-solo-xferonly', PAID)
+
+    const entries: UserOpsAuditEntry[] = []
+    const soloAttempt = await opsDelete(solo.id, { resolutions: { billingTransferred: true }, auditEntries: entries })
+    assert.equal(soloAttempt.ok, false)
+    if (soloAttempt.ok) return
+    assert.equal(soloAttempt.error, 'blocked', 'a transfer ruling on a deleted workspace clears nothing')
+    assert.ok(await userRow(solo.id))
+
+    const shared = await paidShared('bill-xfer-only-shared')
+    const sharedAttempt = await opsDelete(shared.target.id, {
+      resolutions: { deleteBlockedWorkspaces: true, billingTransferred: true },
+      auditEntries: entries,
+    })
+    assert.equal(sharedAttempt.ok, false)
+    if (sharedAttempt.ok) return
+    assert.equal(sharedAttempt.error, 'blocked')
+    assert.ok(await userRow(shared.target.id))
+
+    assert.equal(entries.length, 0, 'blocked attempts write no audit row')
+  })
+
+  it('billingTransferred naming a workspace that is not being transferred is an invalid resolution (B11)', async () => {
+    const { target, other, workspaceId } = await coOwnedPaid('bill-xfer-misnamed')
+
+    const entries: UserOpsAuditEntry[] = []
+    const result = await opsDelete(target.id, {
+      resolutions: { billingTransferred: [workspaceId] },
+      auditEntries: entries,
+    })
+    assert.equal(result.ok, false)
+    if (result.ok) return
+    assert.equal(result.error, 'invalid_resolution', 'its other owners keep it — nothing is being transferred')
+
+    assert.ok(await userRow(target.id), 'nothing changed')
+    const wsLeft = await database.select().from(workspaces).where(eq(workspaces.id, workspaceId))
+    assert.equal(wsLeft[0]?.plan, 'pro')
+    assert.equal(wsLeft[0]?.stripeSubscriptionId, PAID.stripeSubscriptionId)
+    const otherLeft = await database
+      .select()
+      .from(memberships)
+      .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, other.id)))
+    assert.equal(otherLeft[0]?.role, 'owner')
+    assert.equal(entries.length, 0)
+  })
 })
