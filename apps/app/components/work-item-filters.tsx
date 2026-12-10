@@ -22,12 +22,14 @@ const SCOPE_LABELS: Record<InboxScope, string> = {
 export function WorkItemFilters({
   storageKey,
   basePath,
+  workspaceId,
   scope,
   q,
   projectId,
 }: {
   storageKey: string
   basePath: string
+  workspaceId?: string
   scope: InboxScope
   q: string
   projectId?: string
@@ -43,8 +45,8 @@ export function WorkItemFilters({
     }
     const stored = readListFilters(storageKey)
     if (!stored || isDefaultListFilters(stored)) return
-    router.replace(listFiltersHref(basePath, stored))
-  }, [basePath, projectId, q, router, scope, searchParams, storageKey])
+    router.replace(listFiltersHref(basePath, stored, workspaceId))
+  }, [basePath, projectId, q, router, scope, searchParams, storageKey, workspaceId])
 
   const current = parseListFilters({ scope, q, projectId })
 
@@ -56,7 +58,7 @@ export function WorkItemFilters({
           return (
             <Link
               key={value}
-              href={listFiltersHref(basePath, { ...current, scope: value })}
+              href={listFiltersHref(basePath, { ...current, scope: value }, workspaceId)}
               className={
                 active
                   ? 'border-b-2 border-zinc-900 pb-2 font-medium dark:border-zinc-100'
@@ -70,6 +72,7 @@ export function WorkItemFilters({
       </nav>
       <form method="get" action={basePath} className="mt-4 flex max-w-xl flex-wrap gap-2">
         <input type="hidden" name="scope" value={scope} />
+        {workspaceId !== undefined ? <input type="hidden" name="workspaceId" value={workspaceId} /> : null}
         {projectId ? <input type="hidden" name="projectId" value={projectId} /> : null}
         <input
           name="q"
@@ -85,7 +88,7 @@ export function WorkItemFilters({
         </button>
         {q ? (
           <Link
-            href={listFiltersHref(basePath, { ...current, q: '' })}
+            href={listFiltersHref(basePath, { ...current, q: '' }, workspaceId)}
             className="inline-flex h-10 items-center text-sm underline"
           >
             Clear
