@@ -16,7 +16,8 @@ yarn dev:mastra  # http://localhost:4111 Mastra Studio demo
 
 - `apps/web` — marketing and docs (`hitly.role: app`)
 - `apps/app` — Next.js server, self-hosted and Cloud (`hitly.role: app`)
-- `packages/core` and `packages/plugin-*` — public SDKs (`hitly.role: sdk`); future npm packages
+- `packages/core` and `packages/plugin-*` — public SDKs (`hitly.role: sdk`); the six in
+  `scripts/sdk-packages.mjs` are npm packages, the rest stay private
 - `packages/db`, `packages/ui` — server/internal (`hitly.role: internal`); never published
 - `packages/cloud` — OSS Cloud stub (`hitly.role: edition-stub`); never published
 - `examples/*` — samples (`hitly.role: example`)
@@ -27,7 +28,12 @@ Agent skills: `.cursor/skills/hitly-coding`, `.cursor/skills/hitly-release`, `.c
 
 ## Versioning
 
-User-facing SDK changes: `yarn changeset` on the PR. Do not publish to npm until SDK packages have a `dist/` build (see the release skill).
+User-facing SDK changes: `yarn changeset` on the PR. Publishing is a `workflow_dispatch`
+on **SDK Release** (`.github/workflows/sdk-release.yml`), which versions, builds,
+smoke-tests the tarballs and publishes with npm provenance — see the release skill.
+`yarn check:packages` enforces the packaging rules in CI. To publish another package, add
+it to `scripts/sdk-packages.mjs` and remove it from the `ignore` list in
+`.changeset/config.json`.
 
 ## Checks
 

@@ -13,8 +13,10 @@ check:release` checks all of them, requires a `## v<version>` section in
 [`CHANGELOG.md`](../CHANGELOG.md), and refuses a tag that disagrees with the code.
 Run it first; the test suite runs it too, so a version that drifted fails CI.
 
-SDK packages (`@hitly/core`, `@hitly/plugin-*`) are versioned separately by
-Changesets and are not part of this runbook — see the `hitly-release` skill.
+SDK packages (`@hitly/core` and the `@hitly/plugin-*` adapters) are published to npm on
+their own schedule: Changesets versions them, and the **SDK Release** workflow
+(`.github/workflows/sdk-release.yml`) builds, smoke-tests and publishes them with npm
+provenance. They are not part of this runbook — see the `hitly-release` skill.
 
 ## 1. Land the version bump
 
