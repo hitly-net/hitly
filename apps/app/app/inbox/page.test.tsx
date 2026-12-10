@@ -43,9 +43,10 @@ mock.module(new URL('../../components/work-item-list.tsx', import.meta.url).href
   namedExports: { WorkItemList: () => <div>Items</div> },
 })
 
-const { default: InboxPage } = await import('./page')
-const page = (workspaceId?: string | string[]) =>
-  InboxPage({ searchParams: Promise.resolve({ workspaceId, scope: 'open', q: 'test', projectId: 'prj_1' }) })
+async function page(workspaceId?: string | string[]) {
+  const { default: InboxPage } = await import('./page')
+  return InboxPage({ searchParams: Promise.resolve({ workspaceId, scope: 'open', q: 'test', projectId: 'prj_1' }) })
+}
 
 test('current and unscoped inboxes query only the active membership', async () => {
   assert.match(renderToStaticMarkup(await page('ws_personal')), /data-workspace="ws_personal"/)
