@@ -46,6 +46,11 @@ export const users = pgTable('users', {
   email: varchar('email', { length: 255 }).notNull().unique(),
   emailVerified: boolean('email_verified').notNull().default(false),
   image: text('image'),
+  // Ops/admin suspension (issue #336). A user with suspendedAt set cannot sign
+  // in by any method and their existing sessions are revoked at suspend time;
+  // suspensionReason keeps the policy code (see lib/user-suspension.ts).
+  suspendedAt: timestamp('suspended_at', { precision: 3, withTimezone: true }),
+  suspensionReason: varchar('suspension_reason', { length: 64 }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 })
