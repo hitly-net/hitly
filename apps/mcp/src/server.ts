@@ -37,6 +37,14 @@ export interface ServerDeps {
 export const MCP_DOCS_URL = 'https://hitly.net/docs/mcp'
 
 /**
+ * OpenAI Apps directory domain-verification route. OpenAI shows a token when
+ * the connector is submitted and requires it back, verbatim, from a plain-text
+ * GET here on the MCP origin — unauthenticated, without a redirect, and with
+ * nothing else in the body. Served from HITLY_OPENAI_APPS_CHALLENGE_TOKEN.
+ */
+export const OPENAI_APPS_CHALLENGE_PATH = '/.well-known/openai-apps-challenge'
+
+/**
  * True when this looks like a person typing the URL into a browser rather than an
  * MCP client: GET, Accept wants HTML, no credentials, and not an SSE stream request
  * (MCP clients may send `text/event-stream` together with `text/html`).
@@ -90,6 +98,20 @@ export const MCP_SECURITY_HEADERS: Readonly<Record<string, string>> = {
 function sendJson(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers })
   res.end(JSON.stringify(body))
+}
+
+/**
+ * Plain-text sibling of sendJson, for a body the caller must receive byte for
+ * byte: no JSON encoding, no trailing newline.
+ */
+function sendText(res: ServerResponse, status: number, body: string, headers: Record<string, string> = {}) {
+  res.writeHead(status, {
+    'content-type': 'text/plain; charset=utf-8',
+    'content-length': Buffer.byteLength(body),
+    'cache-control': 'no-store',
+    ...headers,
+  })
+  res.end(body)
 }
 
 function jsonRpcError(res: ServerResponse, status: number, code: number, message: string, headers: Record<string, string> = {}) {
@@ -198,6 +220,18 @@ export function createMcpHttpServer(config: McpConfig, deps: ServerDeps = {}): S
           return
         }
         sendJson(res, 200, metadata, { 'www-authenticate': bearerChallenge(config) })
+        return
+      }
+      if (url.pathname === OPENAI_APPS_CHALLENGE_PATH && req.method === 'GET') {
+        // OpenAI directory domain verification. Public like the metadata and
+        // brand routes (unauthenticated, outside the rate limiter), and never
+        // logged beyond the status line: the body IS the credential. Any other
+        // method, and an unconfigured deployment, fall through to the 404 below.
+        if (!config.openaiAppsChallengeToken) {
+          sendJson(res, 404, { error: 'Not found' })
+          return
+        }
+        sendText(res, 200, config.openaiAppsChallengeToken)
         return
       }
       if (req.method === 'GET') {

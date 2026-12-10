@@ -45,6 +45,16 @@ describe('WorkspaceInviteForm gate-blocked send', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
     await waitFor(() => assert.equal(screen.queryByTestId('verify-email-required'), null))
   })
+
+  it('reminds the inviter of the under-18 responsibility (#335)', () => {
+    render(<WorkspaceInviteForm invite={async () => undefined} />)
+    assert.equal(
+      screen.getByText(
+        'You decide who you invite. If you invite anyone under 18, you are responsible for knowing the legal effect of their approvals and for any parental authorisation the law requires.',
+      ).tagName,
+      'P',
+    )
+  })
 })
 
 describe('ResendInviteButton gate-blocked resend', () => {

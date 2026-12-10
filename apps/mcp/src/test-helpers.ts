@@ -101,14 +101,27 @@ export interface Harness {
   client(key?: string | null): Promise<Client>
 }
 
-export async function startHarness(opts: { env?: Record<string, string>; host?: FakeHost; deps?: ServerDeps } = {}): Promise<Harness> {
+export async function startHarness(opts: {
+  env?: Record<string, string>
+  host?: FakeHost
+  deps?: ServerDeps
+  /**
+   * MCP-side clock (ToolContext.now). Defaults to FIXED_NOW so unit tests are
+   * deterministic. A test that builds request deadlines from the real clock
+   * (e.g. `new Date(Date.now() + 4h)`) and sends them through MCP MUST pass
+   * `now: () => Date.now()`: resolveDeadline validates deadlines against this
+   * clock while host-side expiry runs against the real one, and the 30-day cap
+   * rejects everything once the two clocks drift apart (issue #342 time bomb).
+   */
+  now?: () => number
+} = {}): Promise<Harness> {
   const config = loadConfig({ HITLY_MCP_PORT: '0', HITLY_API_URL: 'https://hitly.example', ...opts.env })
   const host = opts.host ?? new FakeHost()
   const logs: string[] = []
   const server = createMcpHttpServer(config, {
     logger: createLogger((line) => logs.push(line)),
     hostFor: (key) => host.clientFor(key),
-    now: () => FIXED_NOW,
+    now: opts.now ?? (() => FIXED_NOW),
     ...opts.deps,
   })
   await new Promise<void>((resolve) => server.listen(config.port, '127.0.0.1', resolve))

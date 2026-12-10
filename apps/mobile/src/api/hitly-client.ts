@@ -98,10 +98,10 @@ export function createHitlyClient(options: ClientOptions) {
       })
       return data
     },
-    async signUp(name: string, email: string, password: string) {
+    async signUp(name: string, email: string, password: string, ageConfirmed: boolean) {
       const data = await request<{ token: string; user: SessionUser }>('/api/auth/sign-up/email', {
         method: 'POST',
-        body: JSON.stringify({ name, email, password }),
+        body: JSON.stringify({ name, email, password, ageConfirmed }),
       })
       return data
     },

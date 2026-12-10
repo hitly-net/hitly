@@ -75,6 +75,20 @@ test('the terms doc anchors section 6 as #6-billing-terms', () => {
   assert.ok(html.includes('Billing Terms'))
 })
 
+// issue #333 (Part A): the consumer section and the young-people section must
+// render with the anchors that other clauses and support links point at.
+test('the terms doc anchors new section 14 as #14-consumers-in-the-uk (#333)', () => {
+  const html = renderToStaticMarkup(React.createElement(LegalDoc, { file: 'terms' }))
+  assert.match(html, /<h2 id="14-consumers-in-the-uk"/)
+  assert.ok(html.includes('Consumers in the UK'))
+})
+
+test('the privacy notice anchors section 12 as #12-young-people-and-children (#333)', () => {
+  const html = renderToStaticMarkup(React.createElement(LegalDoc, { file: 'privacy' }))
+  assert.match(html, /<h2 id="12-young-people-and-children"/)
+  assert.ok(html.includes('Young people and children'))
+})
+
 test('the legal notice page ships the approved VAT number', () => {
   const html = renderToStaticMarkup(React.createElement(LegalDoc, { file: 'legal-notice' }))
   assert.ok(html.includes('VAT number: GB 420056447'))

@@ -18,7 +18,7 @@ Route groups (from the route tree):
 | --- | --- |
 | Approvals | `POST/GET /approvals`, `GET /approvals/by-run-id`, `GET /approvals/{id}`, `POST /approvals/{id}/decide`, `/cancel`, `/retry-resume`, `/presented`, `/opens`, `/original-request` |
 | Inbox | `GET /inbox`, `GET /inbox/summary` |
-| Projects | `GET /projects` (list), `GET /projects/{id}`, `GET/PATCH /projects/{id}/config`, `POST /projects/{id}/test-evidence-sink`. Project create/update and API-key management are server actions (`createProject`, `updateProjectConfig`, `createProjectApiKey`, ... in `apps/app/actions/projects.ts`), not REST routes. |
+| Projects | `GET/POST /projects` (list/create), `GET /projects/{id}`, `GET/PATCH /projects/{id}/config`, `POST /projects/{id}/api-keys` (create), `POST /projects/{id}/test-evidence-sink`. Creation shares the web actions' helpers; other API-key management remains in the web app. |
 | Push | `POST/DELETE /push-tokens`, `POST/DELETE /devices` |
 | Team/invites | `GET/PATCH /workspace`, `POST /invites/lookup`, `POST /invites/accept` |
 | Workspaces | `GET /workspaces`, `POST /workspaces/current` |
@@ -108,7 +108,7 @@ While `HITLY_REQUIRE_VERIFIED_EMAIL` is on, creating projects or project API
 keys with an unverified address is refused server-side inside the shared
 create helpers (`apps/app/lib/project-create.ts`) that back every create
 path - web server actions today, and any REST `/api/v1` or MCP create path
-that uses them (the API does not yet expose project/key creation directly;
+that uses them (including the REST project/key creation routes;
 when it does it must go through those helpers, enforced by a source-scan
 test). Key regeneration is gated identically through
 `rotateProjectApiKeyRecord` in the same file (the API does not expose a

@@ -8,6 +8,7 @@ import { db } from './db'
 import { newId } from './ids'
 import { DATA_REQUEST_TYPE, SUPPORT_REQUEST_OPEN, gdprResponseDeadline, handleDataRequest } from './data-request'
 import { POST as dataRequestRoutePOST } from '../app/api/session/data-request/route'
+import { signUpEmail } from './test-signup-email';
 
 /**
  * LIVE end-to-end "Request my data" test against real Postgres (same harness
@@ -36,7 +37,7 @@ const extraUserIds: string[] = []
 
 async function signUpReal(label: string): Promise<{ id: string; cookie: string }> {
   const email = `${label}-${run}@datareq-live.example.com`
-  await authApi.signUpEmail({ body: { email, password: PASSWORD, name: `User ${label}` } })
+  await signUpEmail(authApi, { body: { email, password: PASSWORD, name: `User ${label}`, ageConfirmed: true } })
   const { headers } = await authApi.signInEmail({ body: { email, password: PASSWORD }, returnHeaders: true })
   const cookie = headers
     .getSetCookie()

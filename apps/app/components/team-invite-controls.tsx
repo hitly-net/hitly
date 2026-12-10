@@ -63,6 +63,12 @@ export function WorkspaceInviteForm({
           Invite
         </button>
       </form>
+      {/* Legal review 8 Dec 2026: the inviter, not HITLy, carries the under-18
+          responsibility — an invitee self-certifies 13+ only at acceptance. */}
+      <p className="mt-2 text-xs leading-5 text-zinc-500 dark:text-zinc-400">
+        You decide who you invite. If you invite anyone under 18, you are responsible for knowing the
+        legal effect of their approvals and for any parental authorisation the law requires.
+      </p>
       {gateBlocked ? (
         <div className="mt-2">
           <VerifyEmailRequiredNotice />

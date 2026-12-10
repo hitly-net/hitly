@@ -46,8 +46,12 @@ export const users = pgTable('users', {
   email: varchar('email', { length: 255 }).notNull().unique(),
   emailVerified: boolean('email_verified').notNull().default(false),
   image: text('image'),
-  // Ops/admin suspension (issue #336). A user with suspendedAt set cannot sign
-  // in by any method and their existing sessions are revoked at suspend time;
+  // Server-recorded time of the "I confirm I am 13 or over." self-certification
+  // (see hitly-net/hitly#335). Only ever written by the server at sign-up or
+  // invite acceptance; never trusted from clients.
+  ageConfirmedAt: timestamp('age_confirmed_at', { withTimezone: true }),
+  // Ops/admin suspension. A user with suspendedAt set cannot sign in by any
+  // method and their existing sessions are revoked at suspend time;
   // suspensionReason keeps the policy code (see lib/user-suspension.ts).
   suspendedAt: timestamp('suspended_at', { precision: 3, withTimezone: true }),
   suspensionReason: varchar('suspension_reason', { length: 64 }),

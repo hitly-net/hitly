@@ -58,7 +58,7 @@ type SessionContextValue = {
   chooseHosted: (url: string) => Promise<void>
   /** Sign in on the selected instance and add (or refresh) that account. Other accounts are untouched. */
   signIn: (email: string, password: string) => Promise<void>
-  signUp: (name: string, email: string, password: string) => Promise<void>
+  signUp: (name: string, email: string, password: string, ageConfirmed: boolean) => Promise<void>
   /** Sign the active account out; other accounts stay signed in. */
   signOut: () => Promise<void>
   switchAccount: (id: string) => Promise<void>
@@ -274,10 +274,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   )
 
   const signUp = useCallback(
-    async (name: string, email: string, password: string) => {
+    async (name: string, email: string, password: string, ageConfirmed: boolean) => {
       if (!instance) throw new Error('Choose Cloud or a hosted URL first')
       const api = createHitlyClient({ baseUrl: instance.baseUrl })
-      const data = await api.signUp(name, email, password)
+      const data = await api.signUp(name, email, password, ageConfirmed)
       const account: StoredAccount = { id: '', instance, user: data.user, token: data.token, workspaceId: null }
       await applySession(addAccountToSession(sessionRef.current, account))
       setWorkspaces([])

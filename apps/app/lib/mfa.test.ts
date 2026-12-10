@@ -70,6 +70,7 @@ import {
 } from './mfa-sign-in'
 import { fromBase32, hashRecoveryCode, resolveMfaEncryptionKey, totpCode } from './mfa-crypto'
 import { MFA_VERIFY_FAILURE_LIMIT } from './mfa-limit'
+import { signUpEmail } from './test-signup-email';
 
 if (!db || !auth) throw new Error('DATABASE_URL and BETTER_AUTH_SECRET required for tests')
 const database = db
@@ -115,7 +116,7 @@ function email(local: string) {
 }
 
 async function createUser(address: string, name = 'Alex') {
-  await authApi.signUpEmail({ body: { email: address, name, password: PASSWORD } })
+  await signUpEmail(authApi, { body: { email: address, name, password: PASSWORD, ageConfirmed: true } })
 }
 
 async function signInCookie(address: string, password = PASSWORD) {

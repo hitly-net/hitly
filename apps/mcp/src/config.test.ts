@@ -62,6 +62,16 @@ test('HSTS defaults to 5 minutes; HITLY_MCP_HSTS disables or overrides it verbat
   assert.equal(loadConfig({ HITLY_MCP_HSTS: '  max-age=63072000; preload  ' }).hsts, 'max-age=63072000; preload')
 })
 
+test('the OpenAI Apps challenge token is trimmed; blank counts as unset', () => {
+  assert.equal(loadConfig({}).openaiAppsChallengeToken, undefined)
+  for (const blank of ['', '   ']) {
+    assert.equal(loadConfig({ HITLY_OPENAI_APPS_CHALLENGE_TOKEN: blank }).openaiAppsChallengeToken, undefined, JSON.stringify(blank))
+  }
+  // A pasted-from-the-portal value keeps its characters and loses its padding:
+  // the served body must equal the portal's token byte for byte.
+  assert.equal(loadConfig({ HITLY_OPENAI_APPS_CHALLENGE_TOKEN: '  tok_abc-123\n' }).openaiAppsChallengeToken, 'tok_abc-123')
+})
+
 test('server listens on the configured port', async () => {
   // Pick a free port, then start the real server on exactly that port from env.
   const probe = createMcpHttpServer(loadConfig({ HITLY_MCP_PORT: '0' }), { logger: createLogger(() => undefined) })

@@ -72,14 +72,20 @@ const PLACEHOLDER = /^\[[A-Z][A-Z0-9 ]*\]$/
  * Publish-time values. Legal ships the texts with [VERSION] and
  * [EFFECTIVE DATE] as authoring placeholders; Ops sets the real values at
  * deploy time via the LEGAL_VERSION and LEGAL_EFFECTIVE_DATE environment
- * variables (set them at build and run time). When a variable is unset, the
- * corresponding line renders nothing — the raw bracket text is never
- * published. Dynamic key access keeps bundlers from inlining the value at
- * build time.
+ * variables (set them at build and run time). Each document can also be
+ * overridden on its own with a per-document variable named after its file:
+ * LEGAL_PRIVACY_VERSION, LEGAL_TERMS_EFFECTIVE_DATE, LEGAL_AUP_VERSION, and
+ * so on (file name uppercased, dashes as underscores). Resolution order per
+ * field: per-document variable, then the global variable, then the
+ * frontmatter. When every candidate is unset, the corresponding line renders
+ * nothing — the raw bracket text is never published. Dynamic key access
+ * keeps bundlers from inlining the value at build time.
  */
-function publishTimeValue(envName: string, frontmatterValue: string | null): string | null {
-  const fromEnv = process.env[envName]?.trim()
-  if (fromEnv && !PLACEHOLDER.test(fromEnv)) return fromEnv
+function publishTimeValue(envNames: string[], frontmatterValue: string | null): string | null {
+  for (const envName of envNames) {
+    const fromEnv = process.env[envName]?.trim()
+    if (fromEnv && !PLACEHOLDER.test(fromEnv)) return fromEnv
+  }
   return frontmatterValue
 }
 
@@ -118,10 +124,11 @@ export function loadLegalDoc(file: LegalDocFile): LegalDoc {
   const path = join(process.cwd(), 'content', 'legal', `${file}.md`)
   const raw = readFileSync(path, 'utf8')
   const { meta, body } = parseFrontmatter(raw)
+  const envPrefix = `LEGAL_${file.toUpperCase().replace(/-/g, '_')}`
   return {
     ...meta,
-    version: publishTimeValue('LEGAL_VERSION', meta.version),
-    effective: publishTimeValue('LEGAL_EFFECTIVE_DATE', meta.effective),
+    version: publishTimeValue([`${envPrefix}_VERSION`, 'LEGAL_VERSION'], meta.version),
+    effective: publishTimeValue([`${envPrefix}_EFFECTIVE_DATE`, 'LEGAL_EFFECTIVE_DATE'], meta.effective),
     body: stripPlaceholderLines(body),
   }
 }

@@ -1,5 +1,5 @@
 {
-  "id": "1bb98a25-c49b-4941-b6bb-494f743ce0ef",
+  "id": "cd0c1cd2-96c9-43a2-8afc-042b59bb4bc3",
   "prevId": "22cb3199-61f4-4ecc-893e-41f0636f0a1a",
   "version": "7",
   "dialect": "postgresql",
@@ -3240,15 +3240,9 @@
           "primaryKey": false,
           "notNull": false
         },
-        "suspended_at": {
-          "name": "suspended_at",
-          "type": "timestamp (3) with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "suspension_reason": {
-          "name": "suspension_reason",
-          "type": "varchar(64)",
+        "age_confirmed_at": {
+          "name": "age_confirmed_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
