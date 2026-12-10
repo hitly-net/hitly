@@ -80,19 +80,19 @@ export default function SupportPage() {
             Report an account belonging to a child
           </h2>
           <p className="mt-3 leading-7 text-zinc-600 dark:text-zinc-400">
-            HITLy is for business users aged 18 or over (see{' '}
+            HITLy is a business product and is not for children (see{' '}
             <Link href="/privacy#12-children" className={linkClass}>
               section 12 of the privacy notice
             </Link>
-            ). If you believe a HITLy account belongs to a child, tell us and we will act on the
-            report, up to suspending or deleting the account.
+            ). If you believe a HITLy account belongs to a child under 13, report it to our privacy
+            contact.
           </p>
           <p className="mt-3 leading-7 text-zinc-600 dark:text-zinc-400">
             Write to{' '}
-            <a href={`mailto:${SUPPORT_EMAIL}?subject=Child%20safety`} className={linkClass}>
+            <a href={`mailto:${SUPPORT_EMAIL}?subject=Privacy`} className={linkClass}>
               {SUPPORT_EMAIL}
             </a>{' '}
-            with <strong className="text-zinc-900 dark:text-zinc-50">“Child safety”</strong> in the
+            with <strong className="text-zinc-900 dark:text-zinc-50">“Privacy”</strong> in the
             subject line and include:
           </p>
           <ul className="mt-3 list-disc space-y-2 pl-5 leading-7 text-zinc-600 dark:text-zinc-400">
@@ -110,9 +110,8 @@ export default function SupportPage() {
             </li>
           </ul>
           <p className="mt-3 rounded-md border border-zinc-200 bg-zinc-50 px-4 py-3 leading-7 text-zinc-700 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300">
-            Reports are read by the HITLy privacy contact. Reports about an account on a self-run
-            (open-source) HITLy install should go to that install’s own operator instead — we do
-            not administer self-hosted deployments.
+            Reports about an account on a self-run (open-source) HITLy install should go to that
+            install’s own operator instead — we do not administer self-hosted deployments.
           </p>
         </section>
 

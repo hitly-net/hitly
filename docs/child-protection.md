@@ -1,26 +1,36 @@
 # Child accounts: suspend or delete by id (ops runbook)
 
-HITLy is for business users aged 18 or over (privacy notice §12). When someone
-reports that an account belongs to a child, staff suspend or delete it by user
-id. This page is the full contract: how a report arrives, who may act, the
-endpoint and command shapes, and what each action guarantees.
+HITLy is a business product and is not for children (privacy notice §12).
+When someone reports that an account belongs to a child, staff suspend or
+delete it by user id. This page is the full contract: how a report arrives,
+who may act, the endpoint and command shapes, and what each action
+guarantees.
 
 ## How a report arrives
 
 The public [support page](../apps/web/app/support/page.tsx) (`/support`) carries a
 **"Report an account belonging to a child"** section: reporters email
-support@hitly.net with "Child safety" in the subject and any identifiers they
+support@hitly.net with "Privacy" in the subject and any identifiers they
 have (account id or email, workspace name or URL, what they observed). The
 privacy notice §12 links back to that route. Reports about a self-run
 (open-source) install go to that install's own operator — we do not administer
 self-hosted deployments.
 
+## Handling the report itself
+
+- **Acknowledge every report** to the reporter when it arrives.
+- **Never share the reporter's identity** with the account owner or with any
+  organisation involved — not in the suspension notice, not in a support
+  reply, not on request.
+- **Keep the report only as long as the case needs it**, then delete it
+  along with the account data. There is no fixed retention period; the
+  test is the case, not the calendar.
+
 ## Who may act
 
-Only HITLy Cloud staff with the `staff_admin` role. The staff guard, the
-step-up check, and the audit log live in the **hitly-cloud** overlay
-(`packages/cloud/src/admin`); the open-source repository carries only the
-thin route wrappers and the shared cores. In the OSS edition every route
+Only HITLy Cloud staff. The staff guard, the step-up check, and the audit
+log are part of the hosted service; the open-source repository carries only
+the thin route wrappers and the shared cores. In the OSS edition every route
 below answers `404`, indistinguishable from a path that does not exist.
 Everything fails closed: foreign-origin mutations are `403`, non-JSON bodies
 are `415`, and a caller without a staff role never learns the route exists.
@@ -72,7 +82,10 @@ social — is refused with the neutral message **"This account is suspended.
 Contact support."** (the login page shows it as a banner), and the suspended
 user's live cookies are already gone. Unsuspending clears the flag; the user
 signs in again normally. Suspension does not touch workspaces, project API
-keys, or data — it is reversible containment, not deletion.
+keys, or data — and it does **not** stop project API keys, outbound email, or
+push: a suspended account's integrations keep working until they are deleted
+with the account. Suspension is reversible containment while you prepare the
+delete, not an end state — go on to delete promptly.
 
 ## What deletion does
 
@@ -102,14 +115,23 @@ Resolve via the `resolve` object (or the CLI flags below):
 | --- | --- | --- |
 | `transferOwnership` | `{ "<workspaceId>": "<newOwnerId>" }` | Keep the workspace; hand ownership to a member |
 | `deleteBlockedWorkspaces` | `true` or `["ws_1", ...]` | Delete the shared workspaces the user sole-owns |
-| `billingEnded` | `true` | Recorded acknowledgement that billing for the workspace has ended |
+| `billingEnded` | `true` or `["ws_1", ...]` | Acknowledge billing for a workspace has ended |
+| `billingTransferred` | `true` or `["ws_1", ...]` | Acknowledge billing for a transferred workspace has moved with it |
 
-Stale ids, transfers to the deleted user, or transfers to non-members are
-refused `400 invalid_resolution` — nothing runs partially.
+A transfer on its own does not clear the paid-plan blocker: every workspace
+the user owns on a live paid plan needs its own `billingEnded` or
+`billingTransferred` ruling — whether it is transferred or deleted — or the
+delete returns `409` and nothing changes. A blanket `true` is accepted only
+when exactly one workspace is on a live paid plan; with more, name the
+covered workspace ids.
+
+Stale ids, transfers to the deleted user, transfers to non-members, or
+billing rulings naming a workspace this user does not own on a live paid plan
+are refused `400 invalid_resolution` — nothing runs partially.
 
 ## Operator CLI
 
-The same cores, from the server itself (hitly-cloud overlay):
+The same cores, from the hosted server itself:
 
 ```bash
 yarn user-ops suspend   <userId> --reason child_safety
@@ -125,13 +147,14 @@ is one secret-free JSON line; nothing prints emails or keys.
 ## Audit expectations
 
 Each suspend, unsuspend, and delete writes one append-only row to the
-`admin_audit_log`: actor (id, email, role — `null` for the CLI, whose rows
+hosted audit trail: actor (id, email, role — `null` for the CLI, whose rows
 carry `detail.channel: "ops_cli"`), action (`user.suspend`, `user.unsuspend`,
 `user.delete`), target user id, `detail` with the reason code (and the
 resolutions for a delete), and the caller's IP. The delete's audit row is
 written inside the deletion transaction: if the audit write fails, the whole
-delete rolls back. Failed step-up attempts are logged the same way — never
-with a password or a live ticket.
+delete rolls back. No writer, no action — an operation that cannot record
+itself refuses to run. Failed step-up attempts are logged the same way —
+never with a password or a live ticket.
 
 ## Self-hosted (OSS) note
 
