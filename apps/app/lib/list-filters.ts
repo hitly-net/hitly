@@ -27,8 +27,9 @@ export function parseListFilters(values: { scope?: string; q?: string; projectId
   }
 }
 
-export function listFiltersHref(path: string, filters: ListFilters) {
+export function listFiltersHref(path: string, filters: ListFilters, workspaceId?: string) {
   const params = new URLSearchParams()
+  if (workspaceId !== undefined) params.set('workspaceId', workspaceId)
   params.set('scope', filters.scope)
   if (filters.q) params.set('q', filters.q)
   if (filters.projectId) params.set('projectId', filters.projectId)
