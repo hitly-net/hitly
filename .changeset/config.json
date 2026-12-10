@@ -9,12 +9,20 @@
   "updateInternalDependencies": "patch",
   "ignore": [
     "@hitly/app",
-    "@hitly/web",
-    "@hitly/mobile",
-    "@hitly/db",
-    "@hitly/ui",
     "@hitly/cloud",
+    "@hitly/db",
+    "@hitly/example-evidence-http",
+    "@hitly/example-hermes",
+    "@hitly/example-langgraph",
     "@hitly/example-mastra",
-    "@hitly/example-hermes"
+    "@hitly/example-temporal",
+    "@hitly/mail",
+    "@hitly/mastra-factory-plugin",
+    "@hitly/mcp",
+    "@hitly/mobile",
+    "@hitly/plugin-openshell",
+    "@hitly/ui",
+    "@hitly/web",
+    "hitly-openshell-example"
   ]
 }
