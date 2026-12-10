@@ -2,6 +2,7 @@ import { auth } from '@/lib/auth'
 import { withNativeAuthOrigin } from '@/lib/cors'
 import { isRawAccountDeletePath } from '@/lib/account-deletion'
 import { holdPasswordSignInIfMfa } from '@/lib/mfa-sign-in'
+import { gateSuspendedSignIn } from '@/lib/suspension-gate'
 import {
   assertionHasUserVerification,
   isPasskeyPluginAuthenticatePath,
@@ -92,12 +93,13 @@ export async function GET(request: Request) {
   const next = handlers()
   if (!next) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
   const response = await handleAuthRequest(request, next.GET)
-  return holdPasswordSignInIfMfa(request, response)
+  // Suspension first: a suspended user must never receive an MFA challenge.
+  return holdPasswordSignInIfMfa(request, await gateSuspendedSignIn(request, response))
 }
 
 export async function POST(request: Request) {
   const next = handlers()
   if (!next) return NextResponse.json({ error: 'Database not configured' }, { status: 503 })
   const response = await handleAuthRequest(request, next.POST)
-  return holdPasswordSignInIfMfa(request, response)
+  return holdPasswordSignInIfMfa(request, await gateSuspendedSignIn(request, response))
 }
