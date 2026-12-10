@@ -4,6 +4,15 @@ Hermes Agent adapter for HITLy: ingest command-approval or kanban block/review p
 
 The drop-in Hermes plugin ([examples/hermes](../../examples/hermes)) starts a local webhook listener and waits on the callback. Same pattern as HTTP: `{ decision, id, metadata }`.
 
+## Install
+
+```bash
+npm install @hitly/plugin-hermes
+```
+
+The adapter is already registered in the HITLy app; install this when you build against
+it directly (ingest validation, `ingestHermes`). `@hitly/core` comes in as a dependency.
+
 ## Resume callback
 
 `resumeUrl` is required for resume. If missing, resume fails with an error. The origin should wait on the callback, not poll HITLy.

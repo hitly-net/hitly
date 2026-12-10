@@ -2,6 +2,19 @@
 
 Generic HTTP pause/resume adapter. The origin supplies `resumeUrl`; on decide HITLy POSTs JSON back.
 
+## Install
+
+```bash
+npm install @hitly/plugin-http
+```
+
+The adapter is already registered in the HITLy app. Install this in the **receiving**
+service when you want the verification helpers — `verifyHttpSignature`,
+`verifyStandardWebhookSignature`, `verifyHubSignature256` — instead of reimplementing
+them, or in a host that builds deliveries itself. `@hitly/plugin-http/sign`,
+`/deliver` and `/callback-auth` expose the pieces the root entry point is assembled
+from; `@hitly/core` comes in as a dependency.
+
 ## Callback upgrades (M0h)
 
 Default behaviour is unchanged: a **single** POST of the final decision so n8n Wait (`$execution.resumeUrl`) keeps working (`$json.decision`, `$json.id`, `$json.metadata`).

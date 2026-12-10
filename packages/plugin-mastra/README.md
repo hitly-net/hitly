@@ -2,6 +2,16 @@
 
 Mastra adapter: ingest a suspend payload, resume the origin run after a HITLy decision.
 
+## Install
+
+```bash
+npm install @hitly/plugin-mastra
+```
+
+Install this in your Mastra project — `@mastra/core` is a peer you already have. The
+adapter is also registered in the HITLy app, so nothing extra is needed on the HITLy
+side; `@hitly/core` (the envelope types) comes in as a dependency.
+
 Supports:
 
 - **Workflows** — `POST /api/workflows/:workflowId/resume-async` (waits for the run result)
