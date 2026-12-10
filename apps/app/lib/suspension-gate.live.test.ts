@@ -247,4 +247,52 @@ describe('suspension gate at the auth route', () => {
     const body = (await session.json()) as { user?: { id?: string } }
     assert.equal(body.user?.id, active.id)
   })
+
+  it('kills a live bearer token the moment the account is suspended', async () => {
+    const target = await makeUser('gate-bearer')
+    const signedIn = await signInViaRoute(target.email)
+    const token = sessionTokenOf(signedIn)
+    assert.ok(token, 'sign-in must mint a session token')
+
+    // The bearer path works while the account is in good standing.
+    const before = await authGet(
+      new Request(`${APP_URL}/api/auth/get-session`, {
+        method: 'GET',
+        headers: { origin: APP_URL, authorization: `Bearer ${token}` },
+      }),
+    )
+    const beforeBody = (await before.json()) as { user?: { id?: string } } | null
+    assert.equal(beforeBody?.user?.id, target.id, 'a live token must authenticate before suspension')
+
+    await suspend(target.id)
+
+    const after = await authGet(
+      new Request(`${APP_URL}/api/auth/get-session`, {
+        method: 'GET',
+        headers: { origin: APP_URL, authorization: `Bearer ${token}` },
+      }),
+    )
+    const afterBody = (await after.json().catch(() => null)) as { user?: unknown } | null
+    assert.ok(!afterBody?.user, 'the suspended token must stop authenticating')
+    assert.equal(await sessionCount(target.id), 0, 'suspension must revoke the session row itself')
+  })
+
+  it('answers a wrong password on a suspended account exactly as on an active one', async () => {
+    const suspended = await makeUser('gate-wrongpw-susp')
+    const active = await makeUser('gate-wrongpw-active')
+    const activeRefusal = await signInViaRoute(active.email, 'wrong-horse-battery')
+    await suspend(suspended.id)
+    const suspendedRefusal = await signInViaRoute(suspended.email, 'wrong-horse-battery')
+
+    // The suspended account must not answer differently: no hint that the
+    // account exists, still exists, or is suspended.
+    assert.equal(suspendedRefusal.status, activeRefusal.status)
+    const suspendedBody = await suspendedRefusal.text()
+    const activeBody = await activeRefusal.text()
+    assert.equal(suspendedBody, activeBody, 'the wrong-password answer must not leak suspension')
+    assert.ok(
+      !suspendedBody.includes(SUSPENDED_SIGN_IN_MESSAGE),
+      'the neutral suspension message is not a wrong-password answer',
+    )
+  })
 })

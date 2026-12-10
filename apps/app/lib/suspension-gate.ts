@@ -28,7 +28,7 @@ import { eq } from 'drizzle-orm'
 import { sessions, users } from '@hitly/db/schema'
 import { auth } from './auth'
 import { db } from './db'
-import { hasFreshSessionCookie, sessionRoutePolicyFor } from './mfa-sign-in'
+import { hasFreshSessionCookie, sessionRoutePolicyFor, sessionTokenFromSetCookies } from './mfa-sign-in'
 
 /** The one neutral message a suspended user may be shown. */
 export const SUSPENDED_SIGN_IN_MESSAGE = 'This account is suspended. Contact support.'
@@ -101,6 +101,33 @@ function failed(): NextResponse {
   return held
 }
 
+type GateDatabase = NonNullable<SuspensionGateDeps['database']>
+
+/**
+ * Delete a session that must not exist, reporting but never masking the
+ * failure: every caller answers 500 either way, and a delete that threw is
+ * worth a loud line so the row can be cleaned up by hand.
+ */
+async function revokeQuietly(
+  database: GateDatabase,
+  where: { userId: string } | { token: string },
+  log: (line: string) => void,
+): Promise<void> {
+  try {
+    if ('token' in where) {
+      await database.delete(sessions).where(eq(sessions.token, where.token))
+    } else {
+      await database.delete(sessions).where(eq(sessions.userId, where.userId))
+    }
+  } catch (error) {
+    log(
+      `[hitly user-ops] Could not revoke minted session (${
+        'token' in where ? 'by token' : 'by user'
+      }): ${error instanceof Error ? error.name : 'error'}`,
+    )
+  }
+}
+
 /**
  * Inspect a just-completed auth response. If it minted a session for a
  * suspended user, the session is deleted and the neutral refusal replaces the
@@ -125,7 +152,11 @@ export async function gateSuspendedSignIn(
   let userId = await jsonUserId(response)
   if (!userId) userId = await (deps.sessionUserOf ?? defaultSessionUserOf)(setCookies)
   if (!userId) {
+    // A session was minted that we cannot attribute to anyone. The user id is
+    // unknown, but the response's own cookie names the token — revoke by it.
     log(`${SUSPENDED_LOG} unattributable_session`)
+    const token = sessionTokenFromSetCookies(setCookies)
+    if (token) await revokeQuietly(database, { token }, log)
     return failed()
   }
 
@@ -139,11 +170,16 @@ export async function gateSuspendedSignIn(
     if (!rows[0]) {
       // A session was minted for a user row that does not exist.
       log(`${SUSPENDED_LOG} missing_user`)
+      await revokeQuietly(database, { userId }, log)
       return failed()
     }
     suspendedAt = rows[0].suspendedAt
   } catch (error) {
+    // We cannot tell whether this user is suspended. Revoke the session by
+    // user id — a sign-in that cannot be checked is a sign-in that did not
+    // happen.
     log(`[hitly user-ops] Could not read suspension status: ${error instanceof Error ? error.name : 'error'}`)
+    await revokeQuietly(database, { userId }, log)
     return failed()
   }
   if (!suspendedAt) return response

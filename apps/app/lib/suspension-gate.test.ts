@@ -55,13 +55,26 @@ function fakeDatabase(opts: {
       }),
     }),
     delete: () => ({
-      where: async () => {
+      // Record which column the delete was scoped to (token vs user id) by
+      // reading the bound value out of the drizzle condition's chunks.
+      where: async (condition: unknown) => {
         if (opts.deleteThrows) throw new Error('revoke failed')
-        deleted.push('sessions')
+        deleted.push(`sessions:${boundValue(condition) ?? 'unknown'}`)
       },
     }),
   }
   return { database: database as never, deleted }
+}
+
+function boundValue(condition: unknown): string | null {
+  const chunks = (condition as { queryChunks?: unknown[] } | null)?.queryChunks
+  if (!Array.isArray(chunks)) return null
+  for (const chunk of chunks) {
+    if (chunk && typeof chunk === 'object' && 'value' in chunk && typeof (chunk as { value: unknown }).value === 'string') {
+      return (chunk as { value: string }).value
+    }
+  }
+  return null
 }
 
 const never = async () => {
@@ -135,7 +148,7 @@ describe('gateSuspendedSignIn refusal', () => {
       message: SUSPENDED_SIGN_IN_MESSAGE,
       error: { message: SUSPENDED_SIGN_IN_MESSAGE },
     })
-    assert.deepEqual(deleted, ['sessions'], 'the minted session row must be deleted')
+    assert.deepEqual(deleted, ['sessions:u-1'], 'the minted session row must be deleted')
     assert.ok(logs.some((line) => line.includes('user=u-1')))
   })
 
@@ -146,7 +159,7 @@ describe('gateSuspendedSignIn refusal', () => {
       sessionUserOf: async () => 'u-1',
     })
     assert.equal(out.status, 403)
-    assert.deepEqual(deleted, ['sessions'])
+    assert.deepEqual(deleted, ['sessions:u-1'])
   })
 
   it('redirects a social callback mint to /login?suspended=1', async () => {
@@ -158,7 +171,7 @@ describe('gateSuspendedSignIn refusal', () => {
     assert.equal(out.status, 302)
     assert.equal(out.headers.get('location'), `${APP}/login?suspended=1`)
     assert.equal(out.headers.get('set-cookie'), null)
-    assert.deepEqual(deleted, ['sessions'])
+    assert.deepEqual(deleted, ['sessions:u-1'])
   })
 
   it('attributes via the session cookie when the body carries no user', async () => {
@@ -173,37 +186,57 @@ describe('gateSuspendedSignIn refusal', () => {
     })
     assert.equal(out.status, 403)
     assert.equal(asked.length, 1)
-    assert.deepEqual(deleted, ['sessions'])
+    assert.deepEqual(deleted, ['sessions:u-1'])
   })
 })
 
 describe('gateSuspendedSignIn fail closed', () => {
-  it('500s when the minted session cannot be attributed to a user', async () => {
+  it('T355-G8a: 500s and revokes by token when the minted session cannot be attributed to a user', async () => {
     const { database, deleted } = fakeDatabase({ user: { suspendedAt: new Date() } })
     const out = await gateSuspendedSignIn(requestFor('/sign-in/social'), mintResponse({ body: null }), {
       database,
       sessionUserOf: async () => null,
     })
     assert.equal(out.status, 500)
-    assert.deepEqual(deleted, [])
+    assert.equal(out.headers.get('set-cookie'), null)
+    // No user id is known here — the revoke must come from the minted
+    // session's own cookie token.
+    assert.deepEqual(deleted, ['sessions:abc123'])
   })
 
-  it('500s when the user row is missing behind a minted session', async () => {
-    const { database } = fakeDatabase({ user: null })
+  it('T355-G8b: 500s and revokes by user id when the suspension status cannot be read', async () => {
+    const { database, deleted } = fakeDatabase({ user: null, selectThrows: true })
     const out = await gateSuspendedSignIn(requestFor('/sign-in/email'), mintResponse(), {
       database,
       sessionUserOf: never,
     })
     assert.equal(out.status, 500)
+    assert.equal(out.headers.get('set-cookie'), null)
+    assert.deepEqual(deleted, ['sessions:u-1'])
   })
 
-  it('500s when the suspension status cannot be read', async () => {
-    const { database } = fakeDatabase({ selectThrows: true })
+  it('500s and revokes by user id when the user row is missing behind a minted session', async () => {
+    const { database, deleted } = fakeDatabase({ user: null })
     const out = await gateSuspendedSignIn(requestFor('/sign-in/email'), mintResponse(), {
       database,
       sessionUserOf: never,
     })
     assert.equal(out.status, 500)
+    assert.equal(out.headers.get('set-cookie'), null)
+    assert.deepEqual(deleted, ['sessions:u-1'])
+  })
+
+  it('500s when the suspension status cannot be read, and still tries the revoke', async () => {
+    const { database, deleted } = fakeDatabase({ user: { suspendedAt: new Date() }, selectThrows: true })
+    const out = await gateSuspendedSignIn(requestFor('/sign-in/email'), mintResponse(), {
+      database,
+      sessionUserOf: never,
+    })
+    assert.equal(out.status, 500)
+    assert.equal(out.headers.get('set-cookie'), null)
+    // The select threw before any status was known; the session is revoked
+    // by user id because the mint cannot be checked.
+    assert.deepEqual(deleted, ['sessions:u-1'])
   })
 
   it('500s when the revocation of a suspended session fails', async () => {

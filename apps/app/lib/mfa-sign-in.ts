@@ -351,6 +351,16 @@ export function hasFreshSessionCookie(setCookies: string[]): boolean {
   })
 }
 
+/** The session token a response's Set-Cookie headers would install, if any. */
+export function sessionTokenFromSetCookies(setCookies: string[]): string | null {
+  for (const cookie of setCookies) {
+    const pair = cookie.split(';')[0]?.trim() ?? ''
+    const match = SESSION_TOKEN_COOKIE.exec(pair)
+    if (match?.[1] && !/max-age=0/i.test(cookie)) return decodeURIComponent(match[1])
+  }
+  return null
+}
+
 function readSetCookies(response: Response): string[] {
   return typeof response.headers.getSetCookie === 'function' ? response.headers.getSetCookie() : []
 }
