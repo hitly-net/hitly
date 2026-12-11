@@ -10,7 +10,10 @@ name: SDK Release
 # already exists — so the first release of each name runs with the short-lived
 # `NPM_BOOTSTRAP_TOKEN` from the `npm` environment, and Ops then configures the trusted
 # publisher on npmjs.com. After that the secret is removed and the same workflow keeps
-# working with no token at all.
+# working with no token at all. The secret reaches the job only in the step immediately
+# before publishing, and only on a real release: the install, build, smoke and version
+# steps never see a registry credential, a dry run never touches it, and the credential
+# file is removed again as soon as publishing is done.
 #
 # `dry_run` (the default) runs every gate — package guard, build, packaged-tarball
 # smoke test, version bump, `npm publish --dry-run` — without pushing or publishing
@@ -76,23 +79,6 @@ jobs:
           fi
           echo "Provenance preconditions met: OIDC token requestable, npm ${npm_version}."
 
-      # Deliberately no `registry-url:` on setup-node: it would write an always-present
-      # `_authToken=` line, and an empty token makes npm fail instead of falling back to
-      # its OIDC (trusted publishing) flow. So the credential is written only when the
-      # bootstrap secret actually exists.
-      - name: Configure npm authentication
-        env:
-          # Present only until every package name has a Trusted Publisher configured;
-          # npm cannot configure one for a package that does not exist yet.
-          NPM_BOOTSTRAP_TOKEN: ${{ secrets.NPM_BOOTSTRAP_TOKEN }}
-        run: |
-          if [ -n "${NPM_BOOTSTRAP_TOKEN}" ]; then
-            printf '//registry.npmjs.org/:_authToken=%s\n' "${NPM_BOOTSTRAP_TOKEN}" >> "${HOME}/.npmrc"
-            echo "Publishing with the bootstrap registry token (first publish of a new package name)."
-          else
-            echo "No bootstrap token configured: publishing via npm Trusted Publishing (OIDC)."
-          fi
-
       - name: Refuse to release from anything but main
         if: ${{ !inputs.dry_run }}
         run: |
@@ -141,9 +127,42 @@ jobs:
             git push
           fi
 
+      # The registry credential is written here and nowhere else. Every earlier step runs
+      # code from the dependency graph — yarn's install lifecycle scripts, the scratch
+      # `npm install` inside the smoke test — and npm hands all of them the `~/.npmrc` that
+      # carries `_authToken`, so a token written before them is readable by all of them.
+      # Gating on `!inputs.dry_run` keeps a rehearsal from loading the secret at all: it
+      # publishes nothing, and npm does not authenticate `publish --dry-run`, so the gates
+      # prove the release path without a credential.
+      #
+      # Deliberately no `registry-url:` on setup-node: it would write an always-present
+      # `_authToken=` line, and an empty token makes npm fail instead of falling back to
+      # its OIDC (trusted publishing) flow. So the credential is written only when the
+      # bootstrap secret actually exists.
+      - name: Configure npm authentication
+        if: ${{ !inputs.dry_run }}
+        env:
+          # Present only until every package name has a Trusted Publisher configured;
+          # npm cannot configure one for a package that does not exist yet.
+          NPM_BOOTSTRAP_TOKEN: ${{ secrets.NPM_BOOTSTRAP_TOKEN }}
+        run: |
+          if [ -n "${NPM_BOOTSTRAP_TOKEN}" ]; then
+            printf '//registry.npmjs.org/:_authToken=%s\n' "${NPM_BOOTSTRAP_TOKEN}" >> "${HOME}/.npmrc"
+            echo "Publishing with the bootstrap registry token (first publish of a new package name)."
+          else
+            echo "No bootstrap token configured: publishing via npm Trusted Publishing (OIDC)."
+          fi
+
       - name: Publish to npm
         if: ${{ !inputs.dry_run }}
         run: yarn publish:sdk
+
+      # Nothing after publishing needs the registry: the tags are pushed by git. Removing
+      # the file keeps the credential from sitting in the home directory through the rest
+      # of the release, and makes it visible if a later step ever tries to use it.
+      - name: Remove the registry credential
+        if: ${{ !inputs.dry_run }}
+        run: rm -f "${HOME}/.npmrc"
 
       - name: Tag the released versions
         if: ${{ !inputs.dry_run }}
