@@ -2,6 +2,19 @@
 
 LangGraph adapter: ingest a `HumanInterrupt`, resume the origin thread with `HumanResponse`.
 
+## Install
+
+```bash
+npm install @hitly/plugin-langgraph
+```
+
+Install this in a JavaScript/TypeScript LangGraph deployment, where you can import the
+adapter to build or verify resume proofs. A Python deployment can post the same ingest
+payload and check the proof server-side without it — see
+[HITLy integrations](https://hitly.net/integrations/langgraph). The adapter is already
+registered in the HITLy app, and `@hitly/core` (the envelope types) comes in as a
+dependency.
+
 ## Usage
 
 This plugin is already registered in the HITLy app. When LangGraph calls `interrupt(HumanInterrupt)` and posts to `/api/v1/approvals`, HITLy ingests it and stores an envelope. When a reviewer decides, HITLy resumes the thread via `POST /threads/{threadId}/runs/wait` with `{ command: { resume: HumanResponse } }`.

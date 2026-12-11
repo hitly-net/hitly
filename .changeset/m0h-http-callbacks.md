@@ -1,7 +1,6 @@
 ---
 "@hitly/core": patch
 "@hitly/plugin-http": patch
-"@hitly/app": patch
 ---
 
 M0h HTTP plugin callback upgrades (hitly#106), all pinned by tests:

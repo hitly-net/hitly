@@ -1,5 +1,4 @@
 ---
-"@hitly/mail": patch
 "@hitly/core": patch
 "@hitly/plugin-mastra": patch
 ---

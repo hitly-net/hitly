@@ -176,9 +176,14 @@ test('agents guide tool list matches the MCP server TOOL_NAMES', async () => {
   assert.deepEqual([...guideTools].sort(), [...serverTools].sort(), 'guide tool sections must be exactly the server tools')
 })
 
-test('agents guide lists only shipped integrations and no unpublished npm installs', async () => {
+test('agents guide lists only shipped integrations and installs adapters from npm', async () => {
   const body = await bodyOf(agentsMd())
-  assert.match(body, /do not run `npm install/, 'guide must tell agents not to npm install @hitly packages')
+  assert.match(body, /npm install @hitly\/plugin-mastra/, 'guide must give the npm install command for the adapters')
+  assert.doesNotMatch(
+    body,
+    /do not run `npm install|not yet on npm|not published to npm/i,
+    'guide must not tell agents that @hitly packages are missing from npm',
+  )
   for (const name of ['Mastra', 'Mastra Factory', 'Hermes', 'Grok Bot', 'HTTP', 'n8n', 'LangGraph', 'Temporal']) {
     assert.match(body, new RegExp(`^\\| ${name}[^|]*\\| \\[docs\\]\\(${SITE_URL}/integrations/`, 'm'), `missing integration row: ${name}`)
   }

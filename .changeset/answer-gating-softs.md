@@ -1,10 +1,7 @@
 ---
 "@hitly/core": patch
 "@hitly/plugin-hermes": patch
-"@hitly/plugin-openshell": patch
 "@hitly/plugin-temporal": patch
-"@hitly/app": patch
-"@hitly/mobile": patch
 ---
 
 Answer-gating follow-ups from the hitly#96 Test gate:

@@ -11,9 +11,11 @@
  *    the mobile `app.json` Expo version, and the MCP server's `SERVER_VERSION`.
  *    They drift otherwise, and a reviewer's "About" screen disagreeing with the
  *    tag is a support question we do not need.
- * 2. **Tag agreement.** When HEAD is an annotated release tag `vX.Y.Z`, that tag
- *    must match the product version — the thing `git describe` prints after a
- *    release is what support asks you for.
+ * 2. **Tag agreement.** When HEAD carries an annotated release tag `vX.Y.Z`, that
+ *    tag must match the product version — the thing `git describe` prints after a
+ *    release is what support asks you for. Changesets tags published SDK packages
+ *    as `<name>@<version>`; those npm release tags at HEAD are expected and say
+ *    nothing about the product version.
  * 3. **Status wording.** Current-status self-labels (`(alpha)`, `closed beta`,
  *    …) must not come back to the prose we publish: READMEs, docs, integrations,
  *    the llms.txt sources, and the agent skills. Dated archives (`docs/news/**`)
@@ -107,22 +109,32 @@ function checkVersions() {
   return version
 }
 
-function checkTag(version) {
-  let tag = ''
+/**
+ * Tags published SDK packages are tagged by Changesets as `<name>@<version>`
+ * (`@hitly/core@0.1.0`). Those are npm release artifacts, not product releases,
+ * so they may sit on HEAD next to — or instead of — a `vX.Y.Z` tag without
+ * saying anything about the product version.
+ */
+const PRODUCT_TAG = /^v\d+\.\d+\.\d+$/
+const PACKAGE_TAG = /^(?:@[A-Za-z0-9._-]+\/)?[A-Za-z0-9._-]+@\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/
+
+function tagsAtHead() {
+  if (!existsSync(join(ROOT, '.git'))) return null
   try {
-    tag = execFileSync('git', ['describe', '--tags', '--exact-match', 'HEAD'], {
+    return execFileSync('git', ['tag', '--points-at', 'HEAD'], {
       cwd: ROOT,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim()
+    })
+      .split('\n')
+      .map((tag) => tag.trim())
+      .filter(Boolean)
   } catch {
-    ok('HEAD is not a release tag (tag check skipped)')
-    return
+    return null
   }
-  if (!/^v\d+\.\d+\.\d+$/.test(tag)) {
-    fail(`tag ${tag} is not a product release tag (expected vX.Y.Z)`)
-    return
-  }
+}
+
+function checkReleaseTag(tag, version) {
   // `docs/release.md` tags with `git tag -a`, so the release tag carries a
   // message and a tagger. A lightweight tag at HEAD is someone tagging locally.
   let tagType = ''
@@ -143,6 +155,25 @@ function checkTag(version) {
   }
   if (tag !== `v${version}`) fail(`tag ${tag} does not match the product version v${version}`)
   else if (tagType === 'tag') ok(`tag ${tag} matches the product version`)
+}
+
+function checkTag(version) {
+  const tags = tagsAtHead()
+  if (tags === null) {
+    ok('HEAD is not a release tag (tag check skipped)')
+    return
+  }
+  const unexpected = tags.filter((tag) => !PRODUCT_TAG.test(tag) && !PACKAGE_TAG.test(tag))
+  for (const tag of unexpected) fail(`tag ${tag} is not a product release tag (expected vX.Y.Z)`)
+  const packageTags = tags.filter((tag) => PACKAGE_TAG.test(tag))
+  if (packageTags.length > 0) ok(`ignoring ${packageTags.length} package release tag(s) at HEAD`)
+  const releaseTags = tags.filter((tag) => PRODUCT_TAG.test(tag))
+  if (releaseTags.length === 0) {
+    ok('HEAD is not a release tag (tag check skipped)')
+    return
+  }
+  if (releaseTags.length > 1) fail(`HEAD carries more than one release tag: ${releaseTags.join(', ')}`)
+  for (const tag of releaseTags) checkReleaseTag(tag, version)
 }
 
 function checkChangelog(version) {

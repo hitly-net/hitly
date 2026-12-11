@@ -1,0 +1,159 @@
+name: SDK Release
+
+# Publishes the `@hitly/*` SDK packages (`scripts/sdk-packages.mjs` owns the list) to
+# npm. Manual only, and only from `main`: a release is a deliberate act, and the
+# versions we publish must be the versions that passed CI on the trunk.
+#
+# Publishing is npm Trusted Publishing (OIDC, no long-lived credential) once each
+# package exists on the registry. The very first publish of a package name cannot use
+# trusted publishing — npm can only configure a trusted publisher for a package that
+# already exists — so the first release of each name runs with the short-lived
+# `NPM_BOOTSTRAP_TOKEN` from the `npm` environment, and Ops then configures the trusted
+# publisher on npmjs.com. After that the secret is removed and the same workflow keeps
+# working with no token at all.
+#
+# `dry_run` (the default) runs every gate — package guard, build, packaged-tarball
+# smoke test, version bump, `npm publish --dry-run` — without pushing or publishing
+# anything, so it is the safe way to rehearse a release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Run every gate but do not push, tag, or publish'
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write # push the "Version Packages" commit and the package tags
+  id-token: write # npm provenance attestation
+
+concurrency:
+  group: sdk-release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: npm # holds NPM_BOOTSTRAP_TOKEN (first publish only) and its reviewers
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Tags are needed so `changeset` can tell what is already released.
+          fetch-depth: 0
+          persist-credentials: true
+
+      - uses: actions/setup-node@v6
+        with:
+          # Trusted publishing needs npm >= 11.5.1 on Node >= 22.14.
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Install npm capable of trusted publishing
+        run: npm install --global npm@11
+
+      - name: Confirm the toolchain can attest
+        run: |
+          node --version
+          npm --version
+
+      # A provenance attestation is signed with this job's OIDC token, which the runner
+      # only exposes when the job holds `id-token: write`, and `npm publish --provenance`
+      # only exists on npm >= 11.5.1. Both are checked even in a dry run, so a job that
+      # lost a permission (or picked up an older npm) fails here rather than at the
+      # moment of a real publish, when some packages may already be on the registry.
+      - name: Check provenance preconditions
+        run: |
+          if [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+            echo "::error::This job has no OIDC token: id-token: write is missing from its permissions, so npm provenance cannot be attested."
+            exit 1
+          fi
+          npm_version="$(npm --version)"
+          if [ "${npm_version}" != "11.5.1" ] && [ "$(printf '%s\n%s\n' 11.5.1 "${npm_version}" | sort -V | head -n 1)" != "11.5.1" ]; then
+            echo "::error::npm ${npm_version} is too old for --provenance; needs >= 11.5.1."
+            exit 1
+          fi
+          echo "Provenance preconditions met: OIDC token requestable, npm ${npm_version}."
+
+      # Deliberately no `registry-url:` on setup-node: it would write an always-present
+      # `_authToken=` line, and an empty token makes npm fail instead of falling back to
+      # its OIDC (trusted publishing) flow. So the credential is written only when the
+      # bootstrap secret actually exists.
+      - name: Configure npm authentication
+        env:
+          # Present only until every package name has a Trusted Publisher configured;
+          # npm cannot configure one for a package that does not exist yet.
+          NPM_BOOTSTRAP_TOKEN: ${{ secrets.NPM_BOOTSTRAP_TOKEN }}
+        run: |
+          if [ -n "${NPM_BOOTSTRAP_TOKEN}" ]; then
+            printf '//registry.npmjs.org/:_authToken=%s\n' "${NPM_BOOTSTRAP_TOKEN}" >> "${HOME}/.npmrc"
+            echo "Publishing with the bootstrap registry token (first publish of a new package name)."
+          else
+            echo "No bootstrap token configured: publishing via npm Trusted Publishing (OIDC)."
+          fi
+
+      - name: Refuse to release from anything but main
+        if: ${{ !inputs.dry_run }}
+        run: |
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "::error::Releases must run from main (got ${GITHUB_REF}). Re-run with dry_run, or merge first."
+            exit 1
+          fi
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      # Fail before touching the registry if a package has drifted out of publishable
+      # shape (private flag, src exports, wildcard internal deps, missing dist build).
+      - name: Guard SDK package shape
+        run: yarn check:packages
+
+      - name: Build SDK packages
+        run: yarn build:sdk
+
+      # Prove the artifacts a consumer would actually get: pack the tarballs, install
+      # them into a scratch project, import and typecheck every entry point.
+      - name: Smoke-test the packaged tarballs
+        run: yarn smoke:sdk
+
+      - name: Apply pending changesets
+        run: yarn version-packages
+
+      - name: Show what would be released
+        run: |
+          git status --porcelain
+          git diff --stat
+
+      - name: Check the packages npm would receive
+        # Provenance is off for the rehearsal: a first-time package has no trusted
+        # publisher yet, and a dry run must pass whether or not it does.
+        run: yarn publish:sdk --dry-run --no-provenance
+
+      - name: Commit and push the version bump
+        if: ${{ !inputs.dry_run }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet --name-only -- packages; then
+            git add -- packages .changeset
+            git commit -m "Version Packages"
+            git push
+          fi
+
+      - name: Publish to npm
+        if: ${{ !inputs.dry_run }}
+        run: yarn publish:sdk
+
+      - name: Tag the released versions
+        if: ${{ !inputs.dry_run }}
+        run: |
+          yarn changeset git-tag
+          # Changesets creates lightweight tags, and `git push --follow-tags` only
+          # pushes annotated ones — so the package tags are pushed by name instead.
+          # Re-running is safe: `changeset git-tag` skips versions already tagged.
+          tags="$(git tag --points-at HEAD)"
+          if [ -n "${tags}" ]; then
+            # shellcheck disable=SC2086 # one tag per word, as printed by git tag
+            git push origin ${tags}
+          fi

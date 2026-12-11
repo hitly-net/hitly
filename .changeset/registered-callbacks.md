@@ -1,6 +1,5 @@
 ---
 "@hitly/plugin-http": minor
-"@hitly/app": minor
 ---
 
 Registered callbacks (hitly#222): an operator can register a webhook URL once under **Project settings → Callbacks** with a shared secret and an auth mode, and any ask whose `callback_url` matches that URL exactly is delivered with that auth — no per-request `cb_auth_token` needed.

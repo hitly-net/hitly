@@ -59,7 +59,10 @@ Apply this in any existing codebase:
 5. Persist run snapshots so a pause survives process restart (Mastra: storage on the `Mastra` instance).
 6. Keep origin credentials on the HITLy project. Do not put HITLy secrets in git.
 
-Prefer `@hitly/plugin-*` helpers (`notifyHitlyApproval` for Mastra; copy `examples/hermes` for Hermes Agent) when the package is available. Until npm publish, copy the helper from `packages/plugin-mastra/src/index.ts` or POST the JSON yourself.
+Install the `@hitly/plugin-*` helpers from npm (`npm install @hitly/plugin-mastra` for
+Mastra; `@hitly/plugin-hermes`, `@hitly/plugin-http`, `@hitly/plugin-langgraph`,
+`@hitly/plugin-temporal` for the rest). If you cannot add a dependency, copy the helper
+from `packages/plugin-mastra/src/index.ts` or POST the JSON yourself.
 
 ## Mastra
 

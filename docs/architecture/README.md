@@ -123,10 +123,16 @@ flowchart TB
 ## Repo roles
 
 Every workspace package declares `hitly.role` in its `package.json`:
-`sdk` (publishable later: core, mail, plugins), `app` (app, web, mobile),
+`sdk` (core, mail, plugins), `app` (app, web, mobile),
 `internal` (db, ui), `edition-stub` (cloud), and `example` (the
 `@hitly/example-*` samples under `examples/`). Exception verified in code:
 `examples/openshell` (`hitly-openshell-example`) declares no `hitly.role`.
+
+The role is documentation, not a publish switch. What reaches npm is the allowlist in
+`scripts/sdk-packages.mjs` — `@hitly/core` and the five published `@hitly/plugin-*`
+adapters — enforced by `yarn check:packages` and published by the **SDK Release**
+workflow. `@hitly/mail`, `@hitly/mastra-factory-plugin` and `@hitly/plugin-openshell`
+carry `sdk` but stay private. See the `hitly-release` skill.
 
 ## Reading rules for these pages
 

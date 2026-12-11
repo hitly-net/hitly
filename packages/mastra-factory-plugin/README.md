@@ -2,7 +2,9 @@
 
 HITL<sub><i>y</i></sub> adapter for [Mastra Factory](https://factory.mastra.ai). Opens the three human-decision moments of a Factory session — `submit_plan`, `factory_record_review_verdict`, `ask_user` — as HITL<sub><i>y</i></sub> approvals, and applies the reviewer's decision back into the session.
 
-Not yet on npm (see hitly-net/hitly#186). Use inside the monorepo.
+Not published to npm — this adapter is not part of the `@hitly/*` SDK set the SDK
+Release workflow publishes. Use it inside the HITLy monorepo, or vendor
+`packages/mastra-factory-plugin/src`.
 
 ## Factory host
 

@@ -7,7 +7,7 @@ import {
   type OriginRef,
   type ResumeResponse,
 } from '@hitly/core'
-import { signHitlyResume } from './resume-auth'
+import { signHitlyResume } from './resume-auth.ts'
 import { checkedFetch, destinationHost, destinationStatusMessage } from '@hitly/core/destination-check'
 
 function optionalString(value: unknown): string | undefined {
@@ -243,4 +243,4 @@ export const langgraphPlugin: HitlyPlugin = {
 }
 
 export { langgraphPlugin as default }
-export { signHitlyResume, verifyHitlyResume } from './resume-auth'
+export { signHitlyResume, verifyHitlyResume } from './resume-auth.ts'
