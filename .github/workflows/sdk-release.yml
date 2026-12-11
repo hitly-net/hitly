@@ -12,7 +12,8 @@ name: SDK Release
 # publisher on npmjs.com. After that the secret is removed and the same workflow keeps
 # working with no token at all. The secret reaches the job only in the step immediately
 # before publishing, and only on a real release: the install, build, smoke and version
-# steps never see a registry credential, and a dry run never touches it.
+# steps never see a registry credential, a dry run never touches it, and the credential
+# file is removed again as soon as publishing is done.
 #
 # `dry_run` (the default) runs every gate — package guard, build, packaged-tarball
 # smoke test, version bump, `npm publish --dry-run` — without pushing or publishing
@@ -155,6 +156,13 @@ jobs:
       - name: Publish to npm
         if: ${{ !inputs.dry_run }}
         run: yarn publish:sdk
+
+      # Nothing after publishing needs the registry: the tags are pushed by git. Removing
+      # the file keeps the credential from sitting in the home directory through the rest
+      # of the release, and makes it visible if a later step ever tries to use it.
+      - name: Remove the registry credential
+        if: ${{ !inputs.dry_run }}
+        run: rm -f "${HOME}/.npmrc"
 
       - name: Tag the released versions
         if: ${{ !inputs.dry_run }}
