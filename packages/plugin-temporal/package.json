@@ -1,6 +1,6 @@
 {
   "name": "@hitly/plugin-temporal",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "Apache-2.0",
   "homepage": "https://hitly.net/integrations/temporal",
   "bugs": {
@@ -36,7 +36,7 @@
     "test": "tsx --test src/index.test.ts"
   },
   "dependencies": {
-    "@hitly/core": "^0.1.0",
+    "@hitly/core": "^0.2.0",
     "@temporalio/client": "^1.11.3"
   },
   "devDependencies": {
