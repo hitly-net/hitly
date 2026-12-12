@@ -38,6 +38,7 @@
  * key generation are all real.
  */
 import { useCloudEdition } from './tier-cloud-edition' // must load first: pins the Cloud edition seam
+import { signUpEmail } from './test-signup-email'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { after, before, describe, it, mock } from 'node:test'
@@ -121,7 +122,7 @@ const sha256Hex = (value: string) => createHash('sha256').update(value).digest('
 
 async function signUpReal(label: string): Promise<{ id: string; cookie: string }> {
   const email = `${label}-${run}@prov-live.example.com`
-  await authApi.signUpEmail({ body: { email, password: PASSWORD, name: `User ${label}` } })
+  await signUpEmail(authApi, { body: { email, password: PASSWORD, name: `User ${label}`, ageConfirmed: true } })
   const { headers } = await authApi.signInEmail({ body: { email, password: PASSWORD }, returnHeaders: true })
   const cookie = headers
     .getSetCookie()
@@ -413,9 +414,8 @@ describe('POST /api/v1/projects + /api/v1/projects/[id]/api-keys — live guards
     assert.ok(row, 'the key row must exist')
     assert.equal(row.hashedKey, sha256Hex(apiKey), 'storage must be SHA-256 of the plaintext (H7)')
     assert.match(row.hashedKey, /^[0-9a-f]{64}$/, 'digest must be 64 lowercase hex (an MD5 pin is 32)')
-    assert.equal(row.prefix, apiKey.slice(0, 12))
+    assert.equal(row.prefix, apiKey.slice(0, 12), 'prefix must equal the leading 12 chars (H3-PREFIX-LEAKS-KEY)')
     assert.equal(row.prefix.length, 12, 'prefix must be exactly 12 chars (H8-PREFIX-LONG)')
-    assert.ok(!row.prefix.includes(apiKey), 'prefix must not carry the whole key (H3-PREFIX-LEAKS-KEY)')
     assert.ok(!JSON.stringify(row).includes(apiKey), 'the plaintext must never be persisted')
   })
 
