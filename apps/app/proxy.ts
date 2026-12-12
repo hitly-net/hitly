@@ -41,7 +41,9 @@ export function proxy(request: NextRequest) {
   if (!session && !pathname.startsWith('/api/')) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'
-    url.searchParams.set('next', pathname)
+    // Keep the query string: deep links like /inbox?workspaceId=… must
+    // survive the sign-in round trip (hitly#353).
+    url.searchParams.set('next', pathname + request.nextUrl.search)
     return NextResponse.redirect(url)
   }
 
