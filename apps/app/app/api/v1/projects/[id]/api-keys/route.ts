@@ -3,7 +3,12 @@ import { withApiTenant } from '@/lib/api-session'
 import { requireApiProject } from '@/lib/api-project'
 import { insertNewProjectApiKey } from '@/lib/project-create'
 import { mutationBlockedForProjectStatus } from '@/lib/project-lifecycle'
-import { readProvisioningBody, provisioningError, workspaceMatches } from '@/lib/project-provisioning-route'
+import {
+  isUnacceptableProvisionedName,
+  readProvisioningBody,
+  provisioningError,
+  workspaceMatches,
+} from '@/lib/project-provisioning-route'
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params
@@ -21,8 +26,10 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       }
       const body = await readProvisioningBody(request)
       if (body instanceof NextResponse) return body
-      if (body.name !== undefined && typeof body.name !== 'string') {
-        return NextResponse.json({ error: 'Invalid name' }, { status: 400 })
+      if (body.name !== undefined) {
+        if (typeof body.name !== 'string' || isUnacceptableProvisionedName(body.name)) {
+          return NextResponse.json({ error: 'Invalid name' }, { status: 400 })
+        }
       }
       const apiKey = await insertNewProjectApiKey({ projectId: id, userId: ctx.session.user.id, name: body.name })
       return NextResponse.json({ apiKey }, { status: 201, headers: { 'Cache-Control': 'no-store' } })
