@@ -71,7 +71,7 @@ before(async () => {
 })
 
 const body = { name: 'Approvals', plugin: 'temporal' }
-// The routes require a same-origin Origin header (session-route parity).
+// Cookie-authenticated requests must carry a same-site Origin (session-route parity).
 const request = (data: unknown, headers: Record<string, string> = {}) =>
   new Request('http://localhost:3001/api/v1/projects', {
     method: 'POST',
@@ -155,7 +155,7 @@ test('invalid input and untrusted browser origins are refused without writes', a
   assert.deepEqual(state.calls, [])
 })
 
-test('a missing Origin header is refused like a foreign one (R6-ORIGIN-NULL-ALLOWED)', async () => {
+test('a cookie request with a missing Origin is refused like a foreign one (R6-ORIGIN-NULL-ALLOWED)', async () => {
   const noOrigin = (url: string, data: unknown) =>
     new Request(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })
   assert.equal((await projects.POST(noOrigin('http://localhost:3001/api/v1/projects', body))).status, 403)
@@ -164,6 +164,44 @@ test('a missing Origin header is refused like a foreign one (R6-ORIGIN-NULL-ALLO
     { params: Promise.resolve({ id: 'prj_1' }) },
   )
   assert.equal(keyResponse.status, 403)
+  assert.deepEqual(state.calls, [])
+})
+
+test('a bearer client may omit Origin, but null or foreign Origin is still refused', async () => {
+  const bearer = { authorization: 'Bearer session-token-under-test' }
+  const noOrigin = (url: string, data: unknown, headers: Record<string, string> = {}) =>
+    new Request(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: JSON.stringify(data),
+    })
+  // Bearer + no Origin: accepted, the write proceeds.
+  assert.equal(
+    (await projects.POST(noOrigin('http://localhost:3001/api/v1/projects', body, bearer))).status,
+    201,
+  )
+  assert.equal(
+    (await keys.POST(
+      noOrigin('http://localhost:3001/api/v1/projects/prj_1/api-keys', { name: 'Worker' }, bearer),
+      { params: Promise.resolve({ id: 'prj_1' }) },
+    )).status,
+    201,
+  )
+  state.calls = []
+  // Bearer + Origin: null and Bearer + foreign origin both stay 403.
+  for (const origin of ['null', 'https://untrusted.invalid']) {
+    assert.equal(
+      (await projects.POST(noOrigin('http://localhost:3001/api/v1/projects', body, { ...bearer, origin }))).status,
+      403,
+    )
+    assert.equal(
+      (await keys.POST(
+        noOrigin('http://localhost:3001/api/v1/projects/prj_1/api-keys', { name: 'Worker' }, { ...bearer, origin }),
+        { params: Promise.resolve({ id: 'prj_1' }) },
+      )).status,
+      403,
+    )
+  }
   assert.deepEqual(state.calls, [])
 })
 

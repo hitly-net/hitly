@@ -16,13 +16,16 @@
  *   S6-CROSS-WORKSPACE-DOUBLE-DROP — foreign workspace header 403; foreign
  *      project id 404 (requireApiProject scoping)
  *   S7-CAN-ADMIN-ALWAYS     — plain members 403, admins 201
- *   R6-ORIGIN-NULL-ALLOWED  — missing/foreign Origin 403 (session-route parity)
+ *   R6-ORIGIN-NULL-ALLOWED  — cookie clients need a same-site Origin (missing
+ *      is 403); bearer clients may omit it; `Origin: null`/foreign is 403 for
+ *      both (session-route parity)
  *   R8-CONTENT-TYPE-CASE    — case-insensitive application/json still accepted
  *   R10-BODY-ARRAY-ALLOWED  — non-object JSON 400
  *   R14-UNKNOWN-ERROR-SWALLOWED — provisioningError rethrows unknown errors
  *   H3-PREFIX-LEAKS-KEY / H8-PREFIX-LONG — prefix is exactly raw.slice(0,12)
  *   H4-WEAK-RNG / H5-TIMESTAMP-KEY / H6-SHORT-KEY — generated keys are unique,
- *      unpredictable, and hitly_ + 32 base64url characters
+ *      unpredictable, and hitly_ + 32 base64url characters; a 40-key sample
+ *      must cover the full charset and share no long aligned run
  *   H7-HASH-MD5             — stored hash is a 64-hex SHA-256 digest
  *
  * The Cloud-edition cap tests mirror lib/tier-limits.live.test.ts: the cloud
@@ -169,12 +172,22 @@ const countKeys = (workspaceId: string) =>
 
 interface CallOptions {
   cookie?: string | null
+  /** Send the session as `Authorization: Bearer <token>` instead of a cookie. */
+  bearer?: string | null
   origin?: string | null
   contentType?: string | null
   body?: unknown
   headers?: Record<string, string>
   /** Explicit x-hitly-workspace-id selection; defaults to the suite workspace. */
   workspace?: string
+}
+
+// The Better Auth session cookie is `better-auth.session_token=<token>`; the
+// bearer plugin accepts that same token in the Authorization header.
+function bearerTokenFrom(cookie: string): string {
+  const match = /(?:^|;\s*)better-auth\.session_token=([^;]+)/.exec(cookie)
+  if (!match) throw new Error('fixture cookie carries no session token')
+  return match[1]
 }
 
 // The header is authoritative for workspace resolution (it wins over the
@@ -185,6 +198,7 @@ let defaultWorkspace: string | null = null
 function buildRequest(path: string, opts: CallOptions): NextRequest {
   const headers = new Headers()
   if (opts.cookie) headers.set('cookie', opts.cookie)
+  if (opts.bearer) headers.set('authorization', `Bearer ${opts.bearer}`)
   if (opts.origin !== null) headers.set('origin', opts.origin ?? APP_URL)
   if (opts.contentType !== null) headers.set('content-type', opts.contentType ?? 'application/json')
   const workspace = opts.workspace ?? defaultWorkspace
@@ -252,7 +266,7 @@ before(async () => {
     .values({ id: `pmm_${run}_${member.id.slice(-13)}`, workspaceId: workspaceA, projectId: projectA, userId: member.id, role: 'user' })
   defaultWorkspace = workspaceA
 
-  // A real ingest key — what the MAstra CLI uses against /api/v1/ingest —
+  // A real ingest key — what a CLI client uses against /api/v1/ingest —
   // minted with the production generator and stored the production way.
   ingestRaw = generateApiKey().raw
   await insertKeyRow(workspaceA, projectA, ingestRaw)
@@ -325,8 +339,8 @@ describe('POST /api/v1/projects + /api/v1/projects/[id]/api-keys — live guards
   })
 
   it('S6-CROSS-WORKSPACE-DOUBLE-DROP: a foreign project id is 404 on the key route', async () => {
-    // owner is a member of both workspaces; selecting workspace A and naming
-    // workspace B's project must not even be acknowledged. Dropping
+    // owner belongs only to workspace A; selecting A and naming a project
+    // that lives in workspace B must not even be acknowledged. Dropping
     // requireApiProject's scoping would let this fall through as a 201 —
     // never the documented 404.
     const foreign = await makeProject(workspaceB, 'foreign')
@@ -352,15 +366,36 @@ describe('POST /api/v1/projects + /api/v1/projects/[id]/api-keys — live guards
     assert.equal(keyed.status, 201)
   })
 
-  it('R6-ORIGIN-NULL-ALLOWED: missing or foreign Origin is 403 before any write', async () => {
+  it('R6-ORIGIN-NULL-ALLOWED: cookie clients need a same-site Origin; null/foreign 403 for everyone', async () => {
     const projectsBefore = await countProjects(workspaceA)
     const keysBefore = await countKeys(workspaceA)
-    for (const origin of [null, 'https://evil.example.com', 'null']) {
+    // Cookie client: a missing Origin is refused like a foreign one, and so
+    // are `Origin: null` (opaque origin, e.g. sandboxed frames) and foreign
+    // origins — before any write.
+    for (const origin of [null, 'null', 'https://evil.example.com']) {
       assert.equal((await callProjects({ cookie: owner.cookie, origin, body: PROJECT_BODY })).status, 403)
       assert.equal((await callKeys(projectA, { cookie: owner.cookie, origin, body: { name: 'x' } })).status, 403)
     }
+    // Bearer client: null and foreign Origin stay 403 — no Origin means
+    // "non-browser client", it never whitelists a hostile one.
+    const token = bearerTokenFrom(owner.cookie)
+    for (const origin of ['null', 'https://evil.example.com']) {
+      assert.equal((await callProjects({ bearer: token, origin, body: PROJECT_BODY })).status, 403)
+      assert.equal((await callKeys(projectA, { bearer: token, origin, body: { name: 'x' } })).status, 403)
+    }
     assert.equal(await countProjects(workspaceA), projectsBefore)
     assert.equal(await countKeys(workspaceA), keysBefore)
+  })
+
+  it('R6: a bearer client may omit Origin entirely and still provisions (2xx)', async () => {
+    // Scripts and CLIs send `Authorization: Bearer <session token>` with no
+    // Origin; that combination cannot be cross-site form-submitted, so it
+    // must be served, not refused.
+    const token = bearerTokenFrom(owner.cookie)
+    const created = await callProjects({ bearer: token, origin: null, body: PROJECT_BODY })
+    assert.equal(created.status, 201)
+    const keyed = await callKeys(projectA, { bearer: token, origin: null, body: { name: 'Bearer key' } })
+    assert.equal(keyed.status, 201)
   })
 
   it('H3/H7/H8: keys return plaintext once, store only a 12-char prefix and a SHA-256 digest', async () => {
@@ -404,6 +439,44 @@ describe('POST /api/v1/projects + /api/v1/projects/[id]/api-keys — live guards
         stored.some((row) => row.hashedKey === hashApiKey(key)),
         'every issued key must be verifiable by its SHA-256 hash',
       )
+    }
+  })
+
+  it('H4/H5/H6: a 40-key sample has full charset coverage and no long shared runs', async () => {
+    // Shape + uniqueness alone cannot tell a 192-bit CSPRNG from a seeded
+    // low-entropy or counter-based generator; a wide sample can.
+    const issued: string[] = []
+    for (let i = 0; i < 40; i++) {
+      const response = await callKeys(projectA, { cookie: owner.cookie, body: { name: `entropy-${i}` } })
+      assert.equal(response.status, 201)
+      const { apiKey } = await response.json()
+      // (a) every key has the documented shape.
+      assert.match(apiKey, /^hitly_[A-Za-z0-9_-]{32}$/, `key ${i} must match the documented shape`)
+      issued.push(apiKey)
+    }
+    const bodies = issued.map((key) => key.slice('hitly_'.length))
+    // (b) 1280 body characters must cover the full 64-symbol base64url
+    // alphabet — a timestamp- or counter-seeded body cannot (missing symbols).
+    const seen = new Set(bodies.join(''))
+    const expected = new Set('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_')
+    assert.deepEqual([...seen].sort(), [...expected].sort(), 'the 40-key sample must cover the full charset')
+    assert.equal(new Set(issued).size, issued.length, 'a counter generator may not replay a key')
+    // (c) characters after `hitly_` must not line up between keys: a counter
+    // generator keeps most positions fixed and varies only where the counter
+    // moves, so some pair shares a long run at the same positions.
+    for (let i = 0; i < issued.length; i++) {
+      for (let j = i + 1; j < issued.length; j++) {
+        let run = 0
+        let maxRun = 0
+        for (let p = 0; p < 32; p++) {
+          run = bodies[i][p] === bodies[j][p] ? run + 1 : 0
+          if (run > maxRun) maxRun = run
+        }
+        assert.ok(
+          maxRun <= 4,
+          `keys ${i}/${j} share a ${maxRun}-character run at the same positions — the generator is not random`,
+        )
+      }
     }
   })
 

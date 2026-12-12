@@ -12,11 +12,14 @@ export function workspaceMatches(request: Request, workspaceId: string): boolean
 
 // JSON-only writes prevent cross-origin HTML form submissions. Reject an
 // untrusted browser origin even if the request has a valid cookie session.
-// A missing Origin is treated like a foreign one, matching the session
-// routes' isSameOrigin guard.
+// A cookie-authenticated request must carry a same-site Origin (missing is
+// 403, like the session routes' isSameOrigin guard). A request authenticated
+// by a Bearer session token may omit Origin — it cannot be form-submitted by
+// a browser — but `Origin: null` and foreign origins are still refused.
 export async function readProvisioningBody(request: Request): Promise<Record<string, unknown> | NextResponse> {
   const origin = request.headers.get('origin')
-  if (!isTrustedAppOrigin(origin)) {
+  const bearerAuthed = /^\s*bearer\s+\S/i.test(request.headers.get('authorization') ?? '')
+  if ((origin !== null && !isTrustedAppOrigin(origin)) || (origin === null && !bearerAuthed)) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
   if (request.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/json') {
