@@ -2,7 +2,16 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import { Fragment } from 'react'
 import { adminNotFound, adminUnavailable } from './guard'
-import { handleAdminReauth, handleAuditList, handleStaffGrant, handleStaffList, handleStaffRevoke } from './routes'
+import {
+  handleAdminReauth,
+  handleAuditList,
+  handleStaffGrant,
+  handleStaffList,
+  handleStaffRevoke,
+  handleUserDelete,
+  handleUserSuspend,
+  handleUserUnsuspend,
+} from './routes'
 import { AdminLayout } from './shell'
 import { AdminOverview } from './pages/overview'
 import { AdminStaff } from './pages/staff'
@@ -36,6 +45,12 @@ describe('admin slots in the open-source edition', () => {
       ['audit list (signed in)', () => handleAuditList(request('GET'), SOME_CALLER)],
       ['reauth', () => handleAdminReauth(request('POST'), NO_CALLER)],
       ['reauth (signed in)', () => handleAdminReauth(request('POST'), SOME_CALLER)],
+      ['user suspend', () => handleUserSuspend(request('POST'), NO_CALLER, undefined, { userId: 'user_2' })],
+      ['user suspend (signed in)', () => handleUserSuspend(request('POST'), SOME_CALLER, undefined, { userId: 'user_2' })],
+      ['user unsuspend', () => handleUserUnsuspend(request('POST'), NO_CALLER, undefined, { userId: 'user_2' })],
+      ['user unsuspend (signed in)', () => handleUserUnsuspend(request('POST'), SOME_CALLER, undefined, { userId: 'user_2' })],
+      ['user delete', () => handleUserDelete(request('POST'), NO_CALLER, undefined, { userId: 'user_2' })],
+      ['user delete (signed in)', () => handleUserDelete(request('POST'), SOME_CALLER, undefined, { userId: 'user_2' })],
     ]
     for (const [name, run] of cases) {
       const response = await run()
