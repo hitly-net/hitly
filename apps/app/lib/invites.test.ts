@@ -26,6 +26,7 @@ import { newId } from './ids'
 import { inviteRouteDeps } from './invite-route-deps'
 import { runWithInviteSignup } from './invite-signup'
 import { handleInviteAccept, handleInviteLookup } from './invite-routes'
+import { AGE_CONFIRM_ERROR } from './age-confirmation'
 import {
   INVITE_TTL_DAYS,
   INVITE_TTL_MS,
@@ -45,6 +46,17 @@ import {
 if (!db || !auth) throw new Error('DATABASE_URL and BETTER_AUTH_SECRET required for tests')
 const database = db
 const authApi = auth.api
+
+/**
+ * better-auth types signUpEmail's body with the fields it knows; the
+ * ageConfirmed flag is read from the request body by the user-create hook and
+ * survives Better Auth's parsing at runtime, so tests pass it through this
+ * widened wrapper.
+ */
+async function signUpEmail(fields: Record<string, unknown>) {
+  const call = authApi.signUpEmail as unknown as (input: { body: Record<string, unknown> }) => Promise<unknown>
+  return call({ body: fields })
+}
 
 const APP_URL = process.env.BETTER_AUTH_URL ?? 'http://localhost:3001'
 const run = newId('t').slice(-10)
@@ -110,7 +122,10 @@ function jsonRequest(path: string, body: unknown, headers: Record<string, string
 }
 
 const accept = (body: unknown, headers?: Record<string, string>) =>
-  handleInviteAccept(jsonRequest('/api/v1/invites/accept', body, headers), inviteRouteDeps)
+  handleInviteAccept(
+    jsonRequest('/api/v1/invites/accept', { ageConfirmed: true, ...(body as Record<string, unknown>) }, headers),
+    inviteRouteDeps,
+  )
 const lookup = (body: unknown, headers?: Record<string, string>) =>
   handleInviteLookup(jsonRequest('/api/v1/invites/lookup', body, headers), inviteRouteDeps)
 
@@ -118,7 +133,7 @@ const lookup = (body: unknown, headers?: Record<string, string>) =>
 async function existingUserCookie(address: string, name = 'Existing User') {
   process.env.HITLY_SIGNUP_ENABLED = '1'
   try {
-    await authApi.signUpEmail({ body: { email: address, name, password: 'correct-horse-battery' } })
+    await signUpEmail({ email: address, name, password: 'correct-horse-battery', ageConfirmed: true })
   } finally {
     process.env.HITLY_SIGNUP_ENABLED = '0'
   }
@@ -260,11 +275,11 @@ describe('new user accepts with public signup off', () => {
     const address = email('pending')
     await invite(address)
     await assert.rejects(
-      () => authApi.signUpEmail({ body: { email: address, name: 'No Token', password: 'a-strong-password' } }),
+      () => signUpEmail({ email: address, name: 'No Token', password: 'a-strong-password', ageConfirmed: true }),
       /disabled/i,
     )
     await assert.rejects(
-      () => authApi.signUpEmail({ body: { email: email('stranger'), name: 'Stranger', password: 'a-strong-password' } }),
+      () => signUpEmail({ email: email('stranger'), name: 'Stranger', password: 'a-strong-password', ageConfirmed: true }),
       /disabled/i,
     )
     assert.equal(await userByEmail(address), null)
@@ -327,6 +342,49 @@ describe('existing user signs in and joins', () => {
   })
 })
 
+describe('post-join return URL (hitly#353)', () => {
+  it('honours a safe next from a signed-in accept', async () => {
+    const address = email('returner')
+    const cookie = await existingUserCookie(address)
+    const token = await invite(address)
+    const response = await accept({ token, next: '/inbox?workspaceId=abc123' }, { cookie })
+    assert.equal(response.status, 200)
+    const body = (await response.json()) as Record<string, unknown>
+    assert.equal(body.redirectTo, '/inbox?workspaceId=abc123')
+  })
+
+  it('falls back to the inbox when next is unsafe', async () => {
+    const address = email('phisher')
+    const cookie = await existingUserCookie(address)
+    for (const unsafe of ['https://evil.example/x', '//evil.example', '/\\evil.example', '%2f%2fevil.example', 'javascript:alert(1)']) {
+      // Each accept consumes its token, so every probe gets a fresh invite.
+      const token = await invite(address)
+      const response = await accept({ token, next: unsafe }, { cookie })
+      assert.equal(response.status, 200, unsafe)
+      const body = (await response.json()) as Record<string, unknown>
+      assert.equal(body.redirectTo, '/inbox', unsafe)
+    }
+  })
+
+  it('honours a safe next when the account is created during accept', async () => {
+    const address = email('brandnew')
+    const token = await invite(address)
+    const response = await accept({ token, name: 'Brand New', password: 'a-strong-password', next: '/settings/workspace?tab=members' })
+    assert.equal(response.status, 200, await response.clone().text())
+    const body = (await response.json()) as Record<string, unknown>
+    assert.equal(body.redirectTo, '/settings/workspace?tab=members')
+  })
+
+  it('defaults to the inbox when no next is sent', async () => {
+    const address = email('plain')
+    const token = await invite(address)
+    const response = await accept({ token, name: 'Plain Person', password: 'a-strong-password' })
+    assert.equal(response.status, 200)
+    const body = (await response.json()) as Record<string, unknown>
+    assert.equal(body.redirectTo, '/inbox')
+  })
+})
+
 describe('refusals', () => {
   it('refuses an expired token', async () => {
     const address = email('late')
@@ -378,7 +436,7 @@ describe('refusals', () => {
     const address = email('emailonly')
     await invite(address)
     process.env.HITLY_SIGNUP_ENABLED = '1'
-    await authApi.signUpEmail({ body: { email: address, name: 'Email Only', password: 'a-strong-password' } })
+    await signUpEmail({ email: address, name: 'Email Only', password: 'a-strong-password', ageConfirmed: true })
     process.env.HITLY_SIGNUP_ENABLED = '0'
     const user = await userByEmail(address)
     assert.ok(user)
@@ -391,7 +449,7 @@ async function signUpWithToken(token: string, address: string) {
   const context = { token, claimed: null, refusal: null as string | null }
   try {
     await runWithInviteSignup(context, () =>
-      authApi.signUpEmail({ body: { email: address, name: 'Hook', password: 'a-strong-password' } }),
+      signUpEmail({ email: address, name: 'Hook', password: 'a-strong-password', ageConfirmed: true }),
     )
     return { ok: true as const, context }
   } catch (error) {
@@ -572,7 +630,7 @@ describe('release after the hook consumed the token', () => {
     await assert.rejects(() =>
       acceptInviteWithNewAccount(token, async (invited) => {
         try {
-          await authApi.signUpEmail({ body: { email: invited, name: 'n'.repeat(5000), password: 'a-strong-password' } })
+          await signUpEmail({ email: invited, name: 'n'.repeat(5000), password: 'a-strong-password', ageConfirmed: true })
         } finally {
           // Observed from inside the failing attempt: the hook had consumed the invite.
           claimedInHook = Boolean((await inviteRow(token))?.acceptedAt)
@@ -660,6 +718,82 @@ describe('races', () => {
     assert.equal(responses.filter((r) => r.status === 200).length, 1)
     const rows = await database.select().from(users).where(eq(users.email, address))
     assert.equal(rows.length, 1)
+  })
+})
+
+describe('13-or-over confirmation at acceptance (#335)', () => {
+  it('better-auth itself refuses an unconfirmed sign-up and creates no user row', async () => {
+    const address = email('age-bare-signup')
+    await assert.rejects(
+      () => signUpEmail({ name: 'Young', email: address, password: 'a-strong-password' }),
+      /13 or over/,
+    )
+    assert.equal(await userByEmail(address), null, 'an unconfirmed sign-up creates no user row')
+  })
+
+  it('a new account must give the confirmation, and the invite survives the refusal', async () => {
+    const address = email('age-new')
+    const token = await invite(address)
+    const refused = await handleInviteAccept(
+      jsonRequest('/api/v1/invites/accept', { token, name: 'Young', password: 'a-strong-password' }),
+      inviteRouteDeps,
+    )
+    assert.equal(refused.status, 400)
+    assert.equal(((await refused.json()) as { error: string }).error, AGE_CONFIRM_ERROR)
+    assert.equal((await inviteRow(token))?.acceptedAt, null, 'a refusal must not consume the invite')
+    assert.equal(await userByEmail(address), null)
+
+    const ok = await accept({ token, name: 'Young', password: 'a-strong-password' })
+    assert.equal(ok.status, 200)
+    assert.ok((await userByEmail(address))?.ageConfirmedAt, 'invite sign-up records the confirmation')
+  })
+
+  it('a pre-gate signed-in account confirms once and the server stamps the time', async () => {
+    const address = email('age-existing')
+    const cookie = await existingUserCookie(address)
+    let user = (await userByEmail(address))!
+    assert.ok(user.ageConfirmedAt, 'created confirmed')
+    // Simulate an account that predates the requirement.
+    await database.update(users).set({ ageConfirmedAt: null }).where(eq(users.id, user.id))
+    const token = await invite(address)
+
+    const refused = await accept({ token, ageConfirmed: false }, { cookie })
+    assert.equal(refused.status, 400)
+    assert.equal(((await refused.json()) as { error: string }).error, AGE_CONFIRM_ERROR)
+    assert.equal(await membership(user.id), null, 'a refused acceptance creates no membership')
+    assert.equal((await inviteRow(token))?.acceptedAt, null, 'a refused acceptance does not consume the invite')
+
+    const ok = await accept({ token }, { cookie })
+    assert.equal(ok.status, 200)
+    user = (await userByEmail(address))!
+    assert.ok(user.ageConfirmedAt, 'the confirmation time is recorded server-side')
+    assert.ok(await membership(user.id))
+  })
+
+  it('the stamp is first-write-only: a later confirmation does not move it', async () => {
+    const address = email('age-stamp')
+    const cookie = await existingUserCookie(address)
+    const first = (await userByEmail(address))!.ageConfirmedAt!
+    const token = await invite(address)
+    assert.equal((await accept({ token }, { cookie })).status, 200)
+    const again = (await userByEmail(address))!
+    assert.equal(again.ageConfirmedAt?.getTime(), first.getTime())
+  })
+
+  it('lookup reports the confirmation state', async () => {
+    const address = email('age-lookup')
+    const token = await invite(address)
+    const anon = (await (await lookup({ token })).json()) as Record<string, unknown>
+    assert.equal(anon.ageConfirmed, null)
+
+    const cookie = await existingUserCookie(address)
+    const confirmed = (await (await lookup({ token }, { cookie })).json()) as Record<string, unknown>
+    assert.equal(confirmed.ageConfirmed, true)
+
+    const user = (await userByEmail(address))!
+    await database.update(users).set({ ageConfirmedAt: null }).where(eq(users.id, user.id))
+    const unconfirmed = (await (await lookup({ token }, { cookie })).json()) as Record<string, unknown>
+    assert.equal(unconfirmed.ageConfirmed, false)
   })
 })
 

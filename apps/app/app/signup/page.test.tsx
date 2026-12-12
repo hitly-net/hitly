@@ -20,6 +20,7 @@ import type { ReactNode } from 'react'
 import { cleanup, render, screen } from '@testing-library/react'
 
 const state = { signupEnabled: true }
+const authFormProps: { redirectTo?: string }[] = []
 
 mock.module(new URL('../../lib/signup.ts', import.meta.url).href, {
   namedExports: {
@@ -36,7 +37,10 @@ mock.module('next/navigation', {
 })
 mock.module(new URL('../../components/auth-form.tsx', import.meta.url).href, {
   namedExports: {
-    AuthForm: () => <div data-testid="auth-form" />,
+    AuthForm: (props: { redirectTo?: string }) => {
+      authFormProps.push(props)
+      return <div data-testid="auth-form" />
+    },
   },
 })
 mock.module(new URL('../../components/auth-layout.tsx', import.meta.url).href, {
@@ -50,13 +54,14 @@ mock.module(new URL('../../components/early-access-form.tsx', import.meta.url).h
   },
 })
 
-async function SignupPage() {
+async function SignupPage(searchParams: Record<string, string> = {}) {
   const { default: Page } = await import('./page')
-  return Page({ searchParams: Promise.resolve({}) })
+  return Page({ searchParams: Promise.resolve(searchParams) })
 }
 
 afterEach(() => {
   cleanup()
+  authFormProps.length = 0
 })
 
 test('enabled sign-up shows the consent line with the pinned terms and privacy hrefs (MUST-4)', async () => {
@@ -83,6 +88,7 @@ test('disabled sign-up shows the early-access form and no consent line (S176-A)'
   render(await SignupPage())
   screen.getByTestId('early-access-form')
   assert.equal(screen.queryByTestId('auth-form'), null)
+  assert.equal(screen.queryByRole('checkbox'), null, 'no age checkbox on the early-access path')
   assert.equal(screen.queryByText(/By signing up you agree to the/), null)
   assert.equal(screen.queryByRole('link', { name: 'Terms' }), null)
   assert.equal(screen.queryByRole('link', { name: 'Privacy Notice' }), null)
@@ -95,4 +101,39 @@ test('no social sign-in button renders while no provider is configured (MUST-5)'
   )
   assert.ok(!html.includes('data-social-provider'), 'no social buttons when socialProviders is empty')
   assert.ok(!/Continue with (Google|Microsoft)/.test(html), 'no hard-coded social buttons')
+})
+
+test('account controls sit behind the unticked 13-or-over checkbox (#335)', async () => {
+  state.signupEnabled = true
+  const { container } = render(await SignupPage())
+  const checkbox = screen.getByRole('checkbox') as HTMLInputElement
+  assert.equal(checkbox.checked, false, 'unticked by default')
+  screen.getByText('I confirm I am 13 or over.')
+  const fieldset = container.querySelector('fieldset') as HTMLFieldSetElement
+  assert.ok(fieldset, 'social buttons and the auth form are wrapped in a fieldset')
+  assert.equal(fieldset.disabled, true, 'controls disabled until ticked')
+  // The consent line and its links stay readable regardless of the tick state.
+  screen.getByRole('link', { name: 'Terms' })
+  screen.getByRole('link', { name: 'Privacy Notice' })
+})
+
+// --- next survives sign-up (hitly#353) --------------------------------------
+
+test('a safe next is passed to the sign-up form as redirectTo (#353)', async () => {
+  state.signupEnabled = true
+  render(await SignupPage({ next: '/inbox?workspaceId=abc123' }))
+  assert.equal(authFormProps.at(-1)?.redirectTo, '/inbox?workspaceId=abc123')
+})
+
+test('an unsafe next is dropped before reaching the sign-up form (#353)', async () => {
+  state.signupEnabled = true
+  render(await SignupPage({ next: 'https://evil.example/landing' }))
+  assert.equal(authFormProps.at(-1)?.redirectTo, undefined)
+})
+
+test('the log-in link carries the safe next (#353)', async () => {
+  state.signupEnabled = true
+  render(await SignupPage({ next: '/inbox?workspaceId=abc123' }))
+  const login = screen.getByRole('link', { name: 'Log in' })
+  assert.equal(login.getAttribute('href'), '/login?next=%2Finbox%3FworkspaceId%3Dabc123')
 })

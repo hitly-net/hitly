@@ -7,20 +7,26 @@ effective: "[EFFECTIVE DATE]"
 
 # HITLy™ Cloud Terms of Service
 
-These Terms are a contract between **Metaspan Ltd**, trading as HITLy™ (company number 13641200, registered in England and Wales, registered office 3 Saxon Way West, Corby NN18 9EZ) ("Metaspan", "we", "us"), and the business or organisation that uses HITLy Cloud ("Customer", "you").
+These Terms are a contract between **Metaspan Ltd**, trading as HITLy™ (company number 13641200, registered in England and Wales, registered office 3 Saxon Way West, Corby NN18 9EZ) ("Metaspan", "we", "us"), and the business, organisation or individual that uses HITLy Cloud ("Customer", "you").
 
-By creating an account, or by clicking to accept, you agree to these Terms. You also confirm that you are accepting on behalf of a business and that you have authority to bind it. These Terms include:
+By creating an account, or by clicking to accept, you agree to these Terms. If you accept on behalf of a business or organisation, you confirm that you have authority to bind it. If you are a consumer, section 14 also applies. These Terms include:
 - the Acceptable Use Policy (https://hitly.net/aup);
 - the Data Processing Agreement (https://hitly.net/dpa);
 - the Billing Terms in section 6.
 
-## 1. Business use only
+## 1. Who can use HITLy
 
-1.1 HITLy Cloud is for business and professional use only. It is not offered to consumers. If you are an individual, you may use it only for your trade, business, craft or profession.
+1.1 HITLy Cloud is for businesses, organisations and individuals, including consumers. Anyone aged 13 or over may create an account, as set out below.
 
-1.2 Every user must be at least 18 years old.
+1.2 **Minimum age.** You must be at least 13 to create an account or use the Service. HITLy is not directed at children under 13, and we delete any account that we learn belongs to a child under that age.
 
-1.3 You are responsible for your users. That includes their compliance with these Terms and the security of their credentials, API keys and devices.
+1.3 **Account Owner and paid plans.** The person who creates an account and accepts these Terms for it is the "Account Owner". Anyone aged 13 or over may be the Account Owner of a free plan. The Account Owner of any paid plan, and anyone who enters into a paid subscription for the Service, must be at least 18 years old. If the Account Owner acts for a business or organisation, they must be authorised to bind it.
+
+1.5 **If you use HITLy as an individual.** If you use HITLy on your own, and not as part of a business or organisation, you are responsible for your own approvals and decisions. If you are under 18, an adult account owner is needed for any paid plan (see 1.3). If you are a consumer, section 14 also applies.
+
+1.6 **No checks, and what we record.** We do not check the age, identity, capacity or authority of our customers or their users. We record each approval, rejection and answer as an instruction given through the account. We are not responsible for whether any decision is valid, binding or enforceable as between you and anyone else. Section 4.2 applies.
+
+1.7 You are responsible for your users. That includes their compliance with these Terms and the security of their credentials, API keys and devices.
 
 ## 2. The service
 
@@ -44,7 +50,7 @@ By creating an account, or by clicking to accept, you agree to these Terms. You 
 
 3.5 You are responsible for:
 - having a lawful basis for the Customer Data and for the endpoints you configure, such as evidence sinks and telemetry exporters;
-- not submitting special category data, criminal offence data, or children's data, unless we have agreed to it in writing.
+- not submitting special category data, criminal offence data, or the personal data of children, unless we have agreed to it in writing. This does not apply to the account and decision data of users who are 13 or over and are allowed to use the Service under section 1.2, which may be submitted.
 
 ## 4. Human-in-the-loop decisions
 
@@ -86,7 +92,7 @@ Plan features, limits and list prices are shown at https://hitly.net and in the 
 
 6.5 **Downgrades**, including a return to Solo, take effect at the end of the current period. You keep the higher plan until then. We do not refund the unused part of a period.
 
-6.6 **Cancellation** stops renewal. Access continues until the end of the period you have paid for. The workspace then returns to Solo limits, including approval caps and shorter retention. Because HITLy is a business service, there is no statutory 14-day consumer cancellation right.
+6.6 **Cancellation** stops renewal. Access continues until the end of the period you have paid for. The workspace then returns to Solo limits, including approval caps and shorter retention. If you are a consumer, you also have the cancellation rights in section 14.
 
 6.7 **Failed payments.** Stripe will retry the payment. If an invoice stays unpaid, we may restrict the workspace.
 
@@ -111,7 +117,7 @@ Plan features, limits and list prices are shown at https://hitly.net and in the 
 
 7.4 After termination, we delete Customer Data as described in the DPA and our Privacy Notice. Live data is deleted at once. HITLy Cloud backup copies roll off within up to 5 months. Pre-release database copies are deleted from the server within 30 days; any copies inside HITLy Cloud backups roll off with the backups, within up to 5 months. Until backups roll off, they are kept secure and are not used for anything else. If we ever restore from a backup, we re-apply account deletions made since that backup before the service resumes. Before you leave, you can ask support for a copy of your data through a Data request.
 
-7.5 Sections 3, 4, 8 to 13, and any accrued payment obligations, survive termination.
+7.5 Sections 3, 4, 8 to 14, and any accrued payment obligations, survive termination.
 
 ## 8. Intellectual property and feedback
 
@@ -167,4 +173,22 @@ You will defend and indemnify us against third-party claims arising from:
 
 13.7 **Third parties.** No third party has rights under the Contracts (Rights of Third Parties) Act 1999.
 
-13.8 **Governing law and courts.** These Terms, and any dispute or claim arising from them, including non-contractual disputes or claims, are governed by the law of England and Wales. The courts of England and Wales have exclusive jurisdiction.
+13.8 **Governing law and courts.** These Terms, and any dispute or claim arising from them, including non-contractual disputes or claims, are governed by the law of England and Wales. The courts of England and Wales have exclusive jurisdiction. If you are a consumer, section 14.7 applies instead where it gives you the right to use other courts.
+
+## 14. Consumers in the UK
+
+14.1 **Who is a consumer.** You are a consumer if you are an individual and you use HITLy wholly or mainly for purposes outside your trade, business, craft or profession. If this section conflicts with another part of these Terms, this section wins for consumers.
+
+14.2 **Your 14-day right to cancel a paid plan.** If you are a consumer and you buy a paid plan online, you can cancel it within 14 days without giving a reason, under the Consumer Contracts (Information, Cancellation and Additional Charges) Regulations 2013. The 14 days run from the day after the day you enter into the contract. You do not have this right for a free plan, because there is no payment.
+
+14.3 **Starting the service during the 14 days.** We will start your paid plan straight away only if you expressly ask us to. At checkout we will ask you to confirm that you want the service to start now, and to acknowledge that, if you cancel after it has started, you will have to pay a proportionate amount for the service supplied up to the time you tell us you are cancelling. If you cancel after the service has started at your request, we will refund what you paid, less that proportionate amount. If we did not give you the information about your right to cancel that the law requires, or we started the service without your express request, you do not have to pay anything for the service supplied in the cancellation period.
+
+14.4 **If the service is fully performed within the 14 days.** You lose the right to cancel only if the service has been fully performed, it began after your express request, and you acknowledged that you would lose the right once it was fully performed. A monthly paid plan that continues is not fully performed during the 14 days.
+
+14.5 **How to cancel, and refunds.** To cancel, email support@hitly.net with "Cancel" in the subject line, use the cancellation option in the app if one is available, or use the model cancellation form in Part B of Schedule 3 to the Consumer Contracts Regulations 2013. You can use any clear statement. We will refund you within 14 days of the day we are told you are cancelling, using the same payment method you used to pay, unless you agree otherwise. We will not charge a fee for the refund.
+
+14.6 **Your statutory rights, and limits on our liability.** Nothing in these Terms affects your statutory rights as a consumer under the Consumer Rights Act 2015. We must provide the Service with reasonable care and skill, and information we give you about the Service that you rely on is binding on us, as that Act provides. We cannot exclude or limit these rights. Nothing in these Terms limits our liability for death or personal injury caused by negligence, for fraud or fraudulent misrepresentation, or for anything else that cannot lawfully be limited. The liability caps in section 11, the "as is" statement in section 10.2 and the indemnity in section 12 apply to consumers only to the extent the law allows. Terms in these Terms must be fair and transparent. If a term is unfair under the Consumer Rights Act 2015, it does not bind you.
+
+14.7 **Courts.** If you are a consumer, you may bring proceedings against us in the courts of the part of the United Kingdom where you live, and we may bring proceedings against you only in those courts.
+
+14.8 **Renewals.** Paid plans renew automatically each month until cancelled (see 6.6). You can cancel a renewal at any time before it happens, in the app or by emailing support@hitly.net. Cancellation stops the next renewal. Access continues until the end of the period you have paid for, and you are not charged again.

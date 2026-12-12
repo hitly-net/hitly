@@ -9,7 +9,13 @@ export const inviteRouteDeps: InviteRouteDeps = {
   async getSessionUser(request) {
     if (!auth) return null
     const session = await auth.api.getSession({ headers: request.headers })
-    return session?.user ? { id: session.user.id, email: session.user.email } : null
+    return session?.user
+      ? {
+          id: session.user.id,
+          email: session.user.email,
+          ageConfirmedAt: (session.user as { ageConfirmedAt?: Date | string | null }).ageConfirmedAt ?? null,
+        }
+      : null
   },
   async findUserIdByEmail(email) {
     if (!db) return null

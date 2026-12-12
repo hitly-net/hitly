@@ -1,7 +1,6 @@
 {
   "name": "@hitly/plugin-http",
-  "version": "0.0.1",
-  "private": true,
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "homepage": "https://hitly.net/integrations/http",
   "bugs": {
@@ -19,18 +18,37 @@
     "role": "sdk"
   },
   "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./src/index.ts",
-    "./sign": "./src/sign.ts",
-    "./deliver": "./src/deliver.ts",
-    "./callback-auth": "./src/callback-auth.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./sign": {
+      "types": "./dist/sign.d.ts",
+      "default": "./dist/sign.js"
+    },
+    "./deliver": {
+      "types": "./dist/deliver.d.ts",
+      "default": "./dist/deliver.js"
+    },
+    "./callback-auth": {
+      "types": "./dist/callback-auth.d.ts",
+      "default": "./dist/callback-auth.js"
+    }
   },
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
     "test": "tsx --test src/**/*.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@hitly/core": "*"
+    "@hitly/core": "^0.2.0"
   },
   "devDependencies": {
     "tsx": "^4.23.12",

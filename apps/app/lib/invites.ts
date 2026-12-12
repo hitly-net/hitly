@@ -303,6 +303,21 @@ async function refusalAfterFailedClaim(database: Database | Tx, token: string, e
 export type AcceptResult = { ok: true; workspaceId: string } | { ok: false; reason: InviteRefusal }
 
 /**
+ * Records the server time of a "I confirm I am 13 or over." self-certification
+ * on an existing account (#335). First write wins: a stamp already on the row
+ * (from sign-up or an earlier acceptance) is never moved.
+ */
+export async function stampAgeConfirmation(
+  userId: string,
+  database: Database = requireDatabase(),
+): Promise<void> {
+  await database
+    .update(users)
+    .set({ ageConfirmedAt: new Date() })
+    .where(and(eq(users.id, userId), isNull(users.ageConfirmedAt)))
+}
+
+/**
  * A signed-in user accepts an invite. Their account email must match the
  * invite. The claim and the membership insert commit together.
  */

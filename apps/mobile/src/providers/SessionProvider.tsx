@@ -58,7 +58,7 @@ type SessionContextValue = {
   chooseHosted: (url: string) => Promise<void>
   /** Sign in on the selected instance and add (or refresh) that account. Other accounts are untouched. */
   signIn: (email: string, password: string) => Promise<void>
-  signUp: (name: string, email: string, password: string) => Promise<void>
+  signUp: (name: string, email: string, password: string, ageConfirmed: boolean) => Promise<void>
   /** Sign the active account out; other accounts stay signed in. */
   signOut: () => Promise<void>
   switchAccount: (id: string) => Promise<void>
@@ -67,7 +67,7 @@ type SessionContextValue = {
   acceptSwitch: (id: string) => Promise<AttentionLink | null>
   /** Dismiss the switch prompt: current account unchanged, link not opened. */
   cancelSwitch: () => void
-  setWorkspace: (id: string) => Promise<void>
+  setWorkspace: (id: string) => Promise<boolean>
   refreshWorkspaces: () => Promise<void>
   setPendingLink: (link: AttentionLink | null) => Promise<void>
   consumePendingLink: () => Promise<AttentionLink | null>
@@ -274,10 +274,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   )
 
   const signUp = useCallback(
-    async (name: string, email: string, password: string) => {
+    async (name: string, email: string, password: string, ageConfirmed: boolean) => {
       if (!instance) throw new Error('Choose Cloud or a hosted URL first')
       const api = createHitlyClient({ baseUrl: instance.baseUrl })
-      const data = await api.signUp(name, email, password)
+      const data = await api.signUp(name, email, password, ageConfirmed)
       const account: StoredAccount = { id: '', instance, user: data.user, token: data.token, workspaceId: null }
       await applySession(addAccountToSession(sessionRef.current, account))
       setWorkspaces([])
@@ -334,17 +334,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const setWorkspace = useCallback(
     async (id: string) => {
-      if (!client) return
+      if (!client) return false
       const activeId = sessionRef.current.activeAccountId
-      if (!activeId) return
+      if (!activeId) return false
       try {
         await client.setWorkspace(id)
         await applySession(setAccountWorkspace(sessionRef.current, activeId, id))
         setWorkspacesError(null)
+        return true
       } catch (err) {
         // Stay pointed at the previous workspace — the header and the cookie both
         // still say the old one — and say why in the picker's banner.
         setWorkspacesError(err instanceof Error ? err.message : 'Could not switch workspace')
+        return false
       }
     },
     [client, applySession],

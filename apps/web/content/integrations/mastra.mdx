@@ -3,7 +3,7 @@ title: Mastra
 description: Suspend a Mastra agent tool or workflow step, review it in HITLy, resume or bail.
 ---
 
-[Mastra](https://mastra.ai/docs/workflows/human-in-the-loop) pauses with `suspend()` and continues with `resume()` / `bail()`. HITL<sub><i>y</i></sub> owns the reviewer UI. Note: Not yet on npm. Use inside the monorepo or copy `packages/plugin-mastra/src`. Chat with the demo agent in [Mastra Studio](https://mastra.ai/docs/studio/overview) (`mastra dev`, http://localhost:4111).
+[Mastra](https://mastra.ai/docs/workflows/human-in-the-loop) pauses with `suspend()` and continues with `resume()` / `bail()`. HITL<sub><i>y</i></sub> owns the reviewer UI. Install the adapter with `npm install @hitly/plugin-mastra`, or copy `packages/plugin-mastra/src` if you vendor dependencies. Chat with the demo agent in [Mastra Studio](https://mastra.ai/docs/studio/overview) (`mastra dev`, http://localhost:4111).
 
 ## How it works with HITL<sub><i>y</i></sub>
 
@@ -25,7 +25,7 @@ See the runnable project in `examples/mastra` (agent + workflow).
 
 ## Setup
 
-Clone the monorepo and set up the local HITL<sub><i>y</i></sub> app:
+Clone this repository and set up the local HITL<sub><i>y</i></sub> app — a Mastra project only needs `npm install @hitly/plugin-mastra`:
 
 ```bash
 git clone https://github.com/hitly-net/hitly.git

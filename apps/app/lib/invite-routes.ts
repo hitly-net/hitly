@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { appOwnOrigin } from './cors'
 import { applyFailedAuthLimit, applyRestLimit, hashRestSubject } from './rest-limit'
 import { normaliseEmail } from './invite-signup'
+import { AGE_CONFIRM_ERROR } from './age-confirmation'
 import {
   acceptInviteAsUser,
   acceptInviteWithNewAccount,
@@ -10,12 +11,14 @@ import {
   lookupInvite,
   refusalMessage,
   refusalStatus,
+  stampAgeConfirmation,
 } from './invites'
 import { MIN_PASSWORD_LENGTH } from './password-reset'
+import { safeReturnPath } from './safe-return'
 
 export const WORKSPACE_COOKIE = 'hitly-workspace-id'
 
-type SessionUser = { id: string; email: string }
+type SessionUser = { id: string; email: string; ageConfirmedAt?: Date | string | null }
 
 /**
  * What the invite routes need from Better Auth, injectable so tests can run
@@ -26,7 +29,7 @@ export type InviteRouteDeps = {
   findUserIdByEmail: (email: string) => Promise<string | null>
   signUp: (
     request: Request,
-    body: { email: string; name: string; password: string },
+    body: { email: string; name: string; password: string; ageConfirmed: true },
   ) => Promise<{ userId: string; setCookies: string[] }>
 }
 
@@ -93,11 +96,15 @@ export async function handleInviteLookup(request: Request, deps: InviteRouteDeps
     accountExists: (await deps.findUserIdByEmail(invitedEmail)) !== null,
     signedInEmail: session ? normaliseEmail(session.email) : null,
     emailMatches: session ? emailsMatch(session.email, invitedEmail) : null,
+    ageConfirmed: session ? session.ageConfirmedAt != null : null,
   })
 }
 
-function joined(workspaceId: string, setCookies: string[] = []) {
-  const response = json({ ok: true, workspaceId, redirectTo: '/inbox' })
+function joined(workspaceId: string, setCookies: string[] = [], next?: unknown) {
+  // The client may ask to land somewhere specific after joining (#353);
+  // only a same-site relative path is honoured, anything else goes to the inbox.
+  const redirectTo = safeReturnPath(next) ?? '/inbox'
+  const response = json({ ok: true, workspaceId, redirectTo })
   // cookies.set rewrites the set-cookie header, so it goes before the raw session cookies.
   response.cookies.set(WORKSPACE_COOKIE, workspaceId, { path: '/', sameSite: 'lax' })
   for (const cookie of setCookies) response.headers.append('set-cookie', cookie)
@@ -132,10 +139,21 @@ export async function handleInviteAccept(request: Request, deps: InviteRouteDeps
 
   const session = await deps.getSessionUser(request)
   if (session) {
+    // An account that predates the 13-or-over gate confirms once here, at
+    // its first acceptance; the timestamp is written server-side only.
+    // Refused before the claim so a refusal never consumes the invite.
+    if (session.ageConfirmedAt == null && body.ageConfirmed !== true) {
+      return json({ ok: false, error: AGE_CONFIRM_ERROR }, 400)
+    }
     const result = await acceptInviteAsUser(token, session)
-    return result.ok ? joined(result.workspaceId) : refusal(result.reason)
+    if (!result.ok) return refusal(result.reason)
+    if (session.ageConfirmedAt == null && body.ageConfirmed === true) {
+      await stampAgeConfirmation(session.id)
+    }
+    return joined(result.workspaceId, [], body.next)
   }
 
+  if (body.ageConfirmed !== true) return json({ ok: false, error: AGE_CONFIRM_ERROR }, 400)
   const name = typeof body.name === 'string' ? body.name.trim() : ''
   const password = typeof body.password === 'string' ? body.password : ''
   if (!name || name.length > 255) return json({ ok: false, error: 'Enter your name.' }, 400)
@@ -145,10 +163,10 @@ export async function handleInviteAccept(request: Request, deps: InviteRouteDeps
 
   try {
     const result = await acceptInviteWithNewAccount(token, async (email) => {
-      const created = await deps.signUp(request, { email, name, password })
+      const created = await deps.signUp(request, { email, name, password, ageConfirmed: true })
       return { userId: created.userId, result: created.setCookies }
     })
-    return result.ok ? joined(result.workspaceId, result.result) : refusal(result.reason)
+    return result.ok ? joined(result.workspaceId, result.result, body.next) : refusal(result.reason)
   } catch {
     // The invite was released, so the same link can be retried. Log no
     // request detail: the body carries the token and the password.

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseAttentionLink, parsePushData } from './linking'
+import {
+  decideWorkspaceInboxLink,
+  parseAttentionLink,
+  parsePushData,
+  parseWorkspaceInboxLink,
+} from './linking'
 
 test('parseAttentionLink: hitly://inbox/apr_123', () => {
   const result = parseAttentionLink('hitly://inbox/apr_123')
@@ -138,4 +143,80 @@ test('parsePushData: userId passes through for multi-account devices', () => {
 test('parsePushData: userId key omitted when absent or non-string', () => {
   assert.equal('userId' in (parsePushData({ type: 'approval', approvalId: 'apr_1' }) ?? {}), false)
   assert.equal('userId' in (parsePushData({ type: 'approval', approvalId: 'apr_1', userId: 7 }) ?? {}), false)
+})
+
+test('parseWorkspaceInboxLink: https cloud inbox with workspaceId', () => {
+  assert.deepEqual(parseWorkspaceInboxLink('https://cloud.hitly.net/inbox?workspaceId=ws_1'), {
+    workspaceId: 'ws_1',
+  })
+})
+
+test('parseWorkspaceInboxLink: hitly scheme inbox with workspaceId', () => {
+  assert.deepEqual(parseWorkspaceInboxLink('hitly://inbox?workspaceId=ws_1'), {
+    workspaceId: 'ws_1',
+  })
+})
+
+test('parseWorkspaceInboxLink: trailing slash still matches', () => {
+  assert.deepEqual(parseWorkspaceInboxLink('https://cloud.hitly.net/inbox/?workspaceId=ws_1'), {
+    workspaceId: 'ws_1',
+  })
+})
+
+test('parseWorkspaceInboxLink: workspaceId is trimmed', () => {
+  assert.deepEqual(parseWorkspaceInboxLink('https://cloud.hitly.net/inbox?workspaceId=%20ws_1%20'), {
+    workspaceId: 'ws_1',
+  })
+})
+
+test('parseWorkspaceInboxLink: item links belong to parseAttentionLink', () => {
+  assert.equal(parseWorkspaceInboxLink('https://cloud.hitly.net/inbox/apr_123?workspaceId=ws_1'), null)
+  assert.equal(parseWorkspaceInboxLink('hitly://inbox/apr_123?workspaceId=ws_1'), null)
+})
+
+test('parseWorkspaceInboxLink: bare inbox without workspaceId returns null', () => {
+  assert.equal(parseWorkspaceInboxLink('https://cloud.hitly.net/inbox'), null)
+  assert.equal(parseWorkspaceInboxLink('hitly://inbox'), null)
+})
+
+test('parseWorkspaceInboxLink: empty or whitespace workspaceId returns null', () => {
+  assert.equal(parseWorkspaceInboxLink('https://cloud.hitly.net/inbox?workspaceId='), null)
+  assert.equal(parseWorkspaceInboxLink('https://cloud.hitly.net/inbox?workspaceId=%20%20'), null)
+})
+
+test('parseWorkspaceInboxLink: wrong path or host returns null', () => {
+  assert.equal(parseWorkspaceInboxLink('https://cloud.hitly.net/settings?workspaceId=ws_1'), null)
+  assert.equal(parseWorkspaceInboxLink('hitly://workspace?workspaceId=ws_1'), null)
+})
+
+test('parseWorkspaceInboxLink: invalid, null, undefined return null', () => {
+  assert.equal(parseWorkspaceInboxLink('not a url'), null)
+  assert.equal(parseWorkspaceInboxLink(null), null)
+  assert.equal(parseWorkspaceInboxLink(undefined), null)
+})
+
+const WS_LIST = [
+  { id: 'ws_1', name: 'Acme' },
+  { id: 'ws_2', name: 'Derek\u2019s personal space' },
+]
+
+test('decideWorkspaceInboxLink: active workspace opens directly', () => {
+  assert.deepEqual(decideWorkspaceInboxLink('ws_1', 'ws_1', WS_LIST, null), { action: 'open' })
+})
+
+test('decideWorkspaceInboxLink: known other workspace needs confirm', () => {
+  assert.deepEqual(decideWorkspaceInboxLink('ws_2', 'ws_1', WS_LIST, null), {
+    action: 'confirm',
+    workspaceName: 'Derek\u2019s personal space',
+  })
+})
+
+test('decideWorkspaceInboxLink: unknown workspace is rejected when the list loaded', () => {
+  assert.deepEqual(decideWorkspaceInboxLink('ws_9', 'ws_1', WS_LIST, null), { action: 'unknown' })
+})
+
+test('decideWorkspaceInboxLink: unknown workspace with a failed list is unavailable', () => {
+  assert.deepEqual(decideWorkspaceInboxLink('ws_9', 'ws_1', [], 'Workspaces failed to load'), {
+    action: 'unavailable',
+  })
 })
