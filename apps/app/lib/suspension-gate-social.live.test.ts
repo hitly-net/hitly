@@ -109,7 +109,7 @@ async function startSocialSignIn(email: string): Promise<{ url: string; cookie: 
     new Request(`${APP_URL}/api/auth/sign-in/social`, {
       method: 'POST',
       headers: { origin: APP_URL, 'content-type': 'application/json' },
-      body: JSON.stringify({ provider: 'google', callbackURL: `${APP_URL}/dashboard` }),
+      body: JSON.stringify({ provider: 'google', callbackURL: '/dashboard' }),
     }),
   )
   assert.equal(response.status, 200, 'starting a social sign-in must succeed')
@@ -159,7 +159,9 @@ describe('suspension gate on the GET mint path (OAuth callback)', () => {
     const admitted = await completeSocialCallback(start)
     // The mint must be real, or every refusal below would be vacuous.
     assert.equal(admitted.status, 302, 'a completed callback redirects to the callback url')
-    assert.equal(admitted.headers.get('location'), `${APP_URL}/dashboard`)
+    // Better Auth echoes the relative callbackURL; the browser resolves it
+    // against the app origin, which is where the session cookie is scoped.
+    assert.equal(admitted.headers.get('location'), '/dashboard')
     assert.equal(sessionCookieCount(admitted), 1, 'the callback must mint a session cookie')
     assert.ok((await sessionCount(target.id)) >= 1, 'the callback must store a session row')
   })
