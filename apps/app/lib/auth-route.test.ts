@@ -103,3 +103,130 @@ describe('auth catch-all 404 handling', () => {
     assert.deepEqual(await response.json(), { error: 'Database not configured' })
   })
 })
+
+// --- callbackURL guard (hitly#353) -------------------------------------------
+
+function fakeHandler(url: string, init?: RequestInit) {
+  return new Request(`http://localhost:3001/api/auth${url}`, init)
+}
+
+async function run(request: Request) {
+  const { handleAuthRequest } = await loadRoute()
+  let reached = false
+  const response = await handleAuthRequest(request, async () => {
+    reached = true
+    return NextResponse.json({ ok: true })
+  })
+  return { response, reached }
+}
+
+describe('auth catch-all callbackURL guard (hitly#353)', () => {
+  const unsafe = [
+    'https://evil.example/landing',
+    '//evil.example',
+    '/\\evil.example',
+    '%2f%2fevil.example',
+    'javascript:alert(1)',
+  ]
+
+  for (const value of unsafe) {
+    it(`rejects an unsafe callbackURL on POST /sign-in/social (${JSON.stringify(value)})`, async () => {
+      const { response, reached } = await run(
+        fakeHandler('/sign-in/social', {
+          method: 'POST',
+          body: JSON.stringify({ provider: 'google', callbackURL: value }),
+          headers: { 'content-type': 'application/json' },
+        }),
+      )
+      assert.equal(response.status, 400)
+      assert.deepEqual(await response.json(), { error: 'INVALID_CALLBACK_URL' })
+      assert.equal(reached, false, 'better-auth must not run for an unsafe callbackURL')
+    })
+
+    it(`rejects an unsafe callbackURL on GET /callback/google (${JSON.stringify(value)})`, async () => {
+      const { response, reached } = await run(
+        fakeHandler(`/callback/google?callbackURL=${encodeURIComponent(value)}`),
+      )
+      assert.equal(response.status, 400)
+      assert.equal(reached, false)
+    })
+  }
+
+  it('rejects an unsafe callbackURL on GET /magic-link/verify', async () => {
+    const { response, reached } = await run(
+      fakeHandler('/magic-link/verify?token=abc&callbackURL=' + encodeURIComponent('https://evil.example/x')),
+    )
+    assert.equal(response.status, 400)
+    assert.equal(reached, false)
+  })
+
+  it('rejects an unsafe callbackURL on POST /sign-in/email-otp', async () => {
+    const { response, reached } = await run(
+      fakeHandler('/sign-in/email-otp', {
+        method: 'POST',
+        body: JSON.stringify({ otp: '123456', callbackURL: 'javascript:alert(1)' }),
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    assert.equal(response.status, 400)
+    assert.equal(reached, false)
+  })
+
+  it('lets a same-site callbackURL through on POST /sign-in/social', async () => {
+    const { response, reached } = await run(
+      fakeHandler('/sign-in/social', {
+        method: 'POST',
+        body: JSON.stringify({ provider: 'google', callbackURL: '/inbox?workspaceId=abc123' }),
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    assert.equal(reached, true)
+    assert.equal(response.status, 200)
+  })
+
+  it('lets a same-site callbackURL through on GET /callback/google', async () => {
+    const { response, reached } = await run(
+      fakeHandler('/callback/google?state=x&callbackURL=' + encodeURIComponent('/inbox?workspaceId=abc123')),
+    )
+    assert.equal(reached, true)
+    assert.equal(response.status, 200)
+  })
+
+  it('leaves sign-in endpoints without a callbackURL alone', async () => {
+    const { response, reached } = await run(
+      fakeHandler('/sign-in/social', {
+        method: 'POST',
+        body: JSON.stringify({ provider: 'google' }),
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    assert.equal(reached, true)
+    assert.equal(response.status, 200)
+  })
+
+  it('does not police endpoints outside the sign-in callback surface', async () => {
+    // sign-in/email never redirects on its own; the client decides where to
+    // go, so a stray callbackURL here is not a server-side redirect risk.
+    const { response, reached } = await run(
+      fakeHandler('/sign-in/email', {
+        method: 'POST',
+        body: JSON.stringify({ email: 'a@b.c', password: 'x', callbackURL: 'https://evil.example' }),
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    assert.equal(reached, true)
+    assert.equal(response.status, 200)
+  })
+
+  it('survives a body that is not a JSON object', async () => {
+    const { response, reached } = await run(
+      fakeHandler('/sign-in/social', {
+        method: 'POST',
+        body: '"just a string"',
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    assert.equal(reached, true)
+    assert.equal(response.status, 200)
+  })
+})

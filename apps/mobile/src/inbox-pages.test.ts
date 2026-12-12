@@ -70,7 +70,9 @@ test('source: inbox list has pull-to-refresh and a header refresh button', () =>
   assert.match(inboxSrc, /onRefresh=\{\(\) => void refreshFromStart\(\)\}/, 'pull-to-refresh must re-fetch from page 1')
   assert.match(
     inboxSrc,
-    /fetchInboxPage\(client\.inbox, \{ scope, q: q\.trim\(\) \|\| undefined \}\)/,
+    // Exact call shape (issue #352 added the optional projectId); the point of
+    // this assertion is that the page-1 fetch passes no cursor argument.
+    /fetchInboxPage\(client\.inbox, \{ scope, q: q\.trim\(\) \|\| undefined(?:, projectId: \w+)? \}\)/,
     'refresh must call fetchInboxPage without a cursor (page 1)',
   )
 })

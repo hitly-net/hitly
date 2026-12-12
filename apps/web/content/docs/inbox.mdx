@@ -19,6 +19,8 @@ Who sees which projects, who can decide, and who only watches is [governance](/d
 
 Each row shows plugin, action name, age, SLA, and status.
 
+For signed-in reviewers, integrations and bookmarks can use `/inbox?workspaceId=<id>` to identify an exact workspace. If another workspace is active, HITLy asks for confirmation before switching. Unknown or inaccessible workspace IDs do not fall back to another inbox. Scope and search filters keep the explicit workspace in the URL. This does not change the existing shared active-workspace behavior across tabs; item details still use the normal workspace selection.
+
 ## Decision actions
 
 Open `/inbox/[id]` or `/projects/[id]/item/[itemId]` to see:

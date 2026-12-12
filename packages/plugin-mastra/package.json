@@ -1,7 +1,6 @@
 {
   "name": "@hitly/plugin-mastra",
-  "version": "0.0.1",
-  "private": true,
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "homepage": "https://hitly.net/integrations/mastra",
   "bugs": {
@@ -19,14 +18,24 @@
     "role": "sdk"
   },
   "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
   },
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@hitly/core": "*"
+    "@hitly/core": "^0.2.0"
   },
   "peerDependencies": {
     "@mastra/core": ">=0.0.0"

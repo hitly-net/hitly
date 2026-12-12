@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { WORKSPACE_COOKIE, getAppContext } from '@/lib/context'
 import { canManageWorkspace } from '@/lib/rbac'
+import { safeReturnPath } from '@/lib/safe-return'
 import { touchWorkspaceUsed } from '@/lib/workspace'
 import { parseWorkspaceSettings, saveWorkspaceSettings } from '@/lib/workspace-settings'
 
@@ -24,7 +25,9 @@ export async function switchWorkspace(workspaceId: string, nextPath = '/') {
     console.error('[hitly workspace]', error instanceof Error ? error.message : error)
   }
   revalidatePath('/')
-  redirect(nextPath)
+  // The caller-supplied destination is honoured only when it is a same-site
+  // path (hitly#353); anything else lands on the default page.
+  redirect(safeReturnPath(nextPath) ?? '/')
 }
 
 export async function updateWorkspace(formData: FormData) {

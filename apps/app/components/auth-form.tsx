@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, type FormEvent } from 'react'
+import { navigateTo } from '@/lib/navigate'
+import { safeReturnPath } from '@/lib/safe-return'
 
 export function AuthForm({
   action,
@@ -9,6 +11,7 @@ export function AuthForm({
   redirectTo,
   fixedEmail,
   extraBody,
+  navigateImpl = navigateTo,
 }: {
   action: '/api/auth/sign-up/email' | '/api/auth/sign-in/email'
   submitLabel: string
@@ -19,6 +22,8 @@ export function AuthForm({
   fixedEmail?: string
   /** Merged into the JSON body (e.g. the age-confirmation flag, #335). */
   extraBody?: Record<string, unknown>
+  /** Navigation seam; tests inject a recorder (jsdom freezes window.location). */
+  navigateImpl?: (path: string) => void
 }) {
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
@@ -43,16 +48,13 @@ export function AuthForm({
         return
       }
       if (data.mfaRequired) {
-        window.location.href = '/login/mfa'
+        // Carry the return URL through the MFA step so it survives step 2 too.
+        const next = safeReturnPath(redirectTo)
+        navigateImpl(next ? `/login/mfa?next=${encodeURIComponent(next)}` : '/login/mfa')
         return
       }
-      const redirectPath =
-        redirectTo && redirectTo.startsWith('/') && !redirectTo.startsWith('//')
-          ? redirectTo
-          : action.includes('sign-up')
-            ? '/inbox'
-            : '/'
-      window.location.href = redirectPath
+      // Defence-in-depth: the prop is validated server-side, re-check here.
+      navigateImpl(safeReturnPath(redirectTo) ?? (action.includes('sign-up') ? '/inbox' : '/'))
     } catch {
       setError('Something went wrong')
       setPending(false)

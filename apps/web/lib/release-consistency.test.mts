@@ -31,7 +31,9 @@ test('the release consistency guard passes', () => {
 const VERSION = '0.9.0'
 
 /** A tree carrying every surface the guard reads, all agreeing. */
-function makeTree(options: { version?: string; tag?: string; annotated?: boolean } = {}): string {
+function makeTree(
+  options: { version?: string; tag?: string; annotated?: boolean; extraTags?: string[] } = {},
+): string {
   const version = options.version ?? VERSION
   const root = mkdtempSync(join(tmpdir(), 'hitly-release-tree-'))
   const write = (path: string, text: string) => {
@@ -53,7 +55,8 @@ function makeTree(options: { version?: string; tag?: string; annotated?: boolean
     'apps/web/content/docs/releases.mdx',
     `Current release: **v${version}** — [notes](https://github.com/hitly-net/hitly/releases/tag/v${version}).\n`,
   )
-  if (options.tag) {
+  const releaseTags = [options.tag, ...(options.extraTags ?? [])].filter((tag): tag is string => Boolean(tag))
+  if (releaseTags.length > 0) {
     const git = (...args: string[]) => {
       const r = spawnSync('git', args, {
         cwd: root,
@@ -71,8 +74,12 @@ function makeTree(options: { version?: string; tag?: string; annotated?: boolean
     git('init', '-q')
     git('add', '-A')
     git('commit', '-q', '-m', 'release')
-    if (options.annotated === false) git('tag', options.tag)
-    else git('tag', '-a', '-m', `HITLy ${options.tag}`, options.tag)
+    for (const tag of releaseTags) {
+      // Changesets tags published packages without a message; only the product
+      // release tag is annotated (see `docs/release.md`).
+      if (options.annotated === false || tag !== options.tag) git('tag', tag)
+      else git('tag', '-a', '-m', `HITLy ${tag}`, tag)
+    }
   }
   return root
 }
@@ -184,6 +191,33 @@ test('the guard accepts a matching annotated release tag', () => {
     const result = runGuard(root)
     assert.equal(result.status, 0, result.stdout)
     assert.match(result.stdout, /tag v0\.9\.0 matches the product version/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+// `changeset publish` tags each published package at HEAD. Those tags land on the
+// product release commit, so the guard must read them as npm release artifacts
+// rather than as a product version claim.
+test('the guard ignores package release tags alongside the product tag', () => {
+  const root = makeTree({ tag: `v${VERSION}`, extraTags: ['@hitly/core@0.1.0', '@hitly/plugin-http@0.2.0'] })
+  try {
+    const result = runGuard(root)
+    assert.equal(result.status, 0, result.stdout)
+    assert.match(result.stdout, /tag v0\.9\.0 matches the product version/)
+    assert.match(result.stdout, /ignoring 2 package release tag\(s\) at HEAD/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('the guard skips the product tag check when HEAD only has package tags', () => {
+  const root = makeTree({ extraTags: ['@hitly/core@0.1.0'] })
+  try {
+    const result = runGuard(root)
+    assert.equal(result.status, 0, result.stdout)
+    assert.match(result.stdout, /ignoring 1 package release tag\(s\) at HEAD/)
+    assert.match(result.stdout, /HEAD is not a release tag \(tag check skipped\)/)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
