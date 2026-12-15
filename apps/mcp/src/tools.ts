@@ -130,8 +130,7 @@ const common = {
   callback_url: httpsUrl
     .optional()
     .describe(
-      'Optional. An https URL where HITLy POSTs the outcome when it is made ' +
-        '(the approval decision, the user\'s answer, or that the request was ignored, cancelled, or expired). ' +
+      'Optional. An https URL where HITLy POSTs the outcome when the request is decided or answered. ' +
         'If it exactly matches a URL the operator registered on the project Callbacks page ' +
         '(scheme, host, port, path and query all significant), HITLy authenticates the delivery from that registration and no cb_auth_token is needed; ' +
         'an unregistered URL still needs cb_auth_token to arrive authenticated. Treat it as a hint; confirm with get_decision. ' +
@@ -603,7 +602,7 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
     {
       title: 'List pending requests',
       description:
-        'List open requests created with this credential (requestId, kind, question or prompt, createdAt, deadline). Optional cursor pages through the pending list; the result includes nextCursor when more items remain.',
+        'List open requests created with the API key or connection used for this call (requestId, kind, question or prompt, createdAt, deadline). Optional cursor pages through the pending list; the result includes nextCursor when more items remain.',
       inputSchema: {
         projectId: z.string().min(1).max(64).optional(),
         cursor: z
@@ -638,7 +637,7 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
     'cancel',
     {
       title: 'Cancel request',
-      description: 'Withdraw an open request this credential created. Cancelled is never approval.',
+      description: 'Withdraw an open request created with the API key or connection used for this call. Cancelled is never approval.',
       inputSchema: { requestId: z.string().min(1).max(64), reason: z.string().max(500).optional() },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
