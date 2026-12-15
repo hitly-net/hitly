@@ -33,7 +33,7 @@ never stores approvals itself: the host is the source of truth.
 | --- | --- |
 | `request_approval` | Create an Approve/Reject/Ignore ask; returns immediately (`pending`), never blocks. Optional `callback_url`; without it no callback is ever attempted. |
 | `ask_user` | Ask a typed question; the reviewer's typed answer (`answer {kind, value}`) comes back through `get_decision`. One ask per request. |
-| `get_decision` | Non-blocking read returning the hitl/response/v0 document (`pending`, `answered`, `declined`, `cancelled`, `expired`). |
+| `get_decision` | Read the current status of a request without waiting (`pending`, `answered`, `declined`, `cancelled`, `expired`). |
 | `list_pending` | Key-scoped list of open requests with cursor paging. |
 | `cancel` | Withdraw an open request created by the same credential. |
 

@@ -337,8 +337,10 @@ test('the deadline advertise states the full host precedence and the 30-day cap'
       ?.properties?.deadline
     const text = String(deadline?.description ?? '')
     assert.ok(text.length > 0, 'deadline must carry a description')
-    assert.match(text, /explicit .*(always wins|never clamped)/i, 'explicit deadline wins')
-    assert.match(text, /rule SLA/, 'rule SLA step must be advertised')
+    assert.match(text, /explicit .*takes precedence|not clamped/i, 'explicit deadline takes precedence')
+    assert.match(text, /ISO 8601/, 'ISO 8601 format must be named')
+    assert.match(text, /2026-12-31T17:00:00Z/, 'an example date-time must be shown')
+    assert.match(text, /service-level agreement \(SLA\)/, 'rule SLA step must be advertised in plain words')
     assert.match(text, /project default timeout/, 'project timeout step must be advertised')
     assert.match(text, /24 hours/, '24h default must be advertised')
     assert.match(text, /30 days/, 'cap must be advertised')
@@ -1024,9 +1026,10 @@ test('tools/list advertises the read-only hints and the descriptions an agent br
     assert.match(decided, /Approve.*answered.*approve/i, 'Approve mapping must be advertised')
     assert.match(decided, /Reject.*answered.*reject/i, 'Reject mapping must be advertised')
     assert.match(decided, /Ignore.*declined/i, 'Ignore mapping must be advertised')
-    assert.match(decided, /never approval/i, 'expired/cancelled must be ruled out as approval')
+    assert.match(decided, /are not approvals/i, 'rejected/ignored/cancelled/expired must be ruled out as approval')
+    assert.match(decided, /editedArgs.*version they approved|version they approved.*editedArgs/i, 'editedArgs are what was approved')
     assert.match(decided, /answer.*kind.*value/i, 'the typed ask_user answer field must be advertised')
-    assert.match(decided, /editedArgs/, 'editedArgs must be advertised')
+    assert.match(decided, /without waiting/i, 'get_decision is non-blocking')
 
     // Registered callbacks: no cb_auth_token needed for a registered URL, on both write tools.
     for (const name of ['request_approval', 'ask_user']) {
@@ -1059,7 +1062,7 @@ test('tools/list advertises the read-only hints and the descriptions an agent br
       assert.ok(askType.enum.includes(value), `${value} stays accepted as input`)
     }
     const typeText = describeOf(askType, 'answerSchema.type description')
-    assert.match(typeText, /Send one of these four/i, 'the four spec types must be the advertised list')
+    assert.match(typeText, /Accepted values are these four/i, 'the four spec types must be the advertised list')
     for (const legacy of ['single_choice', 'free_text', 'multi_choice']) {
       assert.ok(!typeText.includes(legacy), `answerSchema.type describe must not advertise ${legacy}`)
     }
