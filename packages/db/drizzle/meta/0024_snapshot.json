@@ -1655,6 +1655,10 @@
         "project_api_keys_kind_check": {
           "name": "project_api_keys_kind_check",
           "value": "\"kind\" in ('user', 'mcp_delegated')"
+        },
+        "project_api_keys_kind_id_prefix_check": {
+          "name": "project_api_keys_kind_id_prefix_check",
+          "value": "(\"kind\" = 'mcp_delegated' AND \"id\" LIKE 'key_mcp_%') OR (\"kind\" = 'user' AND \"id\" NOT LIKE 'key_mcp_%')"
         }
       },
       "isRLSEnabled": false

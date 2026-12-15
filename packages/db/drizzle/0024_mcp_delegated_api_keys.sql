@@ -5,7 +5,18 @@ ALTER TABLE "project_api_keys" ADD CONSTRAINT "project_api_keys_kind_check" CHEC
 CREATE INDEX "project_api_keys_workspace_kind_idx" ON "project_api_keys" USING btree ("workspace_id","kind");--> statement-breakpoint
 
 -- Backfill anchors minted before the kind column (Cloud uses key_mcp_…).
+-- Must run before the kind↔id-prefix guard so existing rows VALIDATE.
 UPDATE "project_api_keys" SET "kind" = 'mcp_delegated' WHERE "id" LIKE 'key_mcp_%';--> statement-breakpoint
+UPDATE "project_api_keys" SET "kind" = 'user' WHERE "id" NOT LIKE 'key_mcp_%' AND "kind" <> 'user';--> statement-breakpoint
+
+-- kind and id prefix must agree: mcp_delegated iff key_mcp_… (Test security guard).
+-- NOT VALID then VALIDATE so ADD never fails mid-backfill on a busy table.
+ALTER TABLE "project_api_keys" ADD CONSTRAINT "project_api_keys_kind_id_prefix_check"
+  CHECK (
+    ("kind" = 'mcp_delegated' AND "id" LIKE 'key_mcp_%')
+    OR ("kind" = 'user' AND "id" NOT LIKE 'key_mcp_%')
+  ) NOT VALID;--> statement-breakpoint
+ALTER TABLE "project_api_keys" VALIDATE CONSTRAINT "project_api_keys_kind_id_prefix_check";--> statement-breakpoint
 
 -- Separate generous cap for MCP OAuth connections (seed mirrors @hitly/core).
 INSERT INTO "tier_limits" ("plan", "limit_key", "value") VALUES

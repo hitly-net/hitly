@@ -433,6 +433,10 @@ export const projectApiKeys = pgTable(
       'project_api_keys_kind_check',
       sql`${table.kind} in ('user', 'mcp_delegated')`,
     ),
+    check(
+      'project_api_keys_kind_id_prefix_check',
+      sql`(${table.kind} = 'mcp_delegated' AND ${table.id} LIKE 'key_mcp_%') OR (${table.kind} = 'user' AND ${table.id} NOT LIKE 'key_mcp_%')`,
+    ),
   ],
 )
 

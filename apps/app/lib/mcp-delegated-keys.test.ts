@@ -63,23 +63,28 @@ describe('reconnect identity (#375 point 2 contract)', () => {
    * the Cloud authorize path must key on; the behavioural test lives in
    * hitly-cloud's oauth-as suite.
    */
-  it('connection identity is (client_id, user_id, project_id)', () => {
-    const identity = (clientId: string, userId: string, projectId: string) =>
-      `${clientId}\0${userId}\0${projectId}`
+  it('connection identity is (client_id, user_id, project_id, workspace_id)', () => {
+    const identity = (clientId: string, userId: string, projectId: string, workspaceId: string) =>
+      `${clientId}\0${userId}\0${projectId}\0${workspaceId}`
     assert.equal(
-      identity('chatgpt', 'user_1', 'prj_a'),
-      identity('chatgpt', 'user_1', 'prj_a'),
-      'same client+user+project is one connection',
+      identity('chatgpt', 'user_1', 'prj_a', 'ws_1'),
+      identity('chatgpt', 'user_1', 'prj_a', 'ws_1'),
+      'same client+user+project+workspace is one connection',
     )
     assert.notEqual(
-      identity('chatgpt', 'user_1', 'prj_a'),
-      identity('claude', 'user_1', 'prj_a'),
+      identity('chatgpt', 'user_1', 'prj_a', 'ws_1'),
+      identity('claude', 'user_1', 'prj_a', 'ws_1'),
       'a different client is a different connection',
     )
     assert.notEqual(
-      identity('chatgpt', 'user_1', 'prj_a'),
-      identity('chatgpt', 'user_1', 'prj_b'),
+      identity('chatgpt', 'user_1', 'prj_a', 'ws_1'),
+      identity('chatgpt', 'user_1', 'prj_b', 'ws_1'),
       'a different project is a different connection',
+    )
+    assert.notEqual(
+      identity('chatgpt', 'user_1', 'prj_a', 'ws_1'),
+      identity('chatgpt', 'user_1', 'prj_a', 'ws_2'),
+      'a different workspace is a different connection',
     )
   })
 })

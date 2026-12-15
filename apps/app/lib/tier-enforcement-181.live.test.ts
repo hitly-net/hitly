@@ -452,6 +452,19 @@ describe('mcp_delegated keys vs api_keys allowance (hitly#375)', () => {
     assert.deepEqual(await limitFn!({ plan: 'pro' }, 'mcp_delegated_connections'), { status: 'ok', value: 100 })
     assert.deepEqual(await limitFn!({ plan: 'team' }, 'mcp_delegated_connections'), { status: 'ok', value: null })
   })
+
+  it('S5: missing mcp_delegated_connections row fails closed', async () => {
+    await client.query(`DELETE FROM tier_limits WHERE plan = 'solo' AND limit_key = 'mcp_delegated_connections'`)
+    try {
+      const result = await limitFn!({ plan: 'solo' }, 'mcp_delegated_connections')
+      assert.equal(result.status, 'denied', 'missing seed row must deny (fail-closed)')
+    } finally {
+      await client.query(
+        `INSERT INTO tier_limits (plan, limit_key, value) VALUES ('solo', 'mcp_delegated_connections', 50)
+         ON CONFLICT DO NOTHING`,
+      )
+    }
+  })
 })
 
 describe('races at cap-1 (real PG, N=20, 5 repeats)', () => {
