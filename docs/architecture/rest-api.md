@@ -108,9 +108,8 @@ While `HITLY_REQUIRE_VERIFIED_EMAIL` is on, creating projects or project API
 keys with an unverified address is refused server-side inside the shared
 create helpers (`apps/app/lib/project-create.ts`) that back every create
 path - web server actions today, and any REST `/api/v1` or MCP create path
-that uses them (including the REST project/key creation routes;
-when it does it must go through those helpers, enforced by a source-scan
-test). Key regeneration is gated identically through
+that uses them (including the REST project/key creation routes, enforced by a
+source-scan test). Key regeneration is gated identically through
 `rotateProjectApiKeyRecord` in the same file (the API does not expose a
 regenerate route today either). Project resume-secret regeneration is
 gated identically through `rotateProjectResumeSecret` in
