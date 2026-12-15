@@ -1009,14 +1009,14 @@ test('tools/list advertises the read-only hints and the descriptions an agent br
     // Annotations: a strict client must be able to poll the reads without a
     // permission prompt, so both hints MCP defaults to "unsafe" are stated.
     const readHints = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
-    const writeHints = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+    const openWorldWriteHints = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
     for (const name of TOOL_NAMES) {
       assert.ok(tool(name), `${name} must be listed`)
     }
     assert.deepEqual(tool('get_decision')?.annotations, readHints, 'get_decision must be a declared safe idempotent read')
     assert.deepEqual(tool('list_pending')?.annotations, readHints, 'list_pending must be a declared safe idempotent read')
-    assert.deepEqual(tool('request_approval')?.annotations, writeHints)
-    assert.deepEqual(tool('ask_user')?.annotations, writeHints)
+    assert.deepEqual(tool('request_approval')?.annotations, openWorldWriteHints)
+    assert.deepEqual(tool('ask_user')?.annotations, openWorldWriteHints)
     assert.deepEqual(tool('cancel')?.annotations, { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false })
 
     // get_decision: which field carries the human decision, and never-approval states.

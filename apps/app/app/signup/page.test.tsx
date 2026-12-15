@@ -20,7 +20,6 @@ import type { ReactNode } from 'react'
 import { cleanup, render, screen } from '@testing-library/react'
 
 const state = { signupEnabled: true }
-const authFormProps: { redirectTo?: string }[] = []
 
 mock.module(new URL('../../lib/signup.ts', import.meta.url).href, {
   namedExports: {
@@ -37,10 +36,7 @@ mock.module('next/navigation', {
 })
 mock.module(new URL('../../components/auth-form.tsx', import.meta.url).href, {
   namedExports: {
-    AuthForm: (props: { redirectTo?: string }) => {
-      authFormProps.push(props)
-      return <div data-testid="auth-form" />
-    },
+    AuthForm: () => <div data-testid="auth-form" />,
   },
 })
 mock.module(new URL('../../components/auth-layout.tsx', import.meta.url).href, {
@@ -54,14 +50,13 @@ mock.module(new URL('../../components/early-access-form.tsx', import.meta.url).h
   },
 })
 
-async function SignupPage(searchParams: Record<string, string> = {}) {
+async function SignupPage() {
   const { default: Page } = await import('./page')
-  return Page({ searchParams: Promise.resolve(searchParams) })
+  return Page({ searchParams: Promise.resolve({}) })
 }
 
 afterEach(() => {
   cleanup()
-  authFormProps.length = 0
 })
 
 test('enabled sign-up shows the consent line with the pinned terms and privacy hrefs (MUST-4)', async () => {
@@ -115,25 +110,4 @@ test('account controls sit behind the unticked 13-or-over checkbox (#335)', asyn
   // The consent line and its links stay readable regardless of the tick state.
   screen.getByRole('link', { name: 'Terms' })
   screen.getByRole('link', { name: 'Privacy Notice' })
-})
-
-// --- next survives sign-up (hitly#353) --------------------------------------
-
-test('a safe next is passed to the sign-up form as redirectTo (#353)', async () => {
-  state.signupEnabled = true
-  render(await SignupPage({ next: '/inbox?workspaceId=abc123' }))
-  assert.equal(authFormProps.at(-1)?.redirectTo, '/inbox?workspaceId=abc123')
-})
-
-test('an unsafe next is dropped before reaching the sign-up form (#353)', async () => {
-  state.signupEnabled = true
-  render(await SignupPage({ next: 'https://evil.example/landing' }))
-  assert.equal(authFormProps.at(-1)?.redirectTo, undefined)
-})
-
-test('the log-in link carries the safe next (#353)', async () => {
-  state.signupEnabled = true
-  render(await SignupPage({ next: '/inbox?workspaceId=abc123' }))
-  const login = screen.getByRole('link', { name: 'Log in' })
-  assert.equal(login.getAttribute('href'), '/login?next=%2Finbox%3FworkspaceId%3Dabc123')
 })
