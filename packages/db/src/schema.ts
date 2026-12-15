@@ -400,6 +400,10 @@ export const projectMemberships = pgTable(
   ],
 )
 
+/** User-minted ingest keys vs MCP OAuth anchor rows (hitly-net/hitly#375). */
+export const PROJECT_API_KEY_KINDS = ['user', 'mcp_delegated'] as const
+export type ProjectApiKeyKind = (typeof PROJECT_API_KEY_KINDS)[number]
+
 export const projectApiKeys = pgTable(
   'project_api_keys',
   {
@@ -413,12 +417,26 @@ export const projectApiKeys = pgTable(
     name: varchar('name', { length: 255 }).notNull(),
     hashedKey: varchar('hashed_key', { length: 255 }).notNull().unique(),
     prefix: varchar('prefix', { length: 32 }).notNull(),
+    /**
+     * `user` — counts toward the plan's api_keys allowance.
+     * `mcp_delegated` — OAuth MCP connection anchor; separate generous cap.
+     */
+    kind: varchar('kind', { length: 32 }).$type<ProjectApiKeyKind>().notNull().default('user'),
     lastUsedAt: timestamp('last_used_at', { precision: 3, withTimezone: true }),
     createdAt: createdAt(),
   },
   (table) => [
     index('project_api_keys_project_idx').on(table.projectId),
     index('project_api_keys_workspace_idx').on(table.workspaceId),
+    index('project_api_keys_workspace_kind_idx').on(table.workspaceId, table.kind),
+    check(
+      'project_api_keys_kind_check',
+      sql`${table.kind} in ('user', 'mcp_delegated')`,
+    ),
+    check(
+      'project_api_keys_kind_id_prefix_check',
+      sql`(${table.kind} = 'mcp_delegated' AND ${table.id} LIKE 'key_mcp_%') OR (${table.kind} = 'user' AND ${table.id} NOT LIKE 'key_mcp_%')`,
+    ),
   ],
 )
 

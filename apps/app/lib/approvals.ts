@@ -37,6 +37,7 @@ import {
 import { getPlugin } from './plugins'
 import { envelopeMetadata, stripOriginSecrets } from './origin'
 import { hashApiKey, isWellFormedDelegatedToken } from './keys'
+import { isMcpDelegatedApiKey } from './mcp-delegated-keys'
 import { logProjectEvent } from './events'
 import { notifyAssignee } from './notify'
 import { parseRuleActions, parseRuleMatch, ruleMatches } from './rules'
@@ -82,6 +83,9 @@ export async function authenticateProjectKey(rawKey: string, projectId?: string)
   const keyRows = await database.select().from(projectApiKeys).where(eq(projectApiKeys.hashedKey, hashed)).limit(1)
   const key = keyRows[0]
   if (!key) return null
+  // Delegated MCP anchors authenticate only via OAuth access tokens, never as
+  // ingest API keys (hitly#375). Refuse even if a discarded secret were guessed.
+  if (isMcpDelegatedApiKey(key)) return null
   if (projectId && key.projectId !== projectId) return null
   const projectRows = await database.select().from(projects).where(eq(projects.id, key.projectId)).limit(1)
   const project = projectRows[0]

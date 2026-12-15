@@ -26,6 +26,7 @@ export const ENFORCED_TIER_LIMIT_KEYS = [
   'live_projects',
   'completed_retention_days',
   'api_keys',
+  'mcp_delegated_connections',
 ] as const
 export type EnforcedTierLimitKey = (typeof ENFORCED_TIER_LIMIT_KEYS)[number]
 

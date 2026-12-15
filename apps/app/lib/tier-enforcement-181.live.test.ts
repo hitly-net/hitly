@@ -56,6 +56,10 @@ let seatUnits: ((database: import('./tenant').TenantDatabase, workspaceId: strin
 let approvalsCreatedThisMonth:
   | ((database: import('./tenant').TenantDatabase, workspaceId: string) => Promise<number>)
   | undefined
+let apiKeyCountFn: ((database: import('./tenant').TenantDatabase, workspaceId: string) => Promise<number>) | undefined
+let delegatedConnectionCountFn:
+  | ((database: import('./tenant').TenantDatabase, workspaceId: string) => Promise<number>)
+  | undefined
 let approvalsLib: typeof import('./approvals') | undefined
 let limitFn: typeof import('./tier-limits').limit | undefined
 let checkQuotaFn: typeof import('./tier-limits').checkQuota | undefined
@@ -165,9 +169,13 @@ before(async () => {
     const tier = await import('./tier-enforcement')
     seatUnits = tier.seatUnits
     approvalsCreatedThisMonth = tier.approvalsCreatedThisMonth
+    apiKeyCountFn = tier.apiKeyCount
+    delegatedConnectionCountFn = tier.delegatedConnectionCount
   } catch {
     seatUnits = undefined
     approvalsCreatedThisMonth = undefined
+    apiKeyCountFn = undefined
+    delegatedConnectionCountFn = undefined
   }
   try {
     approvalsLib = await import('./approvals')
@@ -371,6 +379,91 @@ describe('api_keys (insertNewProjectApiKey)', () => {
     const stillRefused = await createKey('after-rotate')
     assert.equal(stillRefused.ok, false, 'create stays at the cap after a rotation')
     assert.equal(await keyCount(fx.workspaceId), 2)
+  })
+})
+
+describe('mcp_delegated keys vs api_keys allowance (hitly#375)', () => {
+  afterEach(async () => {
+    await client.query('DELETE FROM approvals WHERE workspace_id = $1 AND id LIKE $2', [
+      fx.workspaceId,
+      'apr_375_%',
+    ])
+    await client.query('DELETE FROM project_api_keys WHERE workspace_id = $1 AND name <> $2', [
+      fx.workspaceId,
+      'M0h Key',
+    ])
+    await setPlan(fx.workspaceId, 'solo')
+  })
+
+  it('delegated anchors do not count toward api_keys; user creates still work at Free cap', async () => {
+    assert.ok(apiKeyCountFn && delegatedConnectionCountFn, 'tier helpers must load')
+    // Two MCP OAuth anchors (the Free bug: ChatGPT + Claude) plus the fixture user key.
+    await client.query(
+      `INSERT INTO project_api_keys (id, workspace_id, project_id, name, hashed_key, prefix, kind, created_at)
+       VALUES
+         ('key_mcp_aaaaaaaaaaaaaaaaaaaaaaaa', $1, $2, 'HITLy MCP (delegated)', 'hash-mcp-a', 'hitly_mcpa', 'mcp_delegated', now()),
+         ('key_mcp_bbbbbbbbbbbbbbbbbbbbbbbb', $1, $2, 'HITLy MCP (delegated)', 'hash-mcp-b', 'hitly_mcpb', 'mcp_delegated', now())`,
+      [fx.workspaceId, fx.projectId],
+    )
+    assert.equal(await keyCount(fx.workspaceId), 3, 'three physical rows')
+    const counted = await withTenant(fx.workspaceId, async () => {
+      const database = requireDb()
+      return {
+        userKeys: await apiKeyCountFn!(database, fx.workspaceId),
+        connections: await delegatedConnectionCountFn!(database, fx.workspaceId),
+      }
+    })
+    assert.equal(counted.userKeys, 1, 'only the fixture user key counts toward api_keys')
+    assert.equal(counted.connections, 2, 'both anchors count toward mcp_delegated_connections')
+
+    // Free api_keys cap is 2; with usage 1 the second user key must still mint.
+    const second = await createKey('user-after-mcp')
+    assert.equal(second.ok, true, second.ok ? '' : String((second as { error: unknown }).error))
+    const after = await withTenant(fx.workspaceId, async () => apiKeyCountFn!(requireDb(), fx.workspaceId))
+    assert.equal(after, 2)
+  })
+
+  it('revoking a delegated anchor leaves prior requests readable in the inbox', async () => {
+    const keyId = 'key_mcp_cccccccccccccccccccccccc'
+    await client.query(
+      `INSERT INTO project_api_keys (id, workspace_id, project_id, name, hashed_key, prefix, kind, created_at)
+       VALUES ($1, $2, $3, 'HITLy MCP (delegated)', 'hash-mcp-c', 'hitly_mcpc', 'mcp_delegated', now())`,
+      [keyId, fx.workspaceId, fx.projectId],
+    )
+    const approvalId = 'apr_375_readable'
+    await client.query(
+      `INSERT INTO approvals (id, workspace_id, project_id, plugin, status, action_name, envelope, origin, requester_key_id, created_at, updated_at)
+       VALUES ($1, $2, $3, 'http', 'pending', 'mcp.ask', '{}'::jsonb, '{}'::jsonb, $4, now(), now())`,
+      [approvalId, fx.workspaceId, fx.projectId, keyId],
+    )
+    await client.query('DELETE FROM project_api_keys WHERE id = $1', [keyId])
+    const row = await client.query(
+      'SELECT id, status, requester_key_id FROM approvals WHERE id = $1 AND workspace_id = $2',
+      [approvalId, fx.workspaceId],
+    )
+    assert.equal(row.rowCount, 1, 'approval row survives key revoke')
+    assert.equal(row.rows[0].status, 'pending')
+    assert.equal(row.rows[0].requester_key_id, null, 'FK ON DELETE SET NULL keeps the inbox row')
+  })
+
+  it('mcp_delegated_connections seed is generous and readable for Free', async () => {
+    assert.equal(TIER_LIMIT_SEED.mcp_delegated_connections.solo, 50)
+    assert.deepEqual(await limitFn!({ plan: 'solo' }, 'mcp_delegated_connections'), { status: 'ok', value: 50 })
+    assert.deepEqual(await limitFn!({ plan: 'pro' }, 'mcp_delegated_connections'), { status: 'ok', value: 100 })
+    assert.deepEqual(await limitFn!({ plan: 'team' }, 'mcp_delegated_connections'), { status: 'ok', value: null })
+  })
+
+  it('S5: missing mcp_delegated_connections row fails closed', async () => {
+    await client.query(`DELETE FROM tier_limits WHERE plan = 'solo' AND limit_key = 'mcp_delegated_connections'`)
+    try {
+      const result = await limitFn!({ plan: 'solo' }, 'mcp_delegated_connections')
+      assert.equal(result.status, 'denied', 'missing seed row must deny (fail-closed)')
+    } finally {
+      await client.query(
+        `INSERT INTO tier_limits (plan, limit_key, value) VALUES ('solo', 'mcp_delegated_connections', 50)
+         ON CONFLICT DO NOTHING`,
+      )
+    }
   })
 })
 
