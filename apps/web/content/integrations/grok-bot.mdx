@@ -110,7 +110,7 @@ Notes worth putting in front of the model:
 - **`request_approval`** needs `question` (one sentence, at most 160 characters, ending with `?`), `action` (`{ name, args }`) and an `idempotencyKey`. Add `risk`, `context` (Markdown for the reviewer), `reasonRequired`, and up to 20 https `links`. `links` with `mustOpen` gate Approve/Reject until the reviewer has opened them — HITL<sub><i>y</i></sub> never fetches them itself.
 - **`ask_user`** answers exactly one question per request. A multi-field form is refused: `simple_form` comes back as an error telling the bot to send one `ask_user` per field.
 - **`get_decision`** returns `status` plus either the decision (`value`, `reason`) or the typed `answer` object `{ kind, value }`. When the reviewer amended the arguments, `editedArgs` holds the full merged set — the bot must act on those, not on what it originally sent.
-- **Expiry is never approval.** Omit `deadline` and the host falls back to the matched rule's SLA, then the project's default timeout, then 24 hours; an explicit `deadline` always wins and is never clamped down (future, at most 30 days out).
+- **Expiry is never approval.** Omit `deadline` and HITLy falls back to the matched rule's service-level agreement (SLA), then the project's default timeout, then 24 hours; an explicit `deadline` (a date and time in ISO 8601 format, e.g. `2026-12-31T17:00:00Z`) always wins and is never clamped down (future, at most 30 days out).
 
 ## Getting the answer back
 
@@ -149,7 +149,7 @@ The rules that matter:
 MCP servers send the client a short set of instructions, and the HITL<sub><i>y</i></sub> server sends these verbatim:
 
 ```text
-HITLy routes asks to a human reviewer. request_approval and ask_user return immediately (pending). Never treat pending, expired or cancelled as approval. Confirm with get_decision before acting; if editedArgs is present, act on those. The typed ask_user answer comes back from get_decision as answer {kind, value}; use it verbatim. callback_url (https, with optional cb_auth_token sent back as Authorization: Bearer) gets a POST when the outcome is known, but the callback is only a hint - get_decision is the source of truth; if you don't pass callback_url you won't receive a callback, so poll get_decision. Ask one question per ask_user request (hitl/v0 answers exactly one ask); simple_form is refused with an error - send a separate ask_user for each field.
+HITLy routes asks to a human reviewer. request_approval and ask_user return immediately with state pending; the outcome is available later from get_decision. Pending, rejected, ignored, cancelled and expired are not approvals. If the person edited the action, get_decision includes editedArgs, which are the version they approved, not the originals. For ask_user, get_decision includes the typed answer as answer {kind, value}. Optional callback_url (https) receives a POST when the request is decided or answered; optional cb_auth_token is sent with that callback so the receiver can verify it. When callback_url is omitted, no callback is made. The callback is a notification; get_decision holds the authoritative status. Each ask_user covers one question; multi-field forms are not supported.
 ```
 
 Clients that surface server instructions apply them automatically. Grok Bot builds that do not — or where you want the rules to survive a compaction of the conversation — put them in the agent's standing instructions, plus the bits specific to your deployment:
