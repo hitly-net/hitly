@@ -6,7 +6,13 @@ import { withApiTenant } from '@/lib/api-session'
 import { canAdminProject, canManageWorkspace, getProjectAccess, listVisibleProjectIds } from '@/lib/rbac'
 import { requireDb } from '@/lib/tenant'
 import { insertNewProject } from '@/lib/project-create'
-import { readProvisioningBody, provisioningError, workspaceMatches } from '@/lib/project-provisioning-route'
+import {
+  isUnacceptableProvisionedName,
+  containsNulByte,
+  readProvisioningBody,
+  provisioningError,
+  workspaceMatches,
+} from '@/lib/project-provisioning-route'
 
 export async function GET() {
   return withApiTenant(async (ctx) => {
@@ -56,10 +62,13 @@ export async function POST(request: Request) {
       if (typeof name !== 'string' || !name.trim()) {
         return NextResponse.json({ error: 'Name is required' }, { status: 400 })
       }
+      if (isUnacceptableProvisionedName(name)) {
+        return NextResponse.json({ error: 'Invalid name' }, { status: 400 })
+      }
       if (typeof plugin !== 'string' || !isListedPluginId(plugin)) {
         return NextResponse.json({ error: 'Choose a plugin' }, { status: 400 })
       }
-      if (description !== undefined && typeof description !== 'string') {
+      if (description !== undefined && (typeof description !== 'string' || containsNulByte(description))) {
         return NextResponse.json({ error: 'Invalid description' }, { status: 400 })
       }
       const id = await insertNewProject({ userId: ctx.session.user.id, name, description, plugin })
