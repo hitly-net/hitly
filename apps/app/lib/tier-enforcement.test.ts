@@ -175,6 +175,7 @@ describe('ENFORCED_TIER_LIMIT_KEYS', () => {
       'live_projects',
       'completed_retention_days',
       'api_keys',
+      'mcp_delegated_connections',
     ] as const) {
       assert.ok(
         (tier.ENFORCED_TIER_LIMIT_KEYS as readonly string[]).includes(key),

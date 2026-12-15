@@ -20,6 +20,7 @@ const NULL_PLANS: Record<TierLimitKey, readonly (typeof PLANS)[number][]> = {
   seats: ['self-hosted', 'enterprise'],
   live_projects: ['self-hosted', 'team', 'enterprise'],
   api_keys: ['self-hosted', 'team', 'enterprise'],
+  mcp_delegated_connections: ['self-hosted', 'team', 'enterprise'],
   callback_endpoints_per_project: ['self-hosted', 'enterprise'],
   // Enterprise is 3000, not unlimited.
   api_rpm: ['self-hosted'],
@@ -52,6 +53,13 @@ test('api_keys and callback_endpoints_per_project numeric caps match the publish
     solo: 1,
     pro: 3,
     team: 10,
+    enterprise: null,
+  })
+  assert.deepEqual(TIER_LIMIT_SEED.mcp_delegated_connections, {
+    'self-hosted': null,
+    solo: 50,
+    pro: 100,
+    team: null,
     enterprise: null,
   })
 })

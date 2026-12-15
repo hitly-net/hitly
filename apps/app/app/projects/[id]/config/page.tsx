@@ -133,7 +133,11 @@ export default async function ProjectConfigPage({ params }: { params: Promise<{ 
       <h2 className="mt-10 text-lg font-semibold">API keys</h2>
       <TierUsageMeter title="Decisions this month" usage={decisionsUsage} />
       <TierUsageMeter title="API keys (workspace)" usage={apiKeysUsage} />
-      <p className="mt-1 text-sm text-zinc-500">Authenticate ingest. The secret is shown once when you create or regenerate a key.</p>
+      <p className="mt-1 text-sm text-zinc-500">
+        Authenticate ingest. The secret is shown once when you create or regenerate a key. MCP agent
+        connections appear here labelled as connections and can be revoked; they do not use this API key
+        allowance (see Settings → Integrations).
+      </p>
       <ProjectApiKeys
         projectId={id}
         readOnly={archived}
@@ -143,6 +147,7 @@ export default async function ProjectConfigPage({ params }: { params: Promise<{ 
           name: key.name,
           prefix: key.prefix,
           lastUsedAt: key.lastUsedAt?.toISOString() ?? null,
+          kind: key.kind === 'mcp_delegated' ? 'mcp_delegated' : 'user',
         }))}
       />
 
