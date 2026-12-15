@@ -1026,9 +1026,10 @@ test('tools/list advertises the read-only hints and the descriptions an agent br
     assert.match(decided, /Approve.*answered.*approve/i, 'Approve mapping must be advertised')
     assert.match(decided, /Reject.*answered.*reject/i, 'Reject mapping must be advertised')
     assert.match(decided, /Ignore.*declined/i, 'Ignore mapping must be advertised')
-    assert.match(decided, /never approval/i, 'expired/cancelled must be ruled out as approval')
+    assert.match(decided, /are not approvals/i, 'rejected/ignored/cancelled/expired must be ruled out as approval')
+    assert.match(decided, /editedArgs.*version they approved|version they approved.*editedArgs/i, 'editedArgs are what was approved')
     assert.match(decided, /answer.*kind.*value/i, 'the typed ask_user answer field must be advertised')
-    assert.match(decided, /editedArgs/, 'editedArgs must be advertised')
+    assert.match(decided, /without waiting/i, 'get_decision is non-blocking')
 
     // Registered callbacks: no cb_auth_token needed for a registered URL, on both write tools.
     for (const name of ['request_approval', 'ask_user']) {

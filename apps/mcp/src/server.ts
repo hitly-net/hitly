@@ -149,7 +149,7 @@ export function buildMcpServer(config: McpConfig, apiKey: string, deps: ServerDe
     },
     {
       instructions:
-        'HITLy routes asks to a human reviewer. request_approval and ask_user return immediately (pending). Never treat pending, expired or cancelled as approval. Confirm with get_decision before acting; if editedArgs is present, act on those. The typed ask_user answer comes back from get_decision as answer {kind, value}; use it verbatim. Optional callback_url (https) is where HITLy POSTs the outcome when the request is decided or answered; optional cb_auth_token is sent with that callback so the receiver can verify it. The callback is only a hint - get_decision is the source of truth; if you omit callback_url, no callback is made, so poll get_decision. Ask one question per ask_user request; do not send multi-field forms - send a separate ask_user for each field.',
+        'HITLy routes asks to a human reviewer. request_approval and ask_user return immediately with state pending; the outcome is available later from get_decision. Pending, rejected, ignored, cancelled and expired are not approvals. If the person edited the action, get_decision includes editedArgs, which are the version they approved, not the originals. For ask_user, get_decision includes the typed answer as answer {kind, value}. Optional callback_url (https) receives a POST when the request is decided or answered; optional cb_auth_token is sent with that callback so the receiver can verify it. When callback_url is omitted, no callback is made. Each ask_user covers one question; multi-field forms are not supported.',
     },
   )
   const host = deps.hostFor ? deps.hostFor(apiKey) : new HttpHostClient(config.apiUrl, apiKey, deps.fetchImpl)

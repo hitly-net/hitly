@@ -133,8 +133,8 @@ const common = {
       'Optional. An https URL where HITLy POSTs the outcome when the request is decided or answered. ' +
         'If it exactly matches a URL the operator registered on the project Callbacks page ' +
         '(scheme, host, port, path and query all significant), HITLy authenticates the delivery from that registration and no cb_auth_token is needed; ' +
-        'an unregistered URL still needs cb_auth_token to arrive authenticated. Treat it as a hint; confirm with get_decision. ' +
-        'If callback_url is omitted, no callback is made: poll get_decision for the outcome.',
+        'an unregistered URL still needs cb_auth_token to arrive authenticated. ' +
+        'When callback_url is omitted, no callback is made. The outcome is also available from get_decision.',
     ),
   cb_auth_token: z
     .string()
@@ -344,7 +344,7 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
     {
       title: 'Request approval',
       description:
-        'Ask a human (on HITLy web or mobile) to Approve, Reject or Ignore an action. Returns immediately with requestId and state "pending"; it never waits. Wait for the callback (only when callback_url was given; without it HITLy makes no callback at all), or poll get_decision politely (30-60s, backing off) until the deadline (default 24h). If get_decision returns editedArgs, act on those, not the original args. Expiry is never approval.',
+        'Asks a human on HITLy web or mobile to Approve, Reject or Ignore an action. Returns immediately with requestId and state "pending"; the decision is read later with get_decision. Default deadline is 24 hours. HITLy posts the outcome to callback_url only when one is given, and only when the request is decided or answered; when callback_url is omitted, no callback is made. If the person edited the action, get_decision includes editedArgs, which are the version they approved, not the originals. Pending, rejected, ignored, cancelled and expired are not approvals.',
       inputSchema: {
         ...common,
         question: z.string().describe('One sentence, at most 160 characters, ending with "?".'),
@@ -428,7 +428,7 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
     {
       title: 'Ask the user',
       description:
-        'Ask a human a question and get a typed answer later. The prompt is the headline shown to the reviewer: one line, at most 160 characters, ending with "?". Use the optional markdown detail (at most 8000 characters) to explain; it renders under the headline. Returns immediately with requestId and state "pending"; it never waits. Confirm with get_decision before acting; the reviewer\'s typed answer comes back as answer {kind, value} (e.g. {"kind":"single","value":"blue"}) - use it verbatim. Ask one question per request: do not send multi-field forms; if you need several answers, send a separate ask_user for each field.',
+        'Asks a human a question. The prompt is the headline shown to the reviewer: one line, at most 160 characters, ending with "?". Optional markdown detail (at most 8000 characters) renders under the headline. Returns immediately with requestId and state "pending"; the typed answer is read later with get_decision as answer {kind, value} (e.g. {"kind":"single","value":"blue"}). Each ask_user covers one question; multi-field forms are not supported. HITLy posts the outcome to callback_url only when one is given, and only when the request is decided or answered; when callback_url is omitted, no callback is made. Pending, rejected, ignored, cancelled and expired are not approvals.',
       inputSchema: {
         ...common,
         context: z
@@ -576,13 +576,11 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
     {
       title: 'Get decision',
       description:
-        'Read the current status of a request without waiting. Status is one of: pending, answered, declined, cancelled, or expired. ' +
-          'The human decision is in status together with value: Approve -> status "answered", value "approve"; ' +
-          'Reject -> status "answered", value "reject"; Ignore -> status "declined" with no value. ' +
-          'pending means nobody has answered yet; expired and cancelled are never approval. ' +
-          'If editedArgs is present the human amended the action: use editedArgs, not the original args; an edit reported without editedArgs is declined. ' +
-          'For an ask_user the typed reply replaces value: read answer ({kind, value}), the reviewer\'s answer exactly as HITLy stored it, and use it verbatim. ' +
-          'Poll politely (30-60s, backing off).',
+        'Reports the current status of a request without waiting. Status is one of: pending, answered, declined, cancelled, or expired. ' +
+          'Approve maps to status "answered" with value "approve"; Reject maps to status "answered" with value "reject"; Ignore maps to status "declined" with no value. ' +
+          'Pending means nobody has answered yet. Rejected, ignored, cancelled and expired are not approvals. ' +
+          'If the person edited the action, the result includes editedArgs, which are the version they approved, not the originals; an edit without editedArgs is reported as declined. ' +
+          'For an ask_user reply, the typed answer is in answer ({kind, value}) as HITLy stored it.',
       inputSchema: { requestId: z.string().min(1).max(64) },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -602,7 +600,7 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
     {
       title: 'List pending requests',
       description:
-        'List open requests created with the API key or connection used for this call (requestId, kind, question or prompt, createdAt, deadline). Optional cursor pages through the pending list; the result includes nextCursor when more items remain.',
+        'Lists open requests created with the same API key or connection used for this call (requestId, kind, question or prompt, createdAt, deadline). Optional cursor pages through the pending list; the result includes nextCursor when more items remain.',
       inputSchema: {
         projectId: z.string().min(1).max(64).optional(),
         cursor: z
@@ -637,7 +635,8 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
     'cancel',
     {
       title: 'Cancel request',
-      description: 'Withdraw an open request created with the API key or connection used for this call. Cancelled is never approval.',
+      description:
+        'Withdraws an open request created with the same API key or connection used for this call. Cancelled is not an approval.',
       inputSchema: { requestId: z.string().min(1).max(64), reason: z.string().max(500).optional() },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
