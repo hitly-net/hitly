@@ -98,7 +98,7 @@ const askAnswerSchemaInput = z.preprocess(
     .object({
       type: z.enum(['text', 'single', 'multi', 'number', 'free_text', 'single_choice', 'multi_choice']).describe(
         'One answer type for this request: text | single | multi | number. Each ask_user accepts exactly one question: no multi-field forms. ' +
-          'Send one of these four; any other value listed in the enum is a legacy input-only alias that HITLy normalises to one of them.',
+          'Send one of these four; any other value listed in the enum is an older name that HITLy accepts and maps to one of them.',
       ),
       options: z
         .array(answerOptionInput)
@@ -122,11 +122,16 @@ const common = {
     .string()
     .datetime({ offset: true })
     .optional()
-    .describe('ISO 8601 deadline. An explicit deadline always wins and is never clamped down to the project timeout; when omitted HITLy falls back to the matched rule SLA, then the project default timeout, then 24 hours from now. Must be in the future and at most 30 days out. Expiry never counts as approval.'),
+    .describe(
+      'A date and time in ISO 8601 format, e.g. 2026-12-31T17:00:00Z. An explicit deadline always wins and is never clamped down to the project timeout; ' +
+        'when omitted HITLy falls back to the matched rule\'s service-level agreement (SLA), then the project default timeout, then 24 hours from now. ' +
+        'Must be in the future and at most 30 days out. Expiry never counts as approval.',
+    ),
   callback_url: httpsUrl
     .optional()
     .describe(
-      'Optional. An https URL where HITLy POSTs the human\'s decision when it is made. ' +
+      'Optional. An https URL where HITLy POSTs the outcome when it is made ' +
+        '(the approval decision, the user\'s answer, or that the request was ignored, cancelled, or expired). ' +
         'If it exactly matches a URL the operator registered on the project Callbacks page ' +
         '(scheme, host, port, path and query all significant), HITLy authenticates the delivery from that registration and no cb_auth_token is needed; ' +
         'an unregistered URL still needs cb_auth_token to arrive authenticated. Treat it as a hint; confirm with get_decision. ' +
@@ -352,14 +357,14 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
           .enum(['low', 'medium', 'high'])
           .optional()
           .describe(
-            'Advisory only. Stored as request metadata (metadata.risk) and visible to the reviewer in the request raw stored view; ' +
+            'Advisory only. Stored with the request metadata as a risk note the reviewer can see in the raw stored request view; ' +
               'it adds no badge, does not change the Approve/Reject buttons and does not gate the answer.',
           ),
         reasonRequired: z
           .array(z.enum(['approve', 'reject', 'ignore']))
           .optional()
           .describe(
-            'Outcomes that require the reviewer to type a reason before submitting: approve | reject | ignore (approve is the host accept). ' +
+            'Outcomes that require the reviewer to type a reason before submitting: approve | reject | ignore (approve means Approve). ' +
               'When omitted, a binary Approve/Reject request still requires a reason for Reject.',
           ),
         links: z.array(link).max(20).optional().describe('https links for the reviewer; mustOpen gates Approve/Reject. HITLy never fetches them.'),
@@ -601,7 +606,12 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
         'List open requests created with this credential (requestId, kind, question or prompt, createdAt, deadline). Optional cursor pages through the pending list; the result includes nextCursor when more items remain.',
       inputSchema: {
         projectId: z.string().min(1).max(64).optional(),
-        cursor: z.string().min(1).max(512).optional().describe('Opaque nextCursor from a previous list_pending page.'),
+        cursor: z
+          .string()
+          .min(1)
+          .max(512)
+          .optional()
+          .describe('Pass the nextCursor value from the previous page to get the next page.'),
       },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },

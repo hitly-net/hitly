@@ -159,7 +159,7 @@ Creating never blocks:
 3. React to the **callback** if you passed `callback_url`, or **poll** `get_decision` politely (every 30-60 s, backing off) until the `deadline`.
 4. Act only on what `get_decision` confirms. `pending`, `expired` and `cancelled` are never approval.
 
-When you omit `deadline`, the expiry the host stores follows a fixed precedence: the **matched rule's SLA** first, then the **project's default timeout**, then the published **24 h default**. An explicit `deadline` beats all of them and is never clamped down to the project's timeout; it must be in the future and at most 30 days out. Expiry is never approval.
+When you omit `deadline`, the expiry HITLy stores follows a fixed precedence: the **matched rule's service-level agreement (SLA)** first, then the **project's default timeout**, then the published **24 h default**. An explicit `deadline` beats all of them and is never clamped down to the project's timeout; it must be a date and time in ISO 8601 format (e.g. `2026-12-31T17:00:00Z`), in the future and at most 30 days out. Expiry is never approval.
 
 Retrying a create with the same `idempotencyKey` returns the same request (`replayed: true`) instead of asking the human twice.
 
@@ -172,9 +172,9 @@ The server exposes exactly five tools: `request_approval`, `ask_user`, `get_deci
 | Argument | Type | Description |
 | --- | --- | --- |
 | `context` | string (≤ 64 000 chars) | Markdown detail shown to the reviewer. |
-| `deadline` | string (ISO 8601 date-time) | When the ask expires. An explicit `deadline` always wins; omitted, the host falls back to the matched rule's SLA, then the project's default timeout, then 24 h. Max 30 days out. |
-| `callback_url` | string (**https** URL) | URL HITLy POSTs the outcome to. If omitted, **no callback is sent at all** - poll `get_decision` (see [Callbacks](#callbacks)). |
-| `cb_auth_token` | string (16-512 chars) | Secret HITLy sends back on every callback so only your endpoint accepts it. Never echoed back to you. |
+| `deadline` | string (date and time in ISO 8601 format, e.g. `2026-12-31T17:00:00Z`) | When the ask expires. An explicit `deadline` always wins; omitted, HITLy falls back to the matched rule's service-level agreement (SLA), then the project's default timeout, then 24 h. Max 30 days out. |
+| `callback_url` | string (**https** URL) | Optional URL where HITLy POSTs the outcome when it is made (the approval decision, the user's answer, or that the request was ignored, cancelled, or expired). If omitted, **no callback is sent at all** - poll `get_decision` (see [Callbacks](#callbacks)). |
+| `cb_auth_token` | string (16-512 chars) | Optional secret HITLy sends with the callback so the receiver can verify the call. Never echoed back to you. |
 
 ### request_approval
 
@@ -185,7 +185,7 @@ Ask a human to Approve, Reject or Ignore an action.
 | `idempotencyKey` | yes | string (8-200 chars, printable ASCII, no spaces) | Stable key for this ask (e.g. hash of bot id, task id, action name and args). Retries return the same request. |
 | `question` | yes | string | One sentence on one line, at most 160 characters, ending with `?`. |
 | `action` | yes | object `{ name, args }` | `name`: string (1-200 chars). `args`: object (defaults to `{}`) - the arguments of the action to be approved. |
-| `risk` | no | `"low"` \| `"medium"` \| `"high"` | Advisory only. Stored on the request metadata (`metadata.risk`) and visible to the reviewer in the request raw stored view; it adds no badge, does not change the Approve/Reject buttons and does not gate the answer. |
+| `risk` | no | `"low"` \| `"medium"` \| `"high"` | Advisory only. Stored with the request metadata as a risk note the reviewer can see in the raw stored request view; it adds no badge, does not change the Approve/Reject buttons and does not gate the answer. |
 | `reasonRequired` | no | array of `"approve"` \| `"reject"` \| `"ignore"` | The reviewer must give a reason when acting with these outcomes. When omitted, a binary Approve/Reject request still requires a reason for **Reject**. |
 | `links` | no | array (≤ 20) of `{ url, label?, mustOpen? }` | **https** links for the reviewer (`label` ≤ 200 chars); `mustOpen` gates Approve/Reject until opened. HITLy never fetches them. |
 | common optional arguments | no | see above | `context`, `deadline`, `callback_url`, `cb_auth_token`. |
@@ -226,7 +226,7 @@ Ask a question and get a typed answer later.
 
 `answerSchema.type` is the spec name `text`, `single`, `multi` or `number` (the legacy aliases `free_text`, `single_choice`, `multi_choice` are accepted on input and stored as the spec name). `single` and `multi` **require** `options` (1-20 items, values distinct); the other types take none. Options are plain strings (value = label) or `{ value, label?, description? }`. `bounds` constrains the answer: `min`/`max`/`step`/`unit` for `number`, `minLength`/`maxLength`/`pattern` for `text`, `minItems`/`maxItems` for `multi`.
 
-**Ask one question per `ask_user` request.** In hitl/v0 the reviewer answers exactly one ask, so a form with several fields gets you one answer, not per-field answers - issue one `ask_user` per field instead. `simple_form` is refused with an error: `ask_user` accepts only `text`, `single`, `multi` and `number` answer schemas, so send a separate `ask_user` for each field.
+**Ask one question per `ask_user` request.** Do not send multi-field forms; if you need several answers, send a separate `ask_user` for each field. `ask_user` accepts only `text`, `single`, `multi` and `number` answer schemas.
 
 ```json
 { "name": "ask_user", "arguments": {
@@ -241,7 +241,7 @@ Response: the same pending shape minus `argsHash` (`ask_user` sends no action ar
 
 ### get_decision
 
-Non-blocking read of a request, as a `hitl/response/v0` object.
+Read the current status of a request without waiting. The result is a `hitl/response/v0` object.
 
 | Argument | Required | Type | Description |
 | --- | --- | --- | --- |
