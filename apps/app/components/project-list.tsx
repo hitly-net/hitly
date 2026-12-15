@@ -19,10 +19,15 @@ export function ProjectList({
   projects,
   canCreate,
   upgrade = null,
+  defaultPlugin,
+  openCreateOnMount = false,
 }: {
   projects: ProjectListItem[]
   canCreate: boolean
   upgrade?: UpgradeHint | null
+  /** Forwarded to the create dialog (e.g. `http` from `/projects?plugin=http`). */
+  defaultPlugin?: string
+  openCreateOnMount?: boolean
 }) {
   const [q, setQ] = useState('')
   const filtered = useMemo(() => {
@@ -40,7 +45,9 @@ export function ProjectList({
           placeholder="Filter by name"
           className="h-10 min-w-56 max-w-xl flex-1 rounded-md border border-zinc-200 px-3 text-sm dark:border-zinc-700 dark:bg-zinc-900"
         />
-        {canCreate ? <CreateProjectModal upgrade={upgrade} /> : null}
+        {canCreate ? (
+          <CreateProjectModal upgrade={upgrade} defaultPlugin={defaultPlugin} openOnMount={openCreateOnMount} />
+        ) : null}
       </div>
       <ul className="mt-6 divide-y divide-zinc-200 dark:divide-zinc-800">
         {filtered.length === 0 ? (

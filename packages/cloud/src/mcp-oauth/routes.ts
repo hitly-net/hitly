@@ -13,7 +13,29 @@ export type AuthorizeContext = {
     workspaceName: string
     projectId: string
     projectName: string
+    plugin: string
   }>
+  createTarget: {
+    workspaceId: string
+    workspaceName: string
+    liveProjectLimitReached: boolean
+  } | null
+}
+
+export type CreateHttpProjectResult =
+  | { ok: true; projectId: string; projectName: string; workspaceId: string; workspaceName: string }
+  | { ok: false; reason: 'limit_reached'; message: string }
+  | { ok: false; reason: 'forbidden' | 'validation' | 'unavailable'; message: string }
+
+export type CreateHttpProjectFn = (args: {
+  userId: string
+  workspaceId: string
+  name: string
+  idempotencyKey: string
+}) => Promise<CreateHttpProjectResult>
+
+export type AuthorizeHooks = {
+  createHttpProject?: CreateHttpProjectFn
 }
 
 function mcpOAuthUnavailable(): Response {
@@ -27,11 +49,19 @@ export function handleAuthorizationServerMetadata(): Response {
   return mcpOAuthUnavailable()
 }
 
-export async function handleAuthorize(_request: Request, _ctx: AuthorizeContext | null): Promise<Response> {
+export async function handleAuthorize(
+  _request: Request,
+  _ctx: AuthorizeContext | null,
+  _hooks?: AuthorizeHooks,
+): Promise<Response> {
   return mcpOAuthUnavailable()
 }
 
-export async function submitConsent(_request: Request, _ctx: AuthorizeContext | null): Promise<Response> {
+export async function submitConsent(
+  _request: Request,
+  _ctx: AuthorizeContext | null,
+  _hooks?: AuthorizeHooks,
+): Promise<Response> {
   return mcpOAuthUnavailable()
 }
 
