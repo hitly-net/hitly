@@ -362,7 +362,7 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
           ),
         links: z.array(link).max(20).optional().describe('https links for the reviewer; mustOpen gates Approve/Reject. HITLy never fetches them.'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (input) =>
       timed(ctx, 'request_approval', async () => {
@@ -440,7 +440,7 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
           .describe(`Optional markdown explanation shown under the headline (at most ${DETAIL_MAX} characters).`),
         answerSchema: askAnswerSchemaInput,
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (input) =>
       timed(ctx, 'ask_user', async () => {

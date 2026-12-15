@@ -26,7 +26,7 @@ Rules the server enforces:
 - Caller-supplied `decision`, `editedArgs`, `projectId`, `plugin`, `resumeUrl` or any other extra tool field never reaches the host ingest; `plugin`, `resumeUrl` and `allowedActions` are server-controlled.
 - `argsHash` = `b64url(SHA-256(JCS(action.args)))` over the original args. The stored request never changes; a reviewer amendment arrives only as `editedArgs` in the decision, and the bot must act on `editedArgs` when present.
 - Poll `get_decision` politely (every 30–60 s while pending, backing off) if you cannot take callbacks. The callback is a hint; `get_decision` is the source of truth.
-- Tool annotations tell a client which calls are safe to make unattended: `get_decision` and `list_pending` are declared `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, so a polling client needs no per-call confirmation; `request_approval` and `ask_user` are declared non-read-only (`readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: true`) and `cancel` is declared destructive (`destructiveHint: true`).
+- Tool annotations tell a client which calls are safe to make unattended: `get_decision` and `list_pending` are declared `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`, so a polling client needs no per-call confirmation; `request_approval` and `ask_user` are declared non-read-only (`readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: true`) and declare `openWorldHint: true` because they reach people outside the client; `cancel` is declared destructive (`destructiveHint: true`) with `openWorldHint: false`.
 
 ## Client setup
 
