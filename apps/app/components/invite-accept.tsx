@@ -30,7 +30,7 @@ async function post(path: string, body: unknown) {
 /** The affirmation copy Legal approved for #335. Checked by the person themselves; nothing else verifies age. */
 export const AGE_CONFIRM_LABEL = 'I confirm I am 13 or over.'
 
-export function InviteAccept({ token, next }: { token: string; next?: string }) {
+export function InviteAccept({ token }: { token: string }) {
   const [lookup, setLookup] = useState<Lookup | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
@@ -46,13 +46,7 @@ export function InviteAccept({ token, next }: { token: string; next?: string }) 
     setPending(true)
     setError(null)
     try {
-      // `next` was validated server-side on the page; the accept route
-      // validates it again and falls back to the inbox (#353).
-      const { response, data } = await post('/api/v1/invites/accept', {
-        token,
-        ...(next ? { next } : {}),
-        ...extra,
-      })
+      const { response, data } = await post('/api/v1/invites/accept', { token, ...extra })
       if (!response.ok) {
         setError(typeof data.error === 'string' ? data.error : 'Could not accept the invite.')
         setPending(false)
