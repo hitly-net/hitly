@@ -98,7 +98,7 @@ const askAnswerSchemaInput = z.preprocess(
     .object({
       type: z.enum(['text', 'single', 'multi', 'number', 'free_text', 'single_choice', 'multi_choice']).describe(
         'One answer type for this request: text | single | multi | number. Each ask_user accepts exactly one question: no multi-field forms. ' +
-          'Send one of these four; any other value listed in the enum is an older name that HITLy accepts and maps to one of them.',
+          'Accepted values are these four; any other value listed in the enum is an older name that HITLy accepts and maps to one of them.',
       ),
       options: z
         .array(answerOptionInput)
@@ -123,9 +123,9 @@ const common = {
     .datetime({ offset: true })
     .optional()
     .describe(
-      'A date and time in ISO 8601 format, e.g. 2026-12-31T17:00:00Z. An explicit deadline always wins and is never clamped down to the project timeout; ' +
+      'A date and time in ISO 8601 format, e.g. 2026-12-31T17:00:00Z. An explicit deadline takes precedence and is not clamped down to the project timeout; ' +
         'when omitted HITLy falls back to the matched rule\'s service-level agreement (SLA), then the project default timeout, then 24 hours from now. ' +
-        'Must be in the future and at most 30 days out. Expiry never counts as approval.',
+        'Valid values are in the future and at most 30 days out. Expiry is not an approval.',
     ),
   callback_url: httpsUrl
     .optional()
@@ -134,7 +134,7 @@ const common = {
         'If it exactly matches a URL the operator registered on the project Callbacks page ' +
         '(scheme, host, port, path and query all significant), HITLy authenticates the delivery from that registration and no cb_auth_token is needed; ' +
         'an unregistered URL still needs cb_auth_token to arrive authenticated. ' +
-        'When callback_url is omitted, no callback is made. The outcome is also available from get_decision.',
+        'When callback_url is omitted, no callback is made. The callback is a notification; get_decision holds the authoritative status.',
     ),
   cb_auth_token: z
     .string()
@@ -143,7 +143,7 @@ const common = {
     .optional()
     .describe(
       'Optional. Secret token HITLy sends with the callback (as an Authorization Bearer header) so the receiver can verify the call. ' +
-        'Never echoed back. Not needed when callback_url matches a URL registered on the project Callbacks page: ' +
+        'HITLy does not echo it back. Not needed when callback_url matches a URL registered on the project Callbacks page: ' +
         'that delivery is authenticated from the registration.',
     ),
 }
@@ -608,7 +608,7 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
           .min(1)
           .max(512)
           .optional()
-          .describe('Pass the nextCursor value from the previous page to get the next page.'),
+          .describe('The nextCursor value from the previous page; omit for the first page.'),
       },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },

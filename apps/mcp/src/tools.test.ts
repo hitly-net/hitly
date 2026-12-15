@@ -337,7 +337,7 @@ test('the deadline advertise states the full host precedence and the 30-day cap'
       ?.properties?.deadline
     const text = String(deadline?.description ?? '')
     assert.ok(text.length > 0, 'deadline must carry a description')
-    assert.match(text, /explicit .*(always wins|never clamped)/i, 'explicit deadline wins')
+    assert.match(text, /explicit .*takes precedence|not clamped/i, 'explicit deadline takes precedence')
     assert.match(text, /ISO 8601/, 'ISO 8601 format must be named')
     assert.match(text, /2026-12-31T17:00:00Z/, 'an example date-time must be shown')
     assert.match(text, /service-level agreement \(SLA\)/, 'rule SLA step must be advertised in plain words')
@@ -1062,7 +1062,7 @@ test('tools/list advertises the read-only hints and the descriptions an agent br
       assert.ok(askType.enum.includes(value), `${value} stays accepted as input`)
     }
     const typeText = describeOf(askType, 'answerSchema.type description')
-    assert.match(typeText, /Send one of these four/i, 'the four spec types must be the advertised list')
+    assert.match(typeText, /Accepted values are these four/i, 'the four spec types must be the advertised list')
     for (const legacy of ['single_choice', 'free_text', 'multi_choice']) {
       assert.ok(!typeText.includes(legacy), `answerSchema.type describe must not advertise ${legacy}`)
     }
