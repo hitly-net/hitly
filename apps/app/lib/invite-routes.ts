@@ -14,7 +14,6 @@ import {
   stampAgeConfirmation,
 } from './invites'
 import { MIN_PASSWORD_LENGTH } from './password-reset'
-import { safeReturnPath } from './safe-return'
 
 export const WORKSPACE_COOKIE = 'hitly-workspace-id'
 
@@ -100,11 +99,8 @@ export async function handleInviteLookup(request: Request, deps: InviteRouteDeps
   })
 }
 
-function joined(workspaceId: string, setCookies: string[] = [], next?: unknown) {
-  // The client may ask to land somewhere specific after joining (#353);
-  // only a same-site relative path is honoured, anything else goes to the inbox.
-  const redirectTo = safeReturnPath(next) ?? '/inbox'
-  const response = json({ ok: true, workspaceId, redirectTo })
+function joined(workspaceId: string, setCookies: string[] = []) {
+  const response = json({ ok: true, workspaceId, redirectTo: '/inbox' })
   // cookies.set rewrites the set-cookie header, so it goes before the raw session cookies.
   response.cookies.set(WORKSPACE_COOKIE, workspaceId, { path: '/', sameSite: 'lax' })
   for (const cookie of setCookies) response.headers.append('set-cookie', cookie)
@@ -150,7 +146,7 @@ export async function handleInviteAccept(request: Request, deps: InviteRouteDeps
     if (session.ageConfirmedAt == null && body.ageConfirmed === true) {
       await stampAgeConfirmation(session.id)
     }
-    return joined(result.workspaceId, [], body.next)
+    return joined(result.workspaceId)
   }
 
   if (body.ageConfirmed !== true) return json({ ok: false, error: AGE_CONFIRM_ERROR }, 400)
@@ -166,7 +162,7 @@ export async function handleInviteAccept(request: Request, deps: InviteRouteDeps
       const created = await deps.signUp(request, { email, name, password, ageConfirmed: true })
       return { userId: created.userId, result: created.setCookies }
     })
-    return result.ok ? joined(result.workspaceId, result.result, body.next) : refusal(result.reason)
+    return result.ok ? joined(result.workspaceId, result.result) : refusal(result.reason)
   } catch {
     // The invite was released, so the same link can be retried. Log no
     // request detail: the body carries the token and the password.
