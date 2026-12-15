@@ -128,4 +128,24 @@ describe('M1 behavioural: refuse regenerate + ingest for mcp_delegated', () => {
     assert.ok(result)
     assert.equal(result.key.id, userKeyId)
   })
+
+  it('rotateProjectApiKeyRecord still rotates a user key (positive control)', async () => {
+    const before = await database
+      .select({ hashedKey: projectApiKeys.hashedKey })
+      .from(projectApiKeys)
+      .where(eq(projectApiKeys.id, userKeyId))
+    const plaintext = await withTenant(workspaceId, () =>
+      rotateProjectApiKeyRecord({ projectId, keyId: userKeyId, userId }),
+    )
+    assert.ok(plaintext.startsWith('hitly_'))
+    const after = await database
+      .select({ hashedKey: projectApiKeys.hashedKey, kind: projectApiKeys.kind })
+      .from(projectApiKeys)
+      .where(eq(projectApiKeys.id, userKeyId))
+    assert.equal(after[0]?.kind, 'user')
+    assert.notEqual(after[0]?.hashedKey, before[0]?.hashedKey)
+    const auth = await withTenant(workspaceId, () => authenticateProjectKey(plaintext, projectId))
+    assert.ok(auth)
+    assert.equal(auth.key.id, userKeyId)
+  })
 })
