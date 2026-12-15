@@ -1,4 +1,5 @@
 import { inArray, asc } from 'drizzle-orm'
+import { isListedPluginId } from '@hitly/core'
 import { projects } from '@hitly/db/schema'
 import { AppShell } from '@/components/app-shell'
 import { ProjectList } from '@/components/project-list'
@@ -10,7 +11,16 @@ import { liveProjectCount, tierUsageFor } from '@/lib/tier-enforcement'
 
 export const metadata = { title: 'Projects' }
 
-export default async function ProjectsPage() {
+export default async function ProjectsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>
+}) {
+  const params = (await searchParams) ?? {}
+  const pluginParam = typeof params.plugin === 'string' ? params.plugin : undefined
+  const defaultPlugin = pluginParam && isListedPluginId(pluginParam) ? pluginParam : undefined
+  const openCreateOnMount = Boolean(defaultPlugin)
+
   return withAppTenant(async ({ workspace, role, user }) => {
   const ids = await listVisibleProjectIds({
     workspaceId: workspace.id,
@@ -49,7 +59,13 @@ export default async function ProjectsPage() {
           <TierUsageMeter title="Live projects" usage={liveProjectsUsage} />
         </div>
       </div>
-      <ProjectList projects={list} canCreate={canCreate} upgrade={liveProjectsUsage.upgrade} />
+      <ProjectList
+        projects={list}
+        canCreate={canCreate}
+        upgrade={liveProjectsUsage.upgrade}
+        defaultPlugin={defaultPlugin}
+        openCreateOnMount={openCreateOnMount}
+      />
       {archived.length > 0 ? (
         <div className="mt-10">
           <h2 className="text-lg font-semibold">Archived</h2>
