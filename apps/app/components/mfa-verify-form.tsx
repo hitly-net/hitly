@@ -2,20 +2,11 @@
 
 import { useState, type FormEvent } from 'react'
 import { MFA_CHALLENGE_REQUIRED_MESSAGE, MFA_FACTOR_FIELD_PLACEHOLDER, submitMfaVerify } from '@/lib/mfa'
-import { navigateTo } from '@/lib/navigate'
-import { safeReturnPath } from '@/lib/safe-return'
 
 const INPUT_CLASS =
   'h-10 rounded-md border border-zinc-200 px-3 text-sm dark:border-zinc-700 dark:bg-zinc-900'
 
-export function MfaVerifyForm({
-  redirectTo,
-  navigateImpl = navigateTo,
-}: {
-  redirectTo?: string
-  /** Navigation seam; tests inject a recorder (jsdom freezes window.location). */
-  navigateImpl?: (path: string) => void
-}) {
+export function MfaVerifyForm() {
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
 
@@ -31,8 +22,7 @@ export function MfaVerifyForm({
       setPending(false)
       return
     }
-    // Defence-in-depth: the prop is validated server-side, re-check here.
-    navigateImpl(safeReturnPath(redirectTo) ?? '/')
+    window.location.href = '/'
   }
 
   return (
