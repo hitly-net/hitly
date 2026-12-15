@@ -11,7 +11,7 @@ import type { TierLimitBlockedResult, TierUsage } from '@/lib/tier-enforcement'
 /**
  * Render tests for the tier limit/usage display and upgrade path:
  * the meter shows current limit/usage where the action lives and an upgrade
- * path (Free/Pro /signup billing, Team/Enterprise contact, self-hosted none);
+ * path (Free/Pro Settings → Billing, Team/Enterprise contact, self-hosted none);
  * the refusal notice renders from the typed action result without throwing.
  */
 
@@ -31,14 +31,14 @@ const seatsAtCap: TierUsage = {
   usage: 2,
   limit: 2,
   reached: true,
-  upgrade: { label: 'Upgrade', href: '/signup' },
+  upgrade: { label: 'Upgrade', href: '/settings/billing' },
 }
 const underCap: TierUsage = {
   limitKey: 'live_projects',
   usage: 1,
   limit: 10,
   reached: false,
-  upgrade: { label: 'Upgrade', href: '/signup' },
+  upgrade: { label: 'Upgrade', href: '/settings/billing' },
 }
 const unlimited: TierUsage = {
   limitKey: 'seats',
@@ -62,12 +62,12 @@ describe('TierUsageMeter', () => {
     assert.equal(screen.queryByTestId('tier-usage-upgrade'), null, 'no upgrade prompt under the cap')
   })
 
-  it('at the cap it shows the full numbers and the Free/Pro upgrade path to /signup', () => {
+  it('at the cap it shows the full numbers and the Free/Pro upgrade path to Settings → Billing', () => {
     render(<TierUsageMeter title="Seats" usage={seatsAtCap} />)
     const node = screen.getByTestId('tier-usage-meter')
     assert.match(node.textContent ?? '', /Seats: 2 of 2 used/)
     const link = screen.getByTestId('tier-usage-upgrade')
-    assert.equal(link.getAttribute('href'), '/signup')
+    assert.equal(link.getAttribute('href'), '/settings/billing')
     assert.equal(link.textContent, 'Upgrade')
   })
 
@@ -93,10 +93,10 @@ describe('TierLimitNotice', () => {
       limitKey: 'seats',
       message: 'Seat limit reached (2 of 2 seats in use, counting members and pending invites). Remove a person or upgrade to add more.',
     }
-    render(<TierLimitNotice result={result} upgrade={{ label: 'Upgrade', href: '/signup' }} />)
+    render(<TierLimitNotice result={result} upgrade={{ label: 'Upgrade', href: '/settings/billing' }} />)
     const node = screen.getByTestId('tier-limit-notice')
     assert.match(node.textContent ?? '', /Seat limit reached \(2 of 2 seats in use/)
-    assert.equal(screen.getByTestId('tier-limit-upgrade').getAttribute('href'), '/signup')
+    assert.equal(screen.getByTestId('tier-limit-upgrade').getAttribute('href'), '/settings/billing')
   })
 
   it('without an upgrade path (self-hosted) it still renders the message alone', () => {
@@ -120,17 +120,17 @@ describe('WorkspaceInviteForm seat-cap refusal', () => {
       limitKey: 'seats',
       message: 'Seat limit reached (2 of 2 seats in use, counting members and pending invites). Remove a person or upgrade to add more.',
     }
-    render(<WorkspaceInviteForm invite={async () => blocked} upgrade={{ label: 'Upgrade', href: '/signup' }} />)
+    render(<WorkspaceInviteForm invite={async () => blocked} upgrade={{ label: 'Upgrade', href: '/settings/billing' }} />)
     fireEvent.change(screen.getByPlaceholderText('Invite email'), { target: { value: 'new@example.com' } })
     fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
     await waitFor(() => assert.ok(screen.queryByTestId('tier-limit-notice'), 'tier refusal notice renders'))
     assert.match(screen.getByTestId('tier-limit-notice').textContent ?? '', /Seat limit reached/)
-    assert.equal(screen.getByTestId('tier-limit-upgrade').getAttribute('href'), '/signup')
+    assert.equal(screen.getByTestId('tier-limit-upgrade').getAttribute('href'), '/settings/billing')
     assert.equal(screen.queryByTestId('verify-email-required'), null, 'not the verify-email state')
   })
 
   it('a successful invite leaves no tier state', async () => {
-    render(<WorkspaceInviteForm invite={async () => undefined} upgrade={{ label: 'Upgrade', href: '/signup' }} />)
+    render(<WorkspaceInviteForm invite={async () => undefined} upgrade={{ label: 'Upgrade', href: '/settings/billing' }} />)
     fireEvent.change(screen.getByPlaceholderText('Invite email'), { target: { value: 'new@example.com' } })
     fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
     await waitFor(() => assert.equal(screen.queryByTestId('tier-limit-notice'), null))
@@ -145,12 +145,12 @@ describe('CreateProjectModal live-project cap refusal', () => {
       limitKey: 'live_projects',
       message: 'Live project limit reached (2 of 2 projects live at once). Pause or archive a project, or upgrade to run more.',
     }
-    render(<CreateProjectModal create={async () => blocked} upgrade={{ label: 'Upgrade', href: '/signup' }} />)
+    render(<CreateProjectModal create={async () => blocked} upgrade={{ label: 'Upgrade', href: '/settings/billing' }} />)
     fireEvent.click(screen.getByRole('button', { name: 'New project' }))
     fireEvent.change(screen.getByPlaceholderText('Refunds'), { target: { value: 'Over cap' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create' }))
     await waitFor(() => assert.ok(screen.queryByTestId('tier-limit-notice'), 'tier refusal notice renders in the dialog'))
     assert.match(screen.getByTestId('tier-limit-notice').textContent ?? '', /Live project limit reached \(2 of 2/)
-    assert.equal(screen.getByTestId('tier-limit-upgrade').getAttribute('href'), '/signup')
+    assert.equal(screen.getByTestId('tier-limit-upgrade').getAttribute('href'), '/settings/billing')
   })
 })
