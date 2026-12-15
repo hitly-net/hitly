@@ -97,7 +97,7 @@ const askAnswerSchemaInput = z.preprocess(
   z
     .object({
       type: z.enum(['text', 'single', 'multi', 'number', 'free_text', 'single_choice', 'multi_choice']).describe(
-        'One answer type for this request: text | single | multi | number. hitl/v0 is one question per ask_user: no multi-field forms. ' +
+        'One answer type for this request: text | single | multi | number. Each ask_user accepts exactly one question: no multi-field forms. ' +
           'Send one of these four; any other value listed in the enum is a legacy input-only alias that HITLy normalises to one of them.',
       ),
       options: z
@@ -122,14 +122,15 @@ const common = {
     .string()
     .datetime({ offset: true })
     .optional()
-    .describe('ISO 8601 deadline. An explicit deadline always wins and is never clamped down to the project timeout; when omitted the host falls back to the matched rule SLA, then the project default timeout, then 24 hours from now. Must be in the future and at most 30 days out. Expiry never counts as approval.'),
+    .describe('ISO 8601 deadline. An explicit deadline always wins and is never clamped down to the project timeout; when omitted HITLy falls back to the matched rule SLA, then the project default timeout, then 24 hours from now. Must be in the future and at most 30 days out. Expiry never counts as approval.'),
   callback_url: httpsUrl
     .optional()
     .describe(
-      'https URL HITLy POSTs the outcome to (HTTP plugin resumeUrl). If it exactly matches a URL the operator registered on the project Callbacks page ' +
+      'Optional. An https URL where HITLy POSTs the human\'s decision when it is made. ' +
+        'If it exactly matches a URL the operator registered on the project Callbacks page ' +
         '(scheme, host, port, path and query all significant), HITLy authenticates the delivery from that registration and no cb_auth_token is needed; ' +
         'an unregistered URL still needs cb_auth_token to arrive authenticated. Treat it as a hint; confirm with get_decision. ' +
-        'When omitted HITLy attempts NO callback at all: poll get_decision for the outcome.',
+        'If callback_url is omitted, no callback is made: poll get_decision for the outcome.',
     ),
   cb_auth_token: z
     .string()
@@ -137,7 +138,8 @@ const common = {
     .max(512)
     .optional()
     .describe(
-      'Bearer token HITLy sends on callbacks. Never echoed back. Not needed when callback_url matches a URL registered on the project Callbacks page: ' +
+      'Optional. Secret token HITLy sends with the callback (as an Authorization Bearer header) so the receiver can verify the call. ' +
+        'Never echoed back. Not needed when callback_url matches a URL registered on the project Callbacks page: ' +
         'that delivery is authenticated from the registration.',
     ),
 }
@@ -422,7 +424,7 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
     {
       title: 'Ask the user',
       description:
-        'Ask a human a question and get a typed answer later. The prompt is the headline shown to the reviewer: one line, at most 160 characters, ending with "?". Use the optional markdown detail (at most 8000 characters) to explain; it renders under the headline. Returns immediately with requestId and state "pending"; it never waits. Confirm with get_decision before acting; the reviewer\'s typed answer comes back as answer {kind, value} (e.g. {"kind":"single","value":"blue"}) - use it verbatim. Ask one question per request: hitl/v0 answers exactly one ask, so issue one ask_user per field; simple_form is refused with an error - send a separate ask_user for each field.',
+        'Ask a human a question and get a typed answer later. The prompt is the headline shown to the reviewer: one line, at most 160 characters, ending with "?". Use the optional markdown detail (at most 8000 characters) to explain; it renders under the headline. Returns immediately with requestId and state "pending"; it never waits. Confirm with get_decision before acting; the reviewer\'s typed answer comes back as answer {kind, value} (e.g. {"kind":"single","value":"blue"}) - use it verbatim. Ask one question per request: do not send multi-field forms; if you need several answers, send a separate ask_user for each field.',
       inputSchema: {
         ...common,
         context: z
@@ -570,12 +572,12 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
     {
       title: 'Get decision',
       description:
-        'Non-blocking read of a request as hitl/response/v0 (status pending | answered | declined | cancelled | expired). ' +
+        'Read the current status of a request without waiting. Status is one of: pending, answered, declined, cancelled, or expired. ' +
           'The human decision is in status together with value: Approve -> status "answered", value "approve"; ' +
           'Reject -> status "answered", value "reject"; Ignore -> status "declined" with no value. ' +
           'pending means nobody has answered yet; expired and cancelled are never approval. ' +
           'If editedArgs is present the human amended the action: use editedArgs, not the original args; an edit reported without editedArgs is declined. ' +
-          'For an ask_user the typed reply replaces value: read answer ({kind, value}), the reviewer\'s answer exactly as the host stored it, and use it verbatim. ' +
+          'For an ask_user the typed reply replaces value: read answer ({kind, value}), the reviewer\'s answer exactly as HITLy stored it, and use it verbatim. ' +
           'Poll politely (30-60s, backing off).',
       inputSchema: { requestId: z.string().min(1).max(64) },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -596,7 +598,7 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
     {
       title: 'List pending requests',
       description:
-        'List open requests created with this credential (requestId, kind, question or prompt, createdAt, deadline). Optional cursor pages through the host list; the result includes nextCursor when more items remain.',
+        'List open requests created with this credential (requestId, kind, question or prompt, createdAt, deadline). Optional cursor pages through the pending list; the result includes nextCursor when more items remain.',
       inputSchema: {
         projectId: z.string().min(1).max(64).optional(),
         cursor: z.string().min(1).max(512).optional().describe('Opaque nextCursor from a previous list_pending page.'),
