@@ -6,13 +6,18 @@ import { TierUsageMeter } from './tier-usage-meter'
 import { TierLimitNotice } from './tier-limit-notice'
 import { WorkspaceInviteForm } from './team-invite-controls'
 import { CreateProjectModal } from './create-project-modal'
-import type { TierLimitBlockedResult, TierUsage } from '@/lib/tier-enforcement'
+import { ProjectApiKeys } from './project-api-keys'
+import { upgradeHint, type TierLimitBlockedResult, type TierUsage } from '@/lib/tier-enforcement'
 
 /**
  * Render tests for the tier limit/usage display and upgrade path:
  * the meter shows current limit/usage where the action lives and an upgrade
  * path (Free/Pro Settings → Billing, Team/Enterprise contact, self-hosted none);
  * the refusal notice renders from the typed action result without throwing.
+ *
+ * Fixture hrefs alone cannot catch a producer that still returns /signup —
+ * producer-wired cases below take the upgrade path from upgradeHint('solo'),
+ * the same helper Config / tierUsageFor use for Free workspaces.
  */
 
 globalThis.FormData = window.FormData
@@ -152,5 +157,49 @@ describe('CreateProjectModal live-project cap refusal', () => {
     await waitFor(() => assert.ok(screen.queryByTestId('tier-limit-notice'), 'tier refusal notice renders in the dialog'))
     assert.match(screen.getByTestId('tier-limit-notice').textContent ?? '', /Live project limit reached \(2 of 2/)
     assert.equal(screen.getByTestId('tier-limit-upgrade').getAttribute('href'), '/settings/billing')
+  })
+})
+
+describe('upgradeHint-wired Free upgrade path (producer, not fixture)', () => {
+  it('Config-style API keys meter at the Free cap links to /settings/billing via upgradeHint', () => {
+    const upgrade = upgradeHint('solo')
+    assert.ok(upgrade, 'Free (solo) must expose an upgrade path')
+    const apiKeysUsage: TierUsage = {
+      limitKey: 'api_keys',
+      usage: 2,
+      limit: 2,
+      reached: true,
+      upgrade,
+    }
+    // Mirrors projects/[id]/config: TierUsageMeter title="API keys (workspace)" usage={apiKeysUsage}
+    render(<TierUsageMeter title="API keys (workspace)" usage={apiKeysUsage} />)
+    assert.match(screen.getByTestId('tier-usage-meter').textContent ?? '', /API keys \(workspace\): 2 of 2 used/)
+    assert.equal(screen.getByTestId('tier-usage-upgrade').getAttribute('href'), '/settings/billing')
+    assert.equal(screen.getByTestId('tier-usage-upgrade').textContent, 'Upgrade')
+  })
+
+  it('Config ProjectApiKeys refusal uses upgradeHint and links to /settings/billing', async () => {
+    const upgrade = upgradeHint('solo')
+    assert.ok(upgrade, 'Free (solo) must expose an upgrade path')
+    const blocked: TierLimitBlockedResult = {
+      status: 'error',
+      code: 'tier_limit_reached',
+      limitKey: 'api_keys',
+      message: 'API key limit reached (2 of 2 API keys in use). Delete a key or upgrade to create more.',
+    }
+    // Mirrors projects/[id]/config: <ProjectApiKeys upgrade={apiKeysUsage.upgrade} />
+    render(
+      <ProjectApiKeys
+        projectId="p1"
+        keys={[{ id: 'k1', name: 'Ingest key', prefix: 'hitly_oldpref', lastUsedAt: null }]}
+        createKey={async () => blocked}
+        upgrade={upgrade}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Create key' }))
+    await waitFor(() => assert.ok(screen.queryByTestId('tier-limit-notice'), 'api_keys refusal notice renders'))
+    assert.match(screen.getByTestId('tier-limit-notice').textContent ?? '', /API key limit reached \(2 of 2/)
+    assert.equal(screen.getByTestId('tier-limit-upgrade').getAttribute('href'), '/settings/billing')
+    assert.equal(screen.getByTestId('tier-limit-upgrade').textContent, 'Upgrade')
   })
 })
