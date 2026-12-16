@@ -582,7 +582,7 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
           'If the person edited the action before approving, the result includes editedArgs: the full action arguments as the person approved them. An edit without editedArgs is reported as declined. ' +
           'For an ask_user reply, the typed answer is in answer ({kind, value}) as HITLy stored it.',
       inputSchema: { requestId: z.string().min(1).max(64) },
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (input) =>
       timed(ctx, 'get_decision', async () => {
@@ -610,7 +610,7 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
           .optional()
           .describe('The nextCursor value from the previous page; omit for the first page.'),
       },
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (input) =>
       timed(ctx, 'list_pending', async () => {
@@ -638,7 +638,7 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
       description:
         'Withdraws an open request created with the same API key or connection used for this call. Cancelled is not an approval.',
       inputSchema: { requestId: z.string().min(1).max(64), reason: z.string().max(500).optional() },
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     },
     async (input) =>
       timed(ctx, 'cancel', async () => {

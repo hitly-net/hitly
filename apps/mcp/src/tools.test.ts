@@ -1008,18 +1008,24 @@ test('tools/list advertises the read-only hints and the descriptions an agent br
       return text
     }
 
-    // Annotations: a strict client must be able to poll the reads without a
-    // permission prompt, so both hints MCP defaults to "unsafe" are stated.
-    const readHints = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
-    const openWorldWriteHints = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
+    // Annotations: every tool reaches the HITLy host (an independently
+    // controlled external system), so openWorldHint is always true. Other
+    // hints stay per-tool so a client can still poll reads unattended.
+    const expectedAnnotations: Record<
+      (typeof TOOL_NAMES)[number],
+      { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: true }
+    > = {
+      get_decision: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      list_pending: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      request_approval: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      ask_user: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      cancel: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+    }
     for (const name of TOOL_NAMES) {
       assert.ok(tool(name), `${name} must be listed`)
+      assert.equal(tool(name)?.annotations?.openWorldHint, true, `${name} must declare openWorldHint: true`)
+      assert.deepEqual(tool(name)?.annotations, expectedAnnotations[name], `${name} annotations must match`)
     }
-    assert.deepEqual(tool('get_decision')?.annotations, readHints, 'get_decision must be a declared safe idempotent read')
-    assert.deepEqual(tool('list_pending')?.annotations, readHints, 'list_pending must be a declared safe idempotent read')
-    assert.deepEqual(tool('request_approval')?.annotations, openWorldWriteHints)
-    assert.deepEqual(tool('ask_user')?.annotations, openWorldWriteHints)
-    assert.deepEqual(tool('cancel')?.annotations, { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false })
 
     // get_decision: which field carries the human decision, and never-approval states.
     const decided = describeOf(tool('get_decision'), 'get_decision description')
