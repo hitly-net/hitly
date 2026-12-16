@@ -35,8 +35,14 @@ export const TIER_LIMIT_KEYS = [
   'seats',
   /** Projects that may be in the `live` state at once. */
   'live_projects',
-  /** Project API keys a workspace may hold. */
+  /** Project API keys a workspace may hold (user-minted only; see mcp_delegated_connections). */
   'api_keys',
+  /**
+   * MCP OAuth connection anchors (delegated keys) a workspace may hold.
+   * Separate from api_keys so marketplace reconnects do not consume the
+   * user's ingest-key allowance (hitly-net/hitly#375).
+   */
+  'mcp_delegated_connections',
   /** Callback endpoints one project may register. */
   'callback_endpoints_per_project',
   /** Requests per minute one REST API key may make. */
@@ -83,6 +89,9 @@ export const TIER_LIMIT_SEED: Record<TierLimitKey, Record<WorkspacePlan, number 
   },
   live_projects: { 'self-hosted': null, solo: 2, pro: 10, team: null, enterprise: null },
   api_keys: { 'self-hosted': null, solo: 2, pro: 10, team: null, enterprise: null },
+  // Generous separate cap: Free can connect many MCP clients without burning
+  // the 2-key ingest allowance. Team+ unlimited; self-hosted unlimited.
+  mcp_delegated_connections: { 'self-hosted': null, solo: 50, pro: 100, team: null, enterprise: null },
   callback_endpoints_per_project: { 'self-hosted': null, solo: 1, pro: 3, team: 10, enterprise: null },
   api_rpm: { 'self-hosted': null, solo: 60, pro: 300, team: 1200, enterprise: 3000 },
   completed_retention_days: {
