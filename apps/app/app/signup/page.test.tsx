@@ -131,6 +131,15 @@ test('an unsafe next is dropped before reaching the sign-up form (#353)', async 
   assert.equal(authFormProps.at(-1)?.redirectTo, undefined)
 })
 
+// #367 §6: dot-segment host-escapes must be dropped at the page level too.
+for (const unsafe of ['/..//evil.example', '/%2e%2e//evil.example', '/./login']) {
+  test(`an unsafe dot-segment next ${JSON.stringify(unsafe)} is dropped (#367)`, async () => {
+    state.signupEnabled = true
+    render(await SignupPage({ next: unsafe }))
+    assert.equal(authFormProps.at(-1)?.redirectTo, undefined)
+  })
+}
+
 test('the log-in link carries the safe next (#353)', async () => {
   state.signupEnabled = true
   render(await SignupPage({ next: '/inbox?workspaceId=abc123' }))

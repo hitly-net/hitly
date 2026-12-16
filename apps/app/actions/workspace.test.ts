@@ -100,6 +100,9 @@ describe('switchWorkspace return URL (hitly#353)', () => {
     '%2f%2fevil.example',
     'javascript:alert(1)',
     '/inbox\r\nSet-Cookie: x=1',
+    '/..//evil.example',
+    '/%2e%2e//evil.example',
+    '/./login',
   ]) {
     it(`falls back to the default page for the unsafe nextPath ${JSON.stringify(unsafe)}`, async () => {
       redirects.length = 0
