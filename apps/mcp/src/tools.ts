@@ -579,7 +579,7 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
         'Reports the current status of a request without waiting. Status is one of: pending, answered, declined, cancelled, or expired. ' +
           'Approve maps to status "answered" with value "approve"; Reject maps to status "answered" with value "reject"; Ignore maps to status "declined" with no value. ' +
           'Pending means nobody has answered yet. Rejected, ignored, cancelled and expired are not approvals. ' +
-          'If the person edited the action before approving, the result includes editedArgs: the action arguments as they edited them. An edit without editedArgs is reported as declined. ' +
+          'If the person edited the action before approving, the result includes editedArgs: the full action arguments as the person approved them. An edit without editedArgs is reported as declined. ' +
           'For an ask_user reply, the typed answer is in answer ({kind, value}) as HITLy stored it.',
       inputSchema: { requestId: z.string().min(1).max(64) },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },

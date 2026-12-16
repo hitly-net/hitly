@@ -1027,16 +1027,55 @@ test('tools/list advertises the read-only hints and the descriptions an agent br
     assert.match(decided, /Reject.*answered.*reject/i, 'Reject mapping must be advertised')
     assert.match(decided, /Ignore.*declined/i, 'Ignore mapping must be advertised')
     assert.match(decided, /are not approvals/i, 'rejected/ignored/cancelled/expired must be ruled out as approval')
-    assert.match(decided, /editedArgs.*action arguments as they edited them/i, 'editedArgs are described as the edited action arguments')
+    assert.match(
+      decided,
+      /editedArgs.*the full action arguments as the person approved them/i,
+      "editedArgs are 'the full action arguments as the person approved them'",
+    )
     assert.match(decided, /edit without editedArgs.*declined/i, 'an edit without editedArgs fails closed')
     assert.match(decided, /answer.*kind.*value/i, 'the typed ask_user answer field must be advertised')
     assert.match(decided, /without waiting/i, 'get_decision is non-blocking')
 
     // ChatGPT flags imperative post-approval wording in tool metadata; keep descriptions factual.
-    const forbidden = 'not the originals'
+    const forbidden = /not the originals/i
+    const schemaDescriptions = (schema: unknown, path: string): Array<{ path: string; text: string }> => {
+      if (!schema || typeof schema !== 'object') return []
+      const node = schema as {
+        description?: string
+        properties?: Record<string, unknown>
+        items?: unknown
+        anyOf?: unknown[]
+        oneOf?: unknown[]
+        allOf?: unknown[]
+      }
+      const found: Array<{ path: string; text: string }> = []
+      if (typeof node.description === 'string' && node.description.length > 0) {
+        found.push({ path, text: node.description })
+      }
+      if (node.properties) {
+        for (const [key, child] of Object.entries(node.properties)) {
+          found.push(...schemaDescriptions(child, `${path}.properties.${key}`))
+        }
+      }
+      if (node.items) found.push(...schemaDescriptions(node.items, `${path}.items`))
+      for (const [key, list] of [
+        ['anyOf', node.anyOf],
+        ['oneOf', node.oneOf],
+        ['allOf', node.allOf],
+      ] as const) {
+        if (!list) continue
+        list.forEach((child, index) => {
+          found.push(...schemaDescriptions(child, `${path}.${key}[${index}]`))
+        })
+      }
+      return found
+    }
     for (const name of TOOL_NAMES) {
       const text = String(tool(name)?.description ?? '')
-      assert.ok(!text.includes(forbidden), `${name} description must not contain "${forbidden}"`)
+      assert.ok(!forbidden.test(text), `${name} description must not contain "not the originals"`)
+      for (const { path, text: propText } of schemaDescriptions(tool(name)?.inputSchema, `${name}.inputSchema`)) {
+        assert.ok(!forbidden.test(propText), `${path} description must not contain "not the originals"`)
+      }
     }
     assert.ok(
       !String(tool('request_approval')?.description ?? '').includes('editedArgs'),
@@ -1060,8 +1099,12 @@ test('tools/list advertises the read-only hints and the descriptions an agent br
     const initBody = (await initRes.json()) as { result?: { instructions?: string } }
     const instructions = initBody.result?.instructions ?? ''
     assert.ok(instructions.length > 0, 'initialize must return server instructions')
-    assert.ok(!instructions.includes(forbidden), `server instructions must not contain "${forbidden}"`)
-    assert.match(instructions, /editedArgs.*action arguments as the person edited them/i)
+    assert.ok(!forbidden.test(instructions), 'server instructions must not contain "not the originals"')
+    assert.match(
+      instructions,
+      /editedArgs.*the full action arguments as the person approved them/i,
+      "server instructions state editedArgs are 'the full action arguments as the person approved them'",
+    )
 
     // Registered callbacks: no cb_auth_token needed for a registered URL, on both write tools.
     for (const name of ['request_approval', 'ask_user']) {
