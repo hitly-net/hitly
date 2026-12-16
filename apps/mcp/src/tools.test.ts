@@ -4,7 +4,7 @@ import { DEFAULT_DEADLINE_MS, MAX_DEADLINE_MS } from './config.ts'
 import type { HostClient } from './host-client.ts'
 import { argsHash } from './jcs.ts'
 import { DETAIL_MAX, TOOL_NAMES, toResponseV0, validateDetail, validateQuestion, validateRequestId } from './tools.ts'
-import { baseApproval, FakeHost, FIXED_NOW, startHarness, structured } from './test-helpers.ts'
+import { baseApproval, FakeHost, FIXED_NOW, startHarness, structured, TEST_KEY } from './test-helpers.ts'
 
 test('exactly the five requester tools are listed; there is no decide tool', async () => {
   const h = await startHarness()
@@ -1027,9 +1027,84 @@ test('tools/list advertises the read-only hints and the descriptions an agent br
     assert.match(decided, /Reject.*answered.*reject/i, 'Reject mapping must be advertised')
     assert.match(decided, /Ignore.*declined/i, 'Ignore mapping must be advertised')
     assert.match(decided, /are not approvals/i, 'rejected/ignored/cancelled/expired must be ruled out as approval')
-    assert.match(decided, /editedArgs.*version they approved|version they approved.*editedArgs/i, 'editedArgs are what was approved')
+    assert.match(
+      decided,
+      /editedArgs.*the full action arguments as the person approved them/i,
+      "editedArgs are 'the full action arguments as the person approved them'",
+    )
+    assert.match(decided, /edit without editedArgs.*declined/i, 'an edit without editedArgs fails closed')
     assert.match(decided, /answer.*kind.*value/i, 'the typed ask_user answer field must be advertised')
     assert.match(decided, /without waiting/i, 'get_decision is non-blocking')
+
+    // ChatGPT flags imperative post-approval wording in tool metadata; keep descriptions factual.
+    const forbidden = /not the originals/i
+    const schemaDescriptions = (schema: unknown, path: string): Array<{ path: string; text: string }> => {
+      if (!schema || typeof schema !== 'object') return []
+      const node = schema as {
+        description?: string
+        properties?: Record<string, unknown>
+        items?: unknown
+        anyOf?: unknown[]
+        oneOf?: unknown[]
+        allOf?: unknown[]
+      }
+      const found: Array<{ path: string; text: string }> = []
+      if (typeof node.description === 'string' && node.description.length > 0) {
+        found.push({ path, text: node.description })
+      }
+      if (node.properties) {
+        for (const [key, child] of Object.entries(node.properties)) {
+          found.push(...schemaDescriptions(child, `${path}.properties.${key}`))
+        }
+      }
+      if (node.items) found.push(...schemaDescriptions(node.items, `${path}.items`))
+      for (const [key, list] of [
+        ['anyOf', node.anyOf],
+        ['oneOf', node.oneOf],
+        ['allOf', node.allOf],
+      ] as const) {
+        if (!list) continue
+        list.forEach((child, index) => {
+          found.push(...schemaDescriptions(child, `${path}.${key}[${index}]`))
+        })
+      }
+      return found
+    }
+    for (const name of TOOL_NAMES) {
+      const text = String(tool(name)?.description ?? '')
+      assert.ok(!forbidden.test(text), `${name} description must not contain "not the originals"`)
+      for (const { path, text: propText } of schemaDescriptions(tool(name)?.inputSchema, `${name}.inputSchema`)) {
+        assert.ok(!forbidden.test(propText), `${path} description must not contain "not the originals"`)
+      }
+    }
+    assert.ok(
+      !String(tool('request_approval')?.description ?? '').includes('editedArgs'),
+      'request_approval must not mention editedArgs (only get_decision returns them)',
+    )
+    const initRes = await fetch(`${h.url}/mcp`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        authorization: `Bearer ${TEST_KEY}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } },
+      }),
+    })
+    assert.equal(initRes.status, 200)
+    const initBody = (await initRes.json()) as { result?: { instructions?: string } }
+    const instructions = initBody.result?.instructions ?? ''
+    assert.ok(instructions.length > 0, 'initialize must return server instructions')
+    assert.ok(!forbidden.test(instructions), 'server instructions must not contain "not the originals"')
+    assert.match(
+      instructions,
+      /editedArgs.*the full action arguments as the person approved them/i,
+      "server instructions state editedArgs are 'the full action arguments as the person approved them'",
+    )
 
     // Registered callbacks: no cb_auth_token needed for a registered URL, on both write tools.
     for (const name of ['request_approval', 'ask_user']) {
