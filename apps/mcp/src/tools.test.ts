@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { DEFAULT_DEADLINE_MS, MAX_DEADLINE_MS } from './config.ts'
 import type { HostClient } from './host-client.ts'
 import { argsHash } from './jcs.ts'
-import { DETAIL_MAX, TOOL_NAMES, toResponseV0, validateDetail, validateQuestion, validateRequestId } from './tools.ts'
+import { DETAIL_MAX, TOOL_NAMES, TOOL_TITLES, toResponseV0, validateDetail, validateQuestion, validateRequestId } from './tools.ts'
 import { baseApproval, FakeHost, FIXED_NOW, startHarness, structured, TEST_KEY } from './test-helpers.ts'
 
 test('exactly the five requester tools are listed; there is no decide tool', async () => {
@@ -1010,16 +1010,39 @@ test('tools/list advertises the read-only hints and the descriptions an agent br
 
     // Annotations: a strict client must be able to poll the reads without a
     // permission prompt, so both hints MCP defaults to "unsafe" are stated.
+    // Claude Directory also requires annotations.title on every tool (#399).
     const readHints = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
     const openWorldWriteHints = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
     for (const name of TOOL_NAMES) {
       assert.ok(tool(name), `${name} must be listed`)
+      assert.equal(tool(name)?.title, TOOL_TITLES[name], `${name} must advertise top-level title`)
+      assert.equal(tool(name)?.annotations?.title, TOOL_TITLES[name], `${name} must advertise annotations.title`)
     }
-    assert.deepEqual(tool('get_decision')?.annotations, readHints, 'get_decision must be a declared safe idempotent read')
-    assert.deepEqual(tool('list_pending')?.annotations, readHints, 'list_pending must be a declared safe idempotent read')
-    assert.deepEqual(tool('request_approval')?.annotations, openWorldWriteHints)
-    assert.deepEqual(tool('ask_user')?.annotations, openWorldWriteHints)
-    assert.deepEqual(tool('cancel')?.annotations, { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false })
+    assert.deepEqual(
+      tool('get_decision')?.annotations,
+      { title: TOOL_TITLES.get_decision, ...readHints },
+      'get_decision must be a declared safe idempotent read with title',
+    )
+    assert.deepEqual(
+      tool('list_pending')?.annotations,
+      { title: TOOL_TITLES.list_pending, ...readHints },
+      'list_pending must be a declared safe idempotent read with title',
+    )
+    assert.deepEqual(tool('request_approval')?.annotations, {
+      title: TOOL_TITLES.request_approval,
+      ...openWorldWriteHints,
+    })
+    assert.deepEqual(tool('ask_user')?.annotations, {
+      title: TOOL_TITLES.ask_user,
+      ...openWorldWriteHints,
+    })
+    assert.deepEqual(tool('cancel')?.annotations, {
+      title: TOOL_TITLES.cancel,
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+    })
 
     // get_decision: which field carries the human decision, and never-approval states.
     const decided = describeOf(tool('get_decision'), 'get_decision description')

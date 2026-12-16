@@ -14,6 +14,19 @@ import type { Logger } from './logger.ts'
 export const TOOL_NAMES = ['request_approval', 'ask_user', 'get_decision', 'list_pending', 'cancel'] as const
 export type ToolName = (typeof TOOL_NAMES)[number]
 
+/**
+ * Human-readable titles for tools/list. Claude Directory (and MCP clients that
+ * prefer annotations.title over name) require annotations.title on every tool;
+ * the top-level title field is set to the same string where the SDK supports it.
+ */
+export const TOOL_TITLES = {
+  request_approval: 'Request approval',
+  ask_user: 'Ask a human',
+  get_decision: 'Get decision',
+  list_pending: 'List pending requests',
+  cancel: 'Cancel request',
+} as const satisfies Record<ToolName, string>
+
 export interface ToolContext {
   config: McpConfig
   host: HostClient
@@ -342,7 +355,7 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     'request_approval',
     {
-      title: 'Request approval',
+      title: TOOL_TITLES.request_approval,
       description:
         'Asks a human on HITLy web or mobile to Approve, Reject or Ignore an action. Returns immediately with requestId and state "pending"; the decision is read later with get_decision. Default deadline is 24 hours. HITLy posts the outcome to callback_url only when one is given, and only when the request is decided or answered; when callback_url is omitted, no callback is made. Pending, rejected, ignored, cancelled and expired are not approvals.',
       inputSchema: {
@@ -368,7 +381,13 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
           ),
         links: z.array(link).max(20).optional().describe('https links for the reviewer; mustOpen gates Approve/Reject. HITLy never fetches them.'),
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: {
+        title: TOOL_TITLES.request_approval,
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
     },
     async (input) =>
       timed(ctx, 'request_approval', async () => {
@@ -426,7 +445,7 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     'ask_user',
     {
-      title: 'Ask the user',
+      title: TOOL_TITLES.ask_user,
       description:
         'Asks a human a question. The prompt is the headline shown to the reviewer: one line, at most 160 characters, ending with "?". Optional markdown detail (at most 8000 characters) renders under the headline. Returns immediately with requestId and state "pending"; the typed answer is read later with get_decision as answer {kind, value} (e.g. {"kind":"single","value":"blue"}). Each ask_user covers one question; multi-field forms are not supported. HITLy posts the outcome to callback_url only when one is given, and only when the request is decided or answered; when callback_url is omitted, no callback is made. Pending, rejected, ignored, cancelled and expired are not approvals.',
       inputSchema: {
@@ -446,7 +465,13 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
           .describe(`Optional markdown explanation shown under the headline (at most ${DETAIL_MAX} characters).`),
         answerSchema: askAnswerSchemaInput,
       },
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: {
+        title: TOOL_TITLES.ask_user,
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: true,
+      },
     },
     async (input) =>
       timed(ctx, 'ask_user', async () => {
@@ -574,7 +599,7 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     'get_decision',
     {
-      title: 'Get decision',
+      title: TOOL_TITLES.get_decision,
       description:
         'Reports the current status of a request without waiting. Status is one of: pending, answered, declined, cancelled, or expired. ' +
           'Approve maps to status "answered" with value "approve"; Reject maps to status "answered" with value "reject"; Ignore maps to status "declined" with no value. ' +
@@ -582,7 +607,13 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
           'If the person edited the action before approving, the result includes editedArgs: the full action arguments as the person approved them. An edit without editedArgs is reported as declined. ' +
           'For an ask_user reply, the typed answer is in answer ({kind, value}) as HITLy stored it.',
       inputSchema: { requestId: z.string().min(1).max(64) },
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: {
+        title: TOOL_TITLES.get_decision,
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
     async (input) =>
       timed(ctx, 'get_decision', async () => {
@@ -598,7 +629,7 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     'list_pending',
     {
-      title: 'List pending requests',
+      title: TOOL_TITLES.list_pending,
       description:
         'Lists open requests created with the same API key or connection used for this call (requestId, kind, question or prompt, createdAt, deadline). Optional cursor pages through the pending list; the result includes nextCursor when more items remain.',
       inputSchema: {
@@ -610,7 +641,13 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
           .optional()
           .describe('The nextCursor value from the previous page; omit for the first page.'),
       },
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      annotations: {
+        title: TOOL_TITLES.list_pending,
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
     async (input) =>
       timed(ctx, 'list_pending', async () => {
@@ -634,11 +671,17 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
   server.registerTool(
     'cancel',
     {
-      title: 'Cancel request',
+      title: TOOL_TITLES.cancel,
       description:
         'Withdraws an open request created with the same API key or connection used for this call. Cancelled is not an approval.',
       inputSchema: { requestId: z.string().min(1).max(64), reason: z.string().max(500).optional() },
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      annotations: {
+        title: TOOL_TITLES.cancel,
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
     async (input) =>
       timed(ctx, 'cancel', async () => {

@@ -165,7 +165,7 @@ Retrying a create with the same `idempotencyKey` returns the same request (`repl
 
 ## Tools
 
-The server exposes exactly five tools: `request_approval`, `ask_user`, `get_decision`, `list_pending`, `cancel`. All tools return their result as JSON in `structuredContent` (mirrored in a text content block); errors come back as `{ "error": { "code", "message" } }` with `isError: true`.
+The server exposes exactly five tools: `request_approval` (Request approval), `ask_user` (Ask a human), `get_decision` (Get decision), `list_pending` (List pending requests), `cancel` (Cancel request). Each tool advertises that human-readable string as both top-level `title` and `annotations.title` in `tools/list`. All tools return their result as JSON in `structuredContent` (mirrored in a text content block); errors come back as `{ "error": { "code", "message" } }` with `isError: true`.
 
 `request_approval` and `ask_user` share these common optional arguments:
 
