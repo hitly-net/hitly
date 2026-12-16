@@ -21,7 +21,7 @@ export type ToolName = (typeof TOOL_NAMES)[number]
  */
 export const TOOL_TITLES = {
   request_approval: 'Request approval',
-  ask_user: 'Ask a human',
+  ask_user: 'Ask the user',
   get_decision: 'Get decision',
   list_pending: 'List pending requests',
   cancel: 'Cancel request',

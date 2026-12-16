@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { DEFAULT_DEADLINE_MS, MAX_DEADLINE_MS } from './config.ts'
 import type { HostClient } from './host-client.ts'
 import { argsHash } from './jcs.ts'
-import { DETAIL_MAX, TOOL_NAMES, TOOL_TITLES, toResponseV0, validateDetail, validateQuestion, validateRequestId } from './tools.ts'
+import { DETAIL_MAX, TOOL_NAMES, toResponseV0, validateDetail, validateQuestion, validateRequestId } from './tools.ts'
 import { baseApproval, FakeHost, FIXED_NOW, startHarness, structured, TEST_KEY } from './test-helpers.ts'
 
 test('exactly the five requester tools are listed; there is no decide tool', async () => {
@@ -1011,33 +1011,45 @@ test('tools/list advertises the read-only hints and the descriptions an agent br
     // Annotations: a strict client must be able to poll the reads without a
     // permission prompt, so both hints MCP defaults to "unsafe" are stated.
     // Claude Directory also requires annotations.title on every tool (#399).
+    // Titles are pinned as literals so a rename of TOOL_TITLES cannot pass silently.
+    const expectedTitles = {
+      request_approval: 'Request approval',
+      ask_user: 'Ask the user',
+      get_decision: 'Get decision',
+      list_pending: 'List pending requests',
+      cancel: 'Cancel request',
+    } as const
     const readHints = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
     const openWorldWriteHints = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
     for (const name of TOOL_NAMES) {
       assert.ok(tool(name), `${name} must be listed`)
-      assert.equal(tool(name)?.title, TOOL_TITLES[name], `${name} must advertise top-level title`)
-      assert.equal(tool(name)?.annotations?.title, TOOL_TITLES[name], `${name} must advertise annotations.title`)
+      const expected = expectedTitles[name]
+      assert.ok(expected.length > 0, `${name} expected title must be non-empty`)
+      assert.equal(tool(name)?.title, expected, `${name} must advertise top-level title`)
+      assert.equal(tool(name)?.annotations?.title, expected, `${name} must advertise annotations.title`)
+      assert.ok(String(tool(name)?.title ?? '').length > 0, `${name} top-level title must be non-empty`)
+      assert.ok(String(tool(name)?.annotations?.title ?? '').length > 0, `${name} annotations.title must be non-empty`)
     }
     assert.deepEqual(
       tool('get_decision')?.annotations,
-      { title: TOOL_TITLES.get_decision, ...readHints },
+      { title: 'Get decision', ...readHints },
       'get_decision must be a declared safe idempotent read with title',
     )
     assert.deepEqual(
       tool('list_pending')?.annotations,
-      { title: TOOL_TITLES.list_pending, ...readHints },
+      { title: 'List pending requests', ...readHints },
       'list_pending must be a declared safe idempotent read with title',
     )
     assert.deepEqual(tool('request_approval')?.annotations, {
-      title: TOOL_TITLES.request_approval,
+      title: 'Request approval',
       ...openWorldWriteHints,
     })
     assert.deepEqual(tool('ask_user')?.annotations, {
-      title: TOOL_TITLES.ask_user,
+      title: 'Ask the user',
       ...openWorldWriteHints,
     })
     assert.deepEqual(tool('cancel')?.annotations, {
-      title: TOOL_TITLES.cancel,
+      title: 'Cancel request',
       readOnlyHint: false,
       destructiveHint: true,
       idempotentHint: true,

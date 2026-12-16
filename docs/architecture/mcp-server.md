@@ -32,7 +32,7 @@ never stores approvals itself: the host is the source of truth.
 | Tool | Title | Behavior |
 | --- | --- | --- |
 | `request_approval` | Request approval | Create an Approve/Reject/Ignore ask; returns immediately (`pending`), never blocks. Optional `callback_url`; without it no callback is ever attempted. |
-| `ask_user` | Ask a human | Ask a typed question; the reviewer's typed answer (`answer {kind, value}`) comes back through `get_decision`. One ask per request. |
+| `ask_user` | Ask the user | Ask a typed question; the reviewer's typed answer (`answer {kind, value}`) comes back through `get_decision`. One ask per request. |
 | `get_decision` | Get decision | Read the current status of a request without waiting (`pending`, `answered`, `declined`, `cancelled`, `expired`). |
 | `list_pending` | List pending requests | Key-scoped list of open requests with cursor paging. |
 | `cancel` | Cancel request | Withdraw an open request created by the same credential. |
