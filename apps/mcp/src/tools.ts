@@ -19,7 +19,7 @@ export type ToolName = (typeof TOOL_NAMES)[number]
  * prefer annotations.title over name) require annotations.title on every tool;
  * the top-level title field is set to the same string where the SDK supports it.
  */
-export const TOOL_TITLES = {
+const TOOL_TITLES = {
   request_approval: 'Request approval',
   ask_user: 'Ask the user',
   get_decision: 'Get decision',
