@@ -123,9 +123,10 @@ describe('typed action result', () => {
 })
 
 describe('upgrade path by plan', () => {
-  it('Free and Pro link to the /signup billing entry', () => {
-    assert.deepEqual(tier.upgradeHint('solo'), { label: 'Upgrade', href: '/signup' })
-    assert.deepEqual(tier.upgradeHint('pro'), { label: 'Upgrade', href: '/signup' })
+  it('Free and Pro link to Settings → Billing for signed-in upgrades', () => {
+    assert.equal(tier.SETTINGS_BILLING_HREF, '/settings/billing')
+    assert.deepEqual(tier.upgradeHint('solo'), { label: 'Upgrade', href: '/settings/billing' })
+    assert.deepEqual(tier.upgradeHint('pro'), { label: 'Upgrade', href: '/settings/billing' })
   })
   it('Team and Enterprise show the pricing contact path', () => {
     assert.deepEqual(tier.upgradeHint('team'), { label: 'Contact us', href: 'mailto:hello@hitly.net' })
@@ -146,7 +147,7 @@ describe('tierUsageFor (limit/usage display)', () => {
       usage: 2,
       limit: 2,
       reached: true,
-      upgrade: { label: 'Upgrade', href: '/signup' },
+      upgrade: { label: 'Upgrade', href: '/settings/billing' },
     })
   })
   it('not reached under the cap; unlimited shows null limit', async () => {

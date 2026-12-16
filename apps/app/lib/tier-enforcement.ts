@@ -28,9 +28,9 @@
  * a clean tier refusal, not a unique-violation error.
  *
  * The upgrade path shown next to a refusal is derived from the plan:
- * Free (solo) and Pro link to the app's /signup billing entry; Team and
- * Enterprise show the pricing contact path; self-hosted gets no upgrade
- * link (OSS is unlimited on every key).
+ * Free (solo) and Pro link to Settings → Billing; Team and Enterprise show
+ * the pricing contact path; self-hosted gets no upgrade link (OSS is
+ * unlimited on every key).
  */
 import { and, eq, gte, isNull, sql } from 'drizzle-orm'
 import { PRICING_CONTACT_EMAIL, type WorkspacePlan } from '@hitly/core'
@@ -167,14 +167,15 @@ export function tierRefusalBody(refusal: TierRefusal): {
  */
 export const TIER_LIMIT_RESULT_CODE: typeof TIER_LIMIT_CODE = TIER_LIMIT_CODE
 
-export const SIGNUP_BILLING_HREF = '/signup'
+/** Signed-in Free/Pro upgrade destination (Settings → Billing). */
+export const SETTINGS_BILLING_HREF = '/settings/billing'
 // Plans as DATA, never branch logic on a plan name (tier-entitlements guard
-// doctrine): Free/Pro self-serve at the app's /signup billing entry,
-// Team/Enterprise show the pricing contact path, self-hosted (all caps NULL)
-// never sees a refusal and gets no upgrade link.
+// doctrine): Free/Pro self-serve at Settings → Billing, Team/Enterprise show
+// the pricing contact path, self-hosted (all caps NULL) never sees a refusal
+// and gets no upgrade link.
 const UPGRADE_HINT_BY_PLAN: Partial<Record<WorkspacePlan, UpgradeHint | null>> = {
-  solo: { label: 'Upgrade', href: SIGNUP_BILLING_HREF },
-  pro: { label: 'Upgrade', href: SIGNUP_BILLING_HREF },
+  solo: { label: 'Upgrade', href: SETTINGS_BILLING_HREF },
+  pro: { label: 'Upgrade', href: SETTINGS_BILLING_HREF },
   team: { label: 'Contact us', href: `mailto:${PRICING_CONTACT_EMAIL}` },
   enterprise: { label: 'Contact us', href: `mailto:${PRICING_CONTACT_EMAIL}` },
   'self-hosted': null,
