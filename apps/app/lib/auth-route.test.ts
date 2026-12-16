@@ -398,8 +398,6 @@ describe('auth catch-all return-URL guard: endpoint × field coverage (hitly#367
 })
 
 describe('auth catch-all return-URL guard: query and body precedence (hitly#367 §4)', () => {
-  const social: GuardedEndpoint = { method: 'POST', path: '/sign-in/social', body: { provider: 'google' } }
-
   it('rewrites an unsafe body value even when the query carries a safe value', async () => {
     const url = `http://localhost:3001/api/auth/sign-in/social?callbackURL=${encodeURIComponent(SAFE)}`
     const { reached, forwarded } = await runGuarded(
