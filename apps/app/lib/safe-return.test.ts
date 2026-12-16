@@ -78,3 +78,35 @@ test('safe values are returned unchanged, not normalised', () => {
   const value = '/inbox?a=1&b=%20two'
   assert.equal(safeReturnPath(value), value)
 })
+
+// hitly#367 §6: forms that resolve to a host-escaping or login path only
+// after dot-segment normalisation must be rejected, whether the dot segments
+// are spelled raw, percent-encoded, or followed by query/fragment.
+const DOT_SEGMENT_HOSTILE = [
+  '/..//evil.example',
+  '/%2e%2e//evil.example',
+  '/a/..//evil',
+  '/.%2f/evil',
+  '/inbox/..//evil',
+  '/./login',
+  '/%2e%2e/login',
+  '/a/../login',
+]
+
+for (const base of DOT_SEGMENT_HOSTILE) {
+  for (const suffix of ['', '?x=1', '#x']) {
+    const value = `${base}${suffix}`
+    test(`rejects dot-segment form ${value}`, () => {
+      assert.equal(safeReturnPath(value), undefined)
+    })
+  }
+}
+
+// Harmless dot segments stay accepted — and are still returned unchanged.
+const DOT_SEGMENT_HARMLESS = ['/./inbox', '/a/../inbox', '/inbox/..']
+
+for (const value of DOT_SEGMENT_HARMLESS) {
+  test(`accepts harmless dot-segment path ${value}`, () => {
+    assert.equal(safeReturnPath(value), value)
+  })
+}

@@ -57,8 +57,6 @@ function isSameSiteShape(candidate: string): boolean {
   const queryOrFragment = candidate.search(/[?#]/)
   const pathname = queryOrFragment === -1 ? candidate : candidate.slice(0, queryOrFragment)
   if (pathname.includes(':')) return false
-  // Login pages as a return target would send the user back to sign-in.
-  if (pathname === LOGIN_PATH || pathname.startsWith(`${LOGIN_PATH}/`)) return false
   // Let the WHATWG parser have the final say: after normalisation (backslashes
   // folded to slashes, controls dropped) the value must still be origin-relative.
   try {
@@ -72,6 +70,12 @@ function isSameSiteShape(candidate: string): boolean {
  * Returns `value` unchanged when it is a safe same-site return path
  * (including its query string), or `undefined` when it is anything else.
  * Callers apply their own fallback when they get `undefined`.
+ *
+ * Judgement order (hitly#367): fully decode (bounded, fail closed) → shape
+ * checks per round → normalise with the WHATWG parser (dot segments resolved,
+ * backslashes folded) → reject host-escaping (`//host`, `/\host`) and login
+ * forms on the *normalised* pathname. Safe values are returned unchanged,
+ * not normalised, so `/./inbox` stays `/./inbox`.
  */
 export function safeReturnPath(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined
@@ -88,9 +92,29 @@ export function safeReturnPath(value: unknown): string | undefined {
     } catch {
       return undefined // malformed % escapes
     }
-    if (next === decoded) return value
-    if (!isSameSiteShape(next)) return undefined
+    if (next === decoded) return judgeNormalised(decoded, value)
     decoded = next
+    if (!isSameSiteShape(decoded)) return undefined
   }
   return undefined // never reached a fixed point; treat as junk
+}
+
+/**
+ * Structural checks that only make sense after dot-segment resolution, run
+ * against the fully decoded value: WHATWG normalises `/a/..//evil` and
+ * `/.%2f/evil` (decoded `/a/..//evil`, `/.//evil`) to a pathname starting
+ * with `//`, which a relative-URL consumer would read as `//evil` — off-site.
+ * The login loop guard lives here too so `/./login` and `/a/../login` cannot
+ * loop sign-in behind harmless-looking segments.
+ */
+function judgeNormalised(decoded: string, value: string): string | undefined {
+  let pathname: string
+  try {
+    pathname = new URL(decoded, DUMMY_BASE).pathname
+  } catch {
+    return undefined
+  }
+  if (pathname.startsWith('//') || pathname.startsWith('/\\')) return undefined
+  if (pathname === LOGIN_PATH || pathname.startsWith(`${LOGIN_PATH}/`)) return undefined
+  return value
 }
