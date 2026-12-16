@@ -18,9 +18,10 @@ function handlers() {
 }
 
 /**
- * Endpoints that read a client-supplied callbackURL and redirect to it once
- * sign-in completes (paths as better-auth reports them, /api/auth stripped).
- * GET carries the value in the query string, POST in the JSON body.
+ * Endpoints that read a client-supplied redirect destination and redirect to
+ * it once sign-in (or an email action) completes (paths as better-auth
+ * reports them, /api/auth stripped). GET carries the values in the query
+ * string, POST in the JSON or form-urlencoded body.
  */
 const CALLBACK_URL_ENTRY_POINTS: { method: 'GET' | 'POST'; path: RegExp }[] = [
   { method: 'POST', path: /^\/sign-in\/social$/ },
@@ -30,29 +31,131 @@ const CALLBACK_URL_ENTRY_POINTS: { method: 'GET' | 'POST'; path: RegExp }[] = [
   { method: 'POST', path: /^\/sign-in\/email-otp$/ },
   { method: 'POST', path: /^\/email-otp\/verify-email$/ },
   { method: 'GET', path: /^\/oauth2\/callback\/[^/]+$/ },
+  { method: 'GET', path: /^\/verify-email$/ },
+  { method: 'GET', path: /^\/reset-password\/[^/]+$/ },
+  { method: 'POST', path: /^\/request-password-reset$/ },
+  { method: 'POST', path: /^\/sign-up\/email$/ },
+  { method: 'POST', path: /^\/sign-in\/email$/ },
+  { method: 'POST', path: /^\/send-verification-email$/ },
+  { method: 'POST', path: /^\/change-email$/ },
+  { method: 'POST', path: /^\/link-social$/ },
 ]
 
 /**
- * True when a sign-in entry point carries a callbackURL that is not a
- * same-site path (hitly#353). The client always sends a value already
- * validated by safeReturnPath, so anything else here is hand-crafted:
- * an absolute or protocol-relative URL, an encoded traversal, or another
- * scheme. Rejecting it before better-auth runs keeps every provider —
- * mounted today or later — behind the same rule.
+ * Every redirect field better-auth accepts on these endpoints (hitly#367
+ * §2–3). The same uniform set is policed on every guarded endpoint — one
+ * rule in one place: `redirectTo` is only meaningful on
+ * /request-password-reset, the callbackURL trio appears across social
+ * sign-in, callbacks and link-social, and policing fields an endpoint
+ * ignores costs nothing while missing one is an open redirect.
  */
-async function hasUnsafeCallbackUrl(request: Request): Promise<boolean> {
+const RETURN_URL_FIELDS: string[] = ['callbackURL', 'errorCallbackURL', 'newUserCallbackURL', 'redirectTo']
+
+/** Where an unsafe redirect value is rewritten to (issue #367 §1). */
+const FALLBACK_RETURN_URL = '/inbox'
+
+/**
+ * Rewrite every unsafe redirect value on a guarded endpoint to the inbox
+ * fallback before better-auth runs (hitly#367 §1–5). The client always
+ * sends values already validated by safeReturnPath, so anything else here
+ * is hand-crafted; the sign-in is not failed, only the destination is
+ * replaced. Every occurrence counts: each value of repeated query keys, and
+ * in POST bodies for both JSON and x-www-form-urlencoded, with non-string
+ * JSON values (arrays, objects, numbers, null) treated as unsafe. Method,
+ * path, headers, content type and body re-readability are preserved. The
+ * original Request is returned untouched when nothing needed rewriting, so
+ * safe values pass byte-identical.
+ */
+async function sanitizeReturnUrls(request: Request): Promise<Request> {
   const url = new URL(request.url)
   const path = url.pathname.replace(/^\/api\/auth/, '')
   if (!CALLBACK_URL_ENTRY_POINTS.some((e) => e.method === request.method && e.path.test(path))) {
-    return false
+    return request
   }
-  let value: unknown = url.searchParams.get('callbackURL')
-  if (value === null && request.method === 'POST') {
-    const body = (await request.clone().json().catch(() => null)) as Record<string, unknown> | null
-    value = body && typeof body === 'object' ? body.callbackURL : null
+
+  let changed = false
+
+  // Query string: check every value of repeated keys; rebuild only when at
+  // least one value is unsafe, so a safe query keeps its exact encoding.
+  let rebuiltQuery: URLSearchParams | null = null
+  {
+    const entries: [string, string][] = []
+    for (const [key, value] of url.searchParams) {
+      if (RETURN_URL_FIELDS.includes(key) && safeReturnPath(value) === undefined) {
+        entries.push([key, FALLBACK_RETURN_URL])
+        changed = true
+      } else {
+        entries.push([key, value])
+      }
+    }
+    if (changed) rebuiltQuery = new URLSearchParams(entries)
   }
-  if (value === null || value === undefined) return false
-  return safeReturnPath(value) === undefined
+
+  // Body: read through a clone so the original stays readable for
+  // better-auth even when nothing is rewritten. better-auth parses JSON and
+  // form-urlencoded bodies; anything else it does not read as fields, so
+  // only those two content types are policed.
+  let bodyText: string | null = null
+  if (request.method === 'POST') {
+    const contentType = request.headers.get('content-type') ?? ''
+    if (contentType.includes('application/x-www-form-urlencoded')) {
+      bodyText = await request.clone().text()
+      const form = new URLSearchParams(bodyText)
+      const entries: [string, string][] = []
+      let formChanged = false
+      for (const [key, value] of form) {
+        if (RETURN_URL_FIELDS.includes(key) && safeReturnPath(value) === undefined) {
+          entries.push([key, FALLBACK_RETURN_URL])
+          formChanged = true
+        } else {
+          entries.push([key, value])
+        }
+      }
+      if (formChanged) {
+        bodyText = new URLSearchParams(entries).toString()
+        changed = true
+      }
+    } else if (contentType.includes('application/json')) {
+      bodyText = await request.clone().text()
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(bodyText)
+      } catch {
+        parsed = null // not JSON: leave the body for better-auth to judge
+      }
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const record = parsed as Record<string, unknown>
+        let bodyChanged = false
+        for (const field of RETURN_URL_FIELDS) {
+          // Presence is checked with `in` so a null or array value counts
+          // as an unsafe occurrence, not as an absent field.
+          if (field in record && safeReturnPath(record[field]) === undefined) {
+            record[field] = FALLBACK_RETURN_URL
+            bodyChanged = true
+          }
+        }
+        if (bodyChanged) {
+          bodyText = JSON.stringify(record)
+          changed = true
+        }
+      }
+    }
+  }
+
+  if (!changed) return request
+
+  if (rebuiltQuery) url.search = rebuiltQuery.toString()
+  const headers = new Headers(request.headers)
+  // The rewritten body (or query) changes the length; let the platform
+  // recompute it.
+  headers.delete('content-length')
+  const init: RequestInit & { duplex?: 'half' } = { method: request.method, headers }
+  if (bodyText !== null) init.body = bodyText
+  else if (request.body) {
+    init.body = request.body
+    init.duplex = 'half'
+  }
+  return new Request(url.toString(), init)
 }
 
 /**
@@ -68,6 +171,10 @@ export async function handleAuthRequest(
   request: Request,
   run: (request: Request) => Promise<Response>,
 ): Promise<Response> {
+  // A sign-in endpoint must never be handed an off-site destination: unsafe
+  // redirect values are rewritten to the inbox fallback rather than failing
+  // the request (hitly#367 §1).
+  request = await sanitizeReturnUrls(request)
   // Register / list / rename / delete go through /api/session/passkey so
   // they can require the current password. The plugin's own management
   // paths would skip that check.
@@ -80,10 +187,6 @@ export async function handleAuthRequest(
   // is not reachable: /api/session/delete-account is the only way in.
   if (isRawAccountDeletePath(request.url)) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  }
-  // A sign-in endpoint must never be handed an off-site destination.
-  if (await hasUnsafeCallbackUrl(request)) {
-    return NextResponse.json({ error: 'INVALID_CALLBACK_URL' }, { status: 400 })
   }
   // The stock plugin hardcodes userVerification: preferred and
   // requireUserVerification: false. Reject UV-less assertions before the
