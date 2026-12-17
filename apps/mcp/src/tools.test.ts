@@ -4,7 +4,7 @@ import { DEFAULT_DEADLINE_MS, MAX_DEADLINE_MS } from './config.ts'
 import type { HostClient } from './host-client.ts'
 import { argsHash } from './jcs.ts'
 import { DETAIL_MAX, TOOL_NAMES, toResponseV0, validateDetail, validateQuestion, validateRequestId } from './tools.ts'
-import { baseApproval, FakeHost, FIXED_NOW, startHarness, structured } from './test-helpers.ts'
+import { baseApproval, FakeHost, FIXED_NOW, startHarness, structured, TEST_KEY } from './test-helpers.ts'
 
 test('exactly the five requester tools are listed; there is no decide tool', async () => {
   const h = await startHarness()
@@ -337,8 +337,10 @@ test('the deadline advertise states the full host precedence and the 30-day cap'
       ?.properties?.deadline
     const text = String(deadline?.description ?? '')
     assert.ok(text.length > 0, 'deadline must carry a description')
-    assert.match(text, /explicit .*(always wins|never clamped)/i, 'explicit deadline wins')
-    assert.match(text, /rule SLA/, 'rule SLA step must be advertised')
+    assert.match(text, /explicit .*takes precedence|not clamped/i, 'explicit deadline takes precedence')
+    assert.match(text, /ISO 8601/, 'ISO 8601 format must be named')
+    assert.match(text, /2026-12-31T17:00:00Z/, 'an example date-time must be shown')
+    assert.match(text, /service-level agreement \(SLA\)/, 'rule SLA step must be advertised in plain words')
     assert.match(text, /project default timeout/, 'project timeout step must be advertised')
     assert.match(text, /24 hours/, '24h default must be advertised')
     assert.match(text, /30 days/, 'cap must be advertised')
@@ -1008,25 +1010,136 @@ test('tools/list advertises the read-only hints and the descriptions an agent br
 
     // Annotations: a strict client must be able to poll the reads without a
     // permission prompt, so both hints MCP defaults to "unsafe" are stated.
+    // Claude Directory also requires annotations.title on every tool (#399).
+    // Titles are pinned as literals so a rename of TOOL_TITLES cannot pass silently.
+    const expectedTitles = {
+      request_approval: 'Request approval',
+      ask_user: 'Ask the user',
+      get_decision: 'Get decision',
+      list_pending: 'List pending requests',
+      cancel: 'Cancel request',
+    } as const
     const readHints = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }
-    const writeHints = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false }
+    const openWorldWriteHints = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true }
     for (const name of TOOL_NAMES) {
       assert.ok(tool(name), `${name} must be listed`)
+      const expected = expectedTitles[name]
+      assert.ok(expected.length > 0, `${name} expected title must be non-empty`)
+      assert.equal(tool(name)?.title, expected, `${name} must advertise top-level title`)
+      assert.equal(tool(name)?.annotations?.title, expected, `${name} must advertise annotations.title`)
+      assert.ok(String(tool(name)?.title ?? '').length > 0, `${name} top-level title must be non-empty`)
+      assert.ok(String(tool(name)?.annotations?.title ?? '').length > 0, `${name} annotations.title must be non-empty`)
     }
-    assert.deepEqual(tool('get_decision')?.annotations, readHints, 'get_decision must be a declared safe idempotent read')
-    assert.deepEqual(tool('list_pending')?.annotations, readHints, 'list_pending must be a declared safe idempotent read')
-    assert.deepEqual(tool('request_approval')?.annotations, writeHints)
-    assert.deepEqual(tool('ask_user')?.annotations, writeHints)
-    assert.deepEqual(tool('cancel')?.annotations, { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false })
+    assert.deepEqual(
+      tool('get_decision')?.annotations,
+      { title: 'Get decision', ...readHints },
+      'get_decision must be a declared safe idempotent read with title',
+    )
+    assert.deepEqual(
+      tool('list_pending')?.annotations,
+      { title: 'List pending requests', ...readHints },
+      'list_pending must be a declared safe idempotent read with title',
+    )
+    assert.deepEqual(tool('request_approval')?.annotations, {
+      title: 'Request approval',
+      ...openWorldWriteHints,
+    })
+    assert.deepEqual(tool('ask_user')?.annotations, {
+      title: 'Ask the user',
+      ...openWorldWriteHints,
+    })
+    assert.deepEqual(tool('cancel')?.annotations, {
+      title: 'Cancel request',
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+    })
 
     // get_decision: which field carries the human decision, and never-approval states.
     const decided = describeOf(tool('get_decision'), 'get_decision description')
     assert.match(decided, /Approve.*answered.*approve/i, 'Approve mapping must be advertised')
     assert.match(decided, /Reject.*answered.*reject/i, 'Reject mapping must be advertised')
     assert.match(decided, /Ignore.*declined/i, 'Ignore mapping must be advertised')
-    assert.match(decided, /never approval/i, 'expired/cancelled must be ruled out as approval')
+    assert.match(decided, /are not approvals/i, 'rejected/ignored/cancelled/expired must be ruled out as approval')
+    assert.match(
+      decided,
+      /editedArgs.*the full action arguments as the person approved them/i,
+      "editedArgs are 'the full action arguments as the person approved them'",
+    )
+    assert.match(decided, /edit without editedArgs.*declined/i, 'an edit without editedArgs fails closed')
     assert.match(decided, /answer.*kind.*value/i, 'the typed ask_user answer field must be advertised')
-    assert.match(decided, /editedArgs/, 'editedArgs must be advertised')
+    assert.match(decided, /without waiting/i, 'get_decision is non-blocking')
+
+    // ChatGPT flags imperative post-approval wording in tool metadata; keep descriptions factual.
+    const forbidden = /not the originals/i
+    const schemaDescriptions = (schema: unknown, path: string): Array<{ path: string; text: string }> => {
+      if (!schema || typeof schema !== 'object') return []
+      const node = schema as {
+        description?: string
+        properties?: Record<string, unknown>
+        items?: unknown
+        anyOf?: unknown[]
+        oneOf?: unknown[]
+        allOf?: unknown[]
+      }
+      const found: Array<{ path: string; text: string }> = []
+      if (typeof node.description === 'string' && node.description.length > 0) {
+        found.push({ path, text: node.description })
+      }
+      if (node.properties) {
+        for (const [key, child] of Object.entries(node.properties)) {
+          found.push(...schemaDescriptions(child, `${path}.properties.${key}`))
+        }
+      }
+      if (node.items) found.push(...schemaDescriptions(node.items, `${path}.items`))
+      for (const [key, list] of [
+        ['anyOf', node.anyOf],
+        ['oneOf', node.oneOf],
+        ['allOf', node.allOf],
+      ] as const) {
+        if (!list) continue
+        list.forEach((child, index) => {
+          found.push(...schemaDescriptions(child, `${path}.${key}[${index}]`))
+        })
+      }
+      return found
+    }
+    for (const name of TOOL_NAMES) {
+      const text = String(tool(name)?.description ?? '')
+      assert.ok(!forbidden.test(text), `${name} description must not contain "not the originals"`)
+      for (const { path, text: propText } of schemaDescriptions(tool(name)?.inputSchema, `${name}.inputSchema`)) {
+        assert.ok(!forbidden.test(propText), `${path} description must not contain "not the originals"`)
+      }
+    }
+    assert.ok(
+      !String(tool('request_approval')?.description ?? '').includes('editedArgs'),
+      'request_approval must not mention editedArgs (only get_decision returns them)',
+    )
+    const initRes = await fetch(`${h.url}/mcp`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        authorization: `Bearer ${TEST_KEY}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } },
+      }),
+    })
+    assert.equal(initRes.status, 200)
+    const initBody = (await initRes.json()) as { result?: { instructions?: string } }
+    const instructions = initBody.result?.instructions ?? ''
+    assert.ok(instructions.length > 0, 'initialize must return server instructions')
+    assert.ok(!forbidden.test(instructions), 'server instructions must not contain "not the originals"')
+    assert.match(
+      instructions,
+      /editedArgs.*the full action arguments as the person approved them/i,
+      "server instructions state editedArgs are 'the full action arguments as the person approved them'",
+    )
 
     // Registered callbacks: no cb_auth_token needed for a registered URL, on both write tools.
     for (const name of ['request_approval', 'ask_user']) {
@@ -1059,7 +1172,7 @@ test('tools/list advertises the read-only hints and the descriptions an agent br
       assert.ok(askType.enum.includes(value), `${value} stays accepted as input`)
     }
     const typeText = describeOf(askType, 'answerSchema.type description')
-    assert.match(typeText, /Send one of these four/i, 'the four spec types must be the advertised list')
+    assert.match(typeText, /Accepted values are these four/i, 'the four spec types must be the advertised list')
     for (const legacy of ['single_choice', 'free_text', 'multi_choice']) {
       assert.ok(!typeText.includes(legacy), `answerSchema.type describe must not advertise ${legacy}`)
     }

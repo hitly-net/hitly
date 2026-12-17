@@ -1,5 +1,5 @@
 {
-  "id": "c521ff85-a296-442f-b410-ba881efe7ae0",
+  "id": "7f0caa7f-a836-4264-8127-4375abe74827",
   "prevId": "cd0c1cd2-96c9-43a2-8afc-042b59bb4bc3",
   "version": "7",
   "dialect": "postgresql",
@@ -1538,6 +1538,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "kind": {
+          "name": "kind",
+          "type": "varchar(32)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'user'"
+        },
         "last_used_at": {
           "name": "last_used_at",
           "type": "timestamp (3) with time zone",
@@ -1573,6 +1580,27 @@
           "columns": [
             {
               "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "project_api_keys_workspace_kind_idx": {
+          "name": "project_api_keys_workspace_kind_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "kind",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -1623,7 +1651,16 @@
         }
       },
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "project_api_keys_kind_check": {
+          "name": "project_api_keys_kind_check",
+          "value": "\"kind\" in ('user', 'mcp_delegated')"
+        },
+        "project_api_keys_kind_id_prefix_check": {
+          "name": "project_api_keys_kind_id_prefix_check",
+          "value": "(\"kind\" = 'mcp_delegated' AND \"id\" LIKE 'key_mcp_%') OR (\"kind\" = 'user' AND \"id\" NOT LIKE 'key_mcp_%')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.project_channels": {
@@ -3243,18 +3280,6 @@
         "age_confirmed_at": {
           "name": "age_confirmed_at",
           "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "suspended_at": {
-          "name": "suspended_at",
-          "type": "timestamp (3) with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "suspension_reason": {
-          "name": "suspension_reason",
-          "type": "varchar(64)",
           "primaryKey": false,
           "notNull": false
         },

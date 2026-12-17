@@ -3,7 +3,7 @@ import type { TierLimitBlockedResult, UpgradeHint } from '@/lib/tier-limit-resul
 /**
  * Shared notice for a tier-cap refusal in a server action's typed result:
  * the human message plus the plan-appropriate upgrade path (Free/Pro link
- * to /signup billing, Team/Enterprise the contact path, self-hosted none).
+ * to Settings → Billing, Team/Enterprise the contact path, self-hosted none).
  * Presentational only — safe on server and client.
  */
 export function TierLimitNotice({

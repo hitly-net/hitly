@@ -11,12 +11,15 @@ import { VerifyEmailRequiredNotice } from '@/components/verify-email-required'
 import { TierLimitNotice } from '@/components/tier-limit-notice'
 import { isGateBlockedResult } from '@/lib/verified-gate'
 import { isTierLimitBlockedResult, type TierLimitBlockedResult, type UpgradeHint } from '@/lib/tier-limit-result'
+import { isMcpDelegatedApiKey, mcpDelegatedConnectionLabel } from '@/lib/mcp-delegated-keys'
 
 export type ProjectApiKeyRow = {
   id: string
   name: string
   prefix: string
   lastUsedAt: string | null
+  /** MCP OAuth connection anchor (hitly-net/hitly#375); shown as a connection. */
+  kind?: 'user' | 'mcp_delegated'
 }
 
 export function ProjectApiKeys({
@@ -79,7 +82,12 @@ export function ProjectApiKeys({
   }
 
   async function onDelete(keyId: string) {
-    if (!window.confirm('Delete this API key? Origins using it will fail ingest.')) return
+    const target = keys.find((row) => row.id === keyId)
+    const connection = target ? isMcpDelegatedApiKey(target) : false
+    const prompt = connection
+      ? 'Revoke this agent connection? The agent loses access; past requests stay in the inbox.'
+      : 'Delete this API key? Origins using it will fail ingest.'
+    if (!window.confirm(prompt)) return
     setBusyId(keyId)
     try {
       await deleteProjectApiKey(projectId, keyId)
@@ -95,11 +103,15 @@ export function ProjectApiKeys({
         {keys.length === 0 ? (
           <li className="py-2 text-sm text-zinc-500">No API keys yet.</li>
         ) : (
-          keys.map((key) => (
+          keys.map((key) => {
+            const connection = isMcpDelegatedApiKey(key)
+            const label = connection ? mcpDelegatedConnectionLabel(key) : key.name
+            return (
             <li key={key.id} className="flex items-center gap-3 py-2">
               <span className="min-w-0 flex-1 font-mono text-xs">
-                {key.name} · {key.prefix}… · {key.lastUsedAt ? `last used ${key.lastUsedAt}` : 'never used'}
+                {label} · {key.prefix}… · {key.lastUsedAt ? `last used ${key.lastUsedAt}` : 'never used'}
               </span>
+              {connection ? null : (
               <button
                 type="button"
                 disabled={readOnly || busyId !== null}
@@ -108,16 +120,18 @@ export function ProjectApiKeys({
               >
                 {busyId === key.id ? 'Working…' : 'Regenerate'}
               </button>
+              )}
               <button
                 type="button"
                 disabled={readOnly || busyId !== null}
                 onClick={() => void onDelete(key.id)}
                 className="shrink-0 text-xs text-zinc-500 hover:text-red-600 disabled:opacity-50"
               >
-                Delete
+                {connection ? (busyId === key.id ? 'Working…' : 'Revoke') : 'Delete'}
               </button>
             </li>
-          ))
+            )
+          })
         )}
       </ul>
       {readOnly ? null : (

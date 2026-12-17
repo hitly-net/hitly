@@ -103,8 +103,16 @@ jobs:
       - name: Smoke-test the packaged tarballs
         run: yarn smoke:sdk
 
+      # `changeset version` exits 1 when no changeset is waiting to be released, which is
+      # the normal state of a re-run after a failed release (the version bump is already
+      # on main). Treat "nothing to version" as the no-op it is instead of failing the job.
       - name: Apply pending changesets
-        run: yarn version-packages
+        run: |
+          if find .changeset -mindepth 1 -maxdepth 1 -name '*.md' ! -name 'README.md' | grep -q .; then
+            yarn version-packages
+          else
+            echo "No pending changesets: nothing to version (re-run of an already-versioned release?)."
+          fi
 
       - name: Show what would be released
         run: |
@@ -121,7 +129,9 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if ! git diff --quiet --name-only -- packages; then
+          # The guard covers the same paths the commit stages below: a re-run whose
+          # version bump is already on main has nothing to commit, and that must not fail.
+          if ! git diff --quiet --name-only -- packages .changeset; then
             git add -- packages .changeset
             git commit -m "Version Packages"
             git push

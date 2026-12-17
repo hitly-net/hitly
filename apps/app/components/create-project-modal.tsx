@@ -1,6 +1,7 @@
 'use client'
 
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { isListedPluginId } from '@hitly/core'
 import { createProject } from '@/actions/projects'
 import { VerifyEmailRequiredNotice } from '@/components/verify-email-required'
 import { TierLimitNotice } from '@/components/tier-limit-notice'
@@ -11,12 +12,23 @@ import { isTierLimitBlockedResult, type TierLimitBlockedResult, type UpgradeHint
 export function CreateProjectModal({
   create = createProject,
   upgrade = null,
+  defaultPlugin = 'mastra',
+  openOnMount = false,
 }: {
   create?: (formData: FormData) => Promise<Awaited<ReturnType<typeof createProject>>>
   upgrade?: UpgradeHint | null
+  /** Preselect a listed plugin (e.g. `http` from `/projects?plugin=http`). */
+  defaultPlugin?: string
+  /** Open the dialog once on mount (used when arriving from MCP consent). */
+  openOnMount?: boolean
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
+  const initialPlugin = isListedPluginId(defaultPlugin) ? defaultPlugin : 'mastra'
+
+  useEffect(() => {
+    if (openOnMount) dialogRef.current?.showModal()
+  }, [openOnMount])
   // A gate-blocked create returns the typed state instead of throwing, so
   // the modal renders "Verify your email to continue" rather than a 500.
   // A tier-cap refusal (live project limit) renders its own refusal notice
@@ -80,7 +92,7 @@ export function CreateProjectModal({
               className="min-h-20 rounded-md border border-zinc-200 px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-900"
             />
           </label>
-          <PluginSelect />
+          <PluginSelect defaultValue={initialPlugin} />
           {gateBlocked ? <VerifyEmailRequiredNotice /> : null}
           {tierBlocked ? <TierLimitNotice result={tierBlocked} upgrade={upgrade} /> : null}
           <div className="mt-2 flex justify-end gap-2">

@@ -1,5 +1,13 @@
 # @hitly/plugin-mastra
 
+## 0.2.1
+
+### Patch Changes
+
+- 6dbdad3: Release through npm Trusted Publishing (OIDC) with provenance; no code changes.
+- Updated dependencies [6dbdad3]
+  - @hitly/core@0.2.1
+
 ## 0.2.0
 
 ### Minor Changes

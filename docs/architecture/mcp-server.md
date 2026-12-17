@@ -29,13 +29,16 @@ never stores approvals itself: the host is the source of truth.
 
 ## Key interfaces (MCP tools)
 
-| Tool | Behavior |
-| --- | --- |
-| `request_approval` | Create an Approve/Reject/Ignore ask; returns immediately (`pending`), never blocks. Optional `callback_url`; without it no callback is ever attempted. |
-| `ask_user` | Ask a typed question; the reviewer's typed answer (`answer {kind, value}`) comes back through `get_decision`. One ask per request. |
-| `get_decision` | Non-blocking read returning the hitl/response/v0 document (`pending`, `answered`, `declined`, `cancelled`, `expired`). |
-| `list_pending` | Key-scoped list of open requests with cursor paging. |
-| `cancel` | Withdraw an open request created by the same credential. |
+| Tool | Title | Behavior |
+| --- | --- | --- |
+| `request_approval` | Request approval | Create an Approve/Reject/Ignore ask; returns immediately (`pending`), never blocks. Optional `callback_url`; without it no callback is ever attempted. |
+| `ask_user` | Ask the user | Ask a typed question; the reviewer's typed answer (`answer {kind, value}`) comes back through `get_decision`. One ask per request. |
+| `get_decision` | Get decision | Read the current status of a request without waiting (`pending`, `answered`, `declined`, `cancelled`, `expired`). |
+| `list_pending` | List pending requests | Key-scoped list of open requests with cursor paging. |
+| `cancel` | Cancel request | Withdraw an open request created by the same credential. |
+
+Each tool advertises the same string as top-level `title` and `annotations.title`
+in `tools/list` (Claude Directory requires the annotation).
 
 Authentication: `Authorization: Bearer <project API key>`; the server
 validates the key's shape (rejecting resume tokens) and forwards it to the

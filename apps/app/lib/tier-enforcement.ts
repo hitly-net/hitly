@@ -28,9 +28,9 @@
  * a clean tier refusal, not a unique-violation error.
  *
  * The upgrade path shown next to a refusal is derived from the plan:
- * Free (solo) and Pro link to the app's /signup billing entry; Team and
- * Enterprise show the pricing contact path; self-hosted gets no upgrade
- * link (OSS is unlimited on every key).
+ * Free (solo) and Pro link to Settings → Billing; Team and Enterprise show
+ * the pricing contact path; self-hosted gets no upgrade link (OSS is
+ * unlimited on every key).
  */
 import { and, eq, gte, isNull, sql } from 'drizzle-orm'
 import { PRICING_CONTACT_EMAIL, type WorkspacePlan } from '@hitly/core'
@@ -72,6 +72,8 @@ export function tierLimitMessage(key: EnforcedTierLimitKey, limit: number, usage
       return `This item is ${usage} days old — past your plan's ${limit}-day retention for completed items. Upgrade to extend retention.`
     case 'api_keys':
       return `API key limit reached (${limit} of ${limit} API keys in use). Delete a key or upgrade to create more.`
+    case 'mcp_delegated_connections':
+      return `Agent connection limit reached (${limit} of ${limit} MCP connections in use). Disconnect an agent in Settings → Integrations, or upgrade to connect more.`
   }
 }
 
@@ -97,6 +99,9 @@ export const gateRetentionBound = (workspace: { plan: string }, ageDays: number)
   gate(workspace, 'completed_retention_days', ageDays)
 /** Project API keys in the workspace (rotation of an existing key is not new use). */
 export const gateApiKey = (workspace: { plan: string }, usage: number) => gate(workspace, 'api_keys', usage)
+/** MCP OAuth connection anchors (delegated keys); separate from api_keys. */
+export const gateDelegatedConnection = (workspace: { plan: string }, usage: number) =>
+  gate(workspace, 'mcp_delegated_connections', usage)
 
 /**
  * Thrown out of a tenant transaction by a single-writer chokepoint (invite
@@ -126,6 +131,8 @@ export const assertLiveProject = (w: { plan: string }, usage: number) => assertG
 export const assertRetentionBound = (w: { plan: string }, ageDays: number) =>
   assertGate(w, 'completed_retention_days', ageDays)
 export const assertApiKey = (w: { plan: string }, usage: number) => assertGate(w, 'api_keys', usage)
+export const assertDelegatedConnection = (w: { plan: string }, usage: number) =>
+  assertGate(w, 'mcp_delegated_connections', usage)
 
 export function tierLimitBlockedResult(refusal: TierRefusal): TierLimitBlockedResult {
   return { status: 'error', code: TIER_LIMIT_CODE, limitKey: refusal.limitKey, message: refusal.message }
@@ -160,14 +167,15 @@ export function tierRefusalBody(refusal: TierRefusal): {
  */
 export const TIER_LIMIT_RESULT_CODE: typeof TIER_LIMIT_CODE = TIER_LIMIT_CODE
 
-export const SIGNUP_BILLING_HREF = '/signup'
+/** Signed-in Free/Pro upgrade destination (Settings → Billing). */
+export const SETTINGS_BILLING_HREF = '/settings/billing'
 // Plans as DATA, never branch logic on a plan name (tier-entitlements guard
-// doctrine): Free/Pro self-serve at the app's /signup billing entry,
-// Team/Enterprise show the pricing contact path, self-hosted (all caps NULL)
-// never sees a refusal and gets no upgrade link.
+// doctrine): Free/Pro self-serve at Settings → Billing, Team/Enterprise show
+// the pricing contact path, self-hosted (all caps NULL) never sees a refusal
+// and gets no upgrade link.
 const UPGRADE_HINT_BY_PLAN: Partial<Record<WorkspacePlan, UpgradeHint | null>> = {
-  solo: { label: 'Upgrade', href: SIGNUP_BILLING_HREF },
-  pro: { label: 'Upgrade', href: SIGNUP_BILLING_HREF },
+  solo: { label: 'Upgrade', href: SETTINGS_BILLING_HREF },
+  pro: { label: 'Upgrade', href: SETTINGS_BILLING_HREF },
   team: { label: 'Contact us', href: `mailto:${PRICING_CONTACT_EMAIL}` },
   enterprise: { label: 'Contact us', href: `mailto:${PRICING_CONTACT_EMAIL}` },
   'self-hosted': null,
@@ -294,16 +302,39 @@ export async function liveProjectCount(database: TenantDatabase, workspaceId: st
 }
 
 /**
- * API keys in the workspace. The cap is PER WORKSPACE (keys belong to the
- * workspace row — the tenant scope — not to the project they are labelled
- * against), and every key counts regardless of last use: rotation replaces
- * the secret in place and therefore never changes this count.
+ * User-minted API keys in the workspace (hitly-net/hitly#375). The cap is
+ * PER WORKSPACE. MCP OAuth connection anchors (`kind = mcp_delegated`, or
+ * legacy `key_mcp_…` ids) are excluded — they use mcp_delegated_connections.
+ * Rotation replaces the secret in place and never changes this count.
  */
 export async function apiKeyCount(database: TenantDatabase, workspaceId: string): Promise<number> {
   const rows = await database
     .select({ n: sql<number>`count(*)` })
     .from(projectApiKeys)
-    .where(eq(projectApiKeys.workspaceId, workspaceId))
+    .where(
+      and(
+        eq(projectApiKeys.workspaceId, workspaceId),
+        sql`${projectApiKeys.kind} = 'user'`,
+        sql`${projectApiKeys.id} not like 'key_mcp_%'`,
+      ),
+    )
+  return Number(rows[0]?.n ?? 0)
+}
+
+/**
+ * MCP OAuth connection anchors in the workspace. Counts rows Cloud marked
+ * as mcp_delegated plus any legacy key_mcp_… ids still labelled user.
+ */
+export async function delegatedConnectionCount(database: TenantDatabase, workspaceId: string): Promise<number> {
+  const rows = await database
+    .select({ n: sql<number>`count(*)` })
+    .from(projectApiKeys)
+    .where(
+      and(
+        eq(projectApiKeys.workspaceId, workspaceId),
+        sql`(${projectApiKeys.kind} = 'mcp_delegated' OR ${projectApiKeys.id} like 'key_mcp_%')`,
+      ),
+    )
   return Number(rows[0]?.n ?? 0)
 }
 

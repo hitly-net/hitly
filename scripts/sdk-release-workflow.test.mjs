@@ -367,3 +367,45 @@ test('provenance is checked in a dry run and the dry run rehearses the publish',
     'the dry run must still rehearse the publish so it proves the release path',
   )
 })
+
+test('the version step is a no-op when no changeset is pending', () => {
+  const step = steps[indexOfName('Apply pending changesets')]
+  assert.match(step.block, /yarn version-packages/, 'the step must still apply changesets')
+  // `changeset version` exits 1 on "No unreleased changesets found", so a re-run after a
+  // failed release — the bump is already on main — would die here unless the run is
+  // conditional on a changeset actually being pending.
+  assert.match(
+    step.block,
+    /if\b[\s\S]*then[\s\S]*yarn version-packages/,
+    'yarn version-packages must run only under a guard, not unconditionally',
+  )
+  assert.match(
+    step.block,
+    /\.changeset/,
+    'the guard must look for pending changeset files in .changeset',
+  )
+  assert.match(
+    step.block,
+    /README\.md/,
+    'the guard must not count .changeset/README.md as a pending changeset',
+  )
+})
+
+test('the version-bump commit is skipped when there is nothing to commit', () => {
+  const step = steps[indexOfName('Commit and push the version bump')]
+  const staged = step.block.match(/git add -- ([^\n]+)/)
+  assert.ok(staged, 'the step must stage its paths with `git add -- <paths>`')
+  const guarded = step.block.match(/if ! git diff --quiet[^\n]*-- ([^;]+); then/)
+  assert.ok(
+    guarded,
+    'git commit must run only under a `git diff --quiet` guard, so a re-run whose bump is ' +
+      'already on main does not fail on an empty commit',
+  )
+  assert.match(step.block, /git diff --quiet[^\n]*; then[\s\S]*git commit/)
+  assert.deepEqual(
+    guarded[1].trim().split(/\s+/).sort(),
+    staged[1].trim().split(/\s+/).sort(),
+    'the nothing-to-commit guard must cover exactly the paths the commit stages, so a bump ' +
+      'that only deletes changesets still gets committed',
+  )
+})

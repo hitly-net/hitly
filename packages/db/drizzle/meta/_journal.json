@@ -173,8 +173,15 @@
     {
       "idx": 24,
       "version": "7",
-      "when": 1796904031255,
-      "tag": "0024_keen_network",
+      "when": 1797348000000,
+      "tag": "0024_mcp_delegated_api_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797522302380,
+      "tag": "0025_hard_darwin",
       "breakpoints": true
     }
   ]

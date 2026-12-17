@@ -1,5 +1,5 @@
 /**
- * Tests for the shared post-login return-URL validator (hitly#353).
+ * Tests for the shared post-login return-URL validator (hitly#353 / hitly#367).
  * Run with: yarn test
  */
 
@@ -15,6 +15,10 @@ const ACCEPTED = [
   '/api/v1/oauth/authorize?response_type=code&client_id=x&state=1',
   '/search?q=hello%20world',
   '/settings/workspace?tab=members#people',
+  // Harmless dot-segment forms stay accepted; value returned unchanged.
+  '/./inbox',
+  '/a/../inbox',
+  '/inbox/..',
 ]
 
 for (const path of ACCEPTED) {
@@ -55,11 +59,40 @@ const REJECTED: Array<[string, unknown]> = [
   ['object', { path: '/inbox' }],
   ['array', ['/inbox']],
   ['boolean', true],
+  // Dot-segment forms that normalise to //host (hitly#367 §6).
+  ['dot-segment //host /..//evil.example', '/..//evil.example'],
+  ['encoded dot-segment /%2e%2e//evil.example', '/%2e%2e//evil.example'],
+  ['dot-segment /a/..//evil', '/a/..//evil'],
+  ['encoded slash after dot /.%2f/evil', '/.%2f/evil'],
+  ['dot-segment /inbox/..//evil', '/inbox/..//evil'],
+  // Login loop guard on the normalised path (hitly#367 §6).
+  ['normalised login /./login', '/./login'],
+  ['normalised login /%2e%2e/login', '/%2e%2e/login'],
+  ['normalised login /a/../login', '/a/../login'],
 ]
 
 for (const [name, value] of REJECTED) {
   test(`rejects ${name}`, () => {
     assert.equal(safeReturnPath(value), undefined)
+  })
+}
+
+// Query and fragment variants of the §6 hostile forms must also fail.
+for (const base of [
+  '/..//evil.example',
+  '/%2e%2e//evil.example',
+  '/a/..//evil',
+  '/.%2f/evil',
+  '/inbox/..//evil',
+  '/./login',
+  '/%2e%2e/login',
+  '/a/../login',
+]) {
+  test(`rejects ${base} with query`, () => {
+    assert.equal(safeReturnPath(`${base}?x=1`), undefined)
+  })
+  test(`rejects ${base} with fragment`, () => {
+    assert.equal(safeReturnPath(`${base}#x`), undefined)
   })
 }
 
@@ -77,4 +110,11 @@ test('backslash inside a query value is rejected', () => {
 test('safe values are returned unchanged, not normalised', () => {
   const value = '/inbox?a=1&b=%20two'
   assert.equal(safeReturnPath(value), value)
+  assert.equal(safeReturnPath('/./inbox'), '/./inbox')
+  assert.equal(safeReturnPath('/a/../inbox'), '/a/../inbox')
+})
+
+test('accepts /login/../inbox (normalises past the login loop guard)', () => {
+  // Dot-segments resolve to /inbox before the /login loop guard runs.
+  assert.equal(safeReturnPath('/login/../inbox'), '/login/../inbox')
 })

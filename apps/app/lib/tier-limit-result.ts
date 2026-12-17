@@ -26,6 +26,7 @@ export const ENFORCED_TIER_LIMIT_KEYS = [
   'live_projects',
   'completed_retention_days',
   'api_keys',
+  'mcp_delegated_connections',
 ] as const
 export type EnforcedTierLimitKey = (typeof ENFORCED_TIER_LIMIT_KEYS)[number]
 
@@ -55,9 +56,9 @@ export function isTierLimitBlockedResult(value: unknown): value is TierLimitBloc
 }
 
 /**
- * The upgrade path for the refusal UI: Free/Pro link to the app's /signup
- * billing entry; Team/Enterprise show the pricing contact path; self-hosted
- * (all caps NULL = unlimited) never sees a refusal and gets no upgrade link.
+ * The upgrade path for the refusal UI: Free/Pro link to Settings → Billing;
+ * Team/Enterprise show the pricing contact path; self-hosted (all caps NULL
+ * = unlimited) never sees a refusal and gets no upgrade link.
  */
 export type UpgradeHint = { label: string; href: string }
 

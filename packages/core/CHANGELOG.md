@@ -1,5 +1,11 @@
 # @hitly/core
 
+## 0.2.1
+
+### Patch Changes
+
+- 6dbdad3: Release through npm Trusted Publishing (OIDC) with provenance; no code changes.
+
 ## 0.2.0
 
 ### Minor Changes

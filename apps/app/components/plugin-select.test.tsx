@@ -38,6 +38,18 @@ describe('plugin picker', () => {
     assert.equal(select.value, 'mastra')
   })
 
+  it('honours a listed defaultValue (MCP consent → /projects?plugin=http)', () => {
+    render(<PluginSelect defaultValue="http" />)
+    const select = screen.getByRole('combobox') as HTMLSelectElement
+    assert.equal(select.value, 'http')
+  })
+
+  it('falls back to mastra when defaultValue is not a listed plugin', () => {
+    render(<PluginSelect defaultValue="openshell" />)
+    const select = screen.getByRole('combobox') as HTMLSelectElement
+    assert.equal(select.value, 'mastra')
+  })
+
   it('lists every other plugin', () => {
     assert.deepEqual(
       PLUGIN_IDS.filter((id) => id !== 'openshell'),

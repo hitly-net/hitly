@@ -29,6 +29,17 @@ import { fileURLToPath } from 'node:url'
 import { SDK_PACKAGES, workspacePackages } from './sdk-packages.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+
+// Yarn 1 exports `npm_config_registry=https://registry.yarnpkg.com` to everything it
+// spawns (`yarn publish:sdk` included), and npm honours that variable ahead of its own
+// default — so an unpinned `npm publish` targets the yarn registry and dies with
+// ENEEDAUTH, because the release credential is scoped to registry.npmjs.org. Pin the
+// registry on every npm we spawn, via both the CLI flag and the env var, so neither
+// route can inherit a different registry. The CLI flag wins even if a user-level
+// .npmrc sets `registry=`; the env override covers npm subcommands that ignore it.
+const NPM_REGISTRY = 'https://registry.npmjs.org/'
+const NPM_ENV = { ...process.env, npm_config_registry: NPM_REGISTRY }
+
 const args = process.argv.slice(2)
 const DRY_RUN = args.includes('--dry-run')
 const PROVENANCE = !args.includes('--no-provenance')
@@ -49,7 +60,7 @@ const fail = (message) => {
 }
 
 function run(command, commandArgs, cwd, label) {
-  const result = spawnSync(command, commandArgs, { cwd, encoding: 'utf8', stdio: 'pipe' })
+  const result = spawnSync(command, commandArgs, { cwd, encoding: 'utf8', stdio: 'pipe', env: NPM_ENV })
   if (result.error) {
     fail(`${label} could not run: ${result.error.message}`)
     return { output: '', failed: true }
@@ -64,10 +75,11 @@ function run(command, commandArgs, cwd, label) {
 
 /** True when this exact name@version already exists on the registry. */
 function alreadyPublished(name, version) {
-  const result = spawnSync('npm', ['view', `${name}@${version}`, 'version', '--json'], {
+  const result = spawnSync('npm', ['view', `${name}@${version}`, 'version', '--json', `--registry=${NPM_REGISTRY}`], {
     cwd: ROOT,
     encoding: 'utf8',
     stdio: 'pipe',
+    env: NPM_ENV,
   })
   if (result.error) {
     fail(`could not ask the registry about ${name}@${version}: ${result.error.message}`)
@@ -124,7 +136,7 @@ for (const { name, dir, version } of queue) {
     skipped(`${name}@${version} is already on the registry`)
     continue
   }
-  const publishArgs = ['publish', '--access', 'public']
+  const publishArgs = ['publish', '--access', 'public', `--registry=${NPM_REGISTRY}`]
   if (PROVENANCE) publishArgs.push('--provenance')
   if (DRY_RUN) publishArgs.push('--dry-run')
   const result = run('npm', publishArgs, dir, `npm publish ${name}@${version}`)

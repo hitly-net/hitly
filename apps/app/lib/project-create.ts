@@ -9,6 +9,7 @@ import {
 } from '@hitly/db/schema'
 import { newId } from './ids'
 import { generateApiKey, generateResumeSecret } from './keys'
+import { isMcpDelegatedApiKey } from './mcp-delegated-keys'
 import { requireDb, requireTenantWorkspaceId } from './tenant'
 import { encodeTenantJson } from './tenant-crypto'
 import { apiKeyCount, assertApiKey, assertLiveProject, liveProjectCount, lockTierSeries, planOfWorkspace } from './tier-enforcement'
@@ -152,8 +153,17 @@ export async function rotateProjectApiKeyRecord(args: {
     eq(projectApiKeys.projectId, args.projectId),
     eq(projectApiKeys.workspaceId, workspaceId),
   )
-  const rows = await database.select({ id: projectApiKeys.id }).from(projectApiKeys).where(scope).limit(1)
+  const rows = await database
+    .select({ id: projectApiKeys.id, kind: projectApiKeys.kind })
+    .from(projectApiKeys)
+    .where(scope)
+    .limit(1)
   if (!rows[0]) throw new Error('Key not found')
+  // MCP OAuth anchors are identity rows, not ingest secrets (hitly#375).
+  // Regenerating one would mint a working secret outside the api_keys cap.
+  if (isMcpDelegatedApiKey(rows[0])) {
+    throw new Error('Cannot regenerate an MCP connection key')
+  }
   await assertCreatorVerified(args.userId)
 
   const generated = generateApiKey()
