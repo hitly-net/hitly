@@ -106,6 +106,19 @@ function rewriteRedirectFormBody(raw: string): { body: string; changed: boolean 
 }
 
 /**
+ * Classify Content-Type the way better-call does: lowercase, then take the
+ * media type before `;`. Matches `application/json` and `application/*+json`
+ * versus `application/x-www-form-urlencoded`, so casing and parameter
+ * smuggling cannot skip the body rewrite (hitly#367 review MUST-1).
+ */
+function requestBodyKind(contentType: string): 'json' | 'form' | 'other' {
+  const base = contentType.toLowerCase().split(';')[0]?.trim() ?? ''
+  if (/^application\/([a-z0-9.+-]*\+)?json$/.test(base)) return 'json'
+  if (base === 'application/x-www-form-urlencoded') return 'form'
+  return 'other'
+}
+
+/**
  * Rewrites every unsafe redirect field on a guarded entry point to `/inbox`
  * and returns a request the real handler can still read (hitly#367 §§1–5).
  * Safe values, method, path, headers and content-type are preserved.
@@ -123,12 +136,13 @@ async function withSafeRedirectParams(request: Request): Promise<Request> {
   }
 
   const contentType = request.headers.get('content-type') ?? ''
+  const kind = requestBodyKind(contentType)
   const rawBody = await request.text()
 
   let nextBody = rawBody
   let bodyChanged = false
 
-  if (rawBody.length > 0 && contentType.includes('application/json')) {
+  if (rawBody.length > 0 && kind === 'json') {
     try {
       const parsed: unknown = JSON.parse(rawBody)
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
@@ -139,7 +153,7 @@ async function withSafeRedirectParams(request: Request): Promise<Request> {
     } catch {
       // Unparseable JSON is left for better-auth; nothing to rewrite.
     }
-  } else if (rawBody.length > 0 && contentType.includes('application/x-www-form-urlencoded')) {
+  } else if (rawBody.length > 0 && kind === 'form') {
     const rewritten = rewriteRedirectFormBody(rawBody)
     nextBody = rewritten.body
     bodyChanged = rewritten.changed

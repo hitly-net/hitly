@@ -1,6 +1,9 @@
 /**
  * Page-level render tests for /invite/[token] (hitly#367 §7): an unsafe
  * `next` is dropped before reaching InviteAccept; a safe `next` is carried.
+ *
+ * Lives next to the route folder (not inside `[token]/`) so `node --test`
+ * does not treat `[token]` as a character-class glob and silently skip the file.
  */
 import 'global-jsdom/register'
 import assert from 'node:assert/strict'
@@ -10,7 +13,7 @@ import { cleanup, render } from '@testing-library/react'
 
 const inviteProps: { token?: string; next?: string }[] = []
 
-mock.module(new URL('../../../components/invite-accept.tsx', import.meta.url).href, {
+mock.module(new URL('../../components/invite-accept.tsx', import.meta.url).href, {
   namedExports: {
     InviteAccept: (props: { token: string; next?: string }) => {
       inviteProps.push(props)
@@ -18,7 +21,7 @@ mock.module(new URL('../../../components/invite-accept.tsx', import.meta.url).hr
     },
   },
 })
-mock.module(new URL('../../../components/auth-layout.tsx', import.meta.url).href, {
+mock.module(new URL('../../components/auth-layout.tsx', import.meta.url).href, {
   namedExports: {
     AuthLayout: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   },
@@ -28,7 +31,7 @@ async function InvitePage(
   token: string,
   searchParams: Record<string, string | string[]> = {},
 ) {
-  const { default: Page } = await import('./page')
+  const { default: Page } = await import('./[token]/page')
   return Page({
     params: Promise.resolve({ token }),
     searchParams: Promise.resolve(searchParams),

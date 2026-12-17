@@ -259,6 +259,32 @@ describe('auth catch-all redirect guard (hitly#367)', () => {
       )
       assert.equal((await forwardedJson(seen))[field], '/inbox')
     })
+
+    // Remaining callback entries that also accept these fields (SHOULD-1).
+    it(`rewrites an unsafe ${field} on GET /magic-link/verify`, async () => {
+      const { seen } = await run(
+        fakeHandler(`/magic-link/verify?token=abc&${field}=${encodeURIComponent('//evil.example')}`),
+      )
+      assert.equal(forwardedQuery(seen).get(field), '/inbox')
+    })
+
+    it(`rewrites an unsafe ${field} on POST /callback/google`, async () => {
+      const { seen } = await run(
+        fakeHandler('/callback/google', {
+          method: 'POST',
+          body: JSON.stringify({ [field]: 'https://evil.example/x' }),
+          headers: { 'content-type': 'application/json' },
+        }),
+      )
+      assert.equal((await forwardedJson(seen))[field], '/inbox')
+    })
+
+    it(`rewrites an unsafe ${field} on GET /verify-email`, async () => {
+      const { seen } = await run(
+        fakeHandler(`/verify-email?token=abc&${field}=${encodeURIComponent('/..//evil.example')}`),
+      )
+      assert.equal(forwardedQuery(seen).get(field), '/inbox')
+    })
   }
 
   // §2: redirectTo on password-reset request
@@ -379,6 +405,69 @@ describe('auth catch-all redirect guard (hitly#367)', () => {
       }),
     )
     assert.deepEqual((await forwardedForm(seen)).getAll('callbackURL'), [SAFE_VALUE, '/inbox'])
+  })
+
+  it('rewrites a repeated form callbackURL when the unsafe value is first', async () => {
+    const { seen } = await run(
+      fakeHandler('/sign-in/social', {
+        method: 'POST',
+        body:
+          'callbackURL=' +
+          encodeURIComponent('//evil.example') +
+          '&callbackURL=' +
+          encodeURIComponent(SAFE_VALUE),
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      }),
+    )
+    assert.deepEqual((await forwardedForm(seen)).getAll('callbackURL'), ['/inbox', SAFE_VALUE])
+  })
+
+  // Content-Type parser must match better-call (case + parameters) — MUST-1.
+  it('rewrites under Content-Type Application/JSON (case-insensitive)', async () => {
+    const { response, seen } = await run(
+      fakeHandler('/sign-in/social', {
+        method: 'POST',
+        body: JSON.stringify({ provider: 'google', callbackURL: '//evil.example' }),
+        headers: { 'content-type': 'Application/JSON' },
+      }),
+    )
+    assert.notEqual(response.status, 400)
+    assert.equal((await forwardedJson(seen)).callbackURL, '/inbox')
+  })
+
+  it('rewrites under Content-Type APPLICATION/X-WWW-FORM-URLENCODED', async () => {
+    const { response, seen } = await run(
+      fakeHandler('/sign-in/social', {
+        method: 'POST',
+        body: 'provider=google&callbackURL=' + encodeURIComponent('//evil.example'),
+        headers: { 'content-type': 'APPLICATION/X-WWW-FORM-URLENCODED' },
+      }),
+    )
+    assert.notEqual(response.status, 400)
+    assert.equal((await forwardedForm(seen)).get('callbackURL'), '/inbox')
+  })
+
+  it('rewrites under Content-Type application/json; charset=utf-8', async () => {
+    const { seen } = await run(
+      fakeHandler('/sign-in/social', {
+        method: 'POST',
+        body: JSON.stringify({ provider: 'google', callbackURL: 'https://evil.example/x' }),
+        headers: { 'content-type': 'application/json; charset=utf-8' },
+      }),
+    )
+    assert.equal((await forwardedJson(seen)).callbackURL, '/inbox')
+  })
+
+  it('treats form media type before a smuggled application/json parameter', async () => {
+    const { response, seen } = await run(
+      fakeHandler('/sign-in/social', {
+        method: 'POST',
+        body: 'provider=google&callbackURL=' + encodeURIComponent('//evil.example'),
+        headers: { 'content-type': 'application/x-www-form-urlencoded; x=application/json' },
+      }),
+    )
+    assert.notEqual(response.status, 400)
+    assert.equal((await forwardedForm(seen)).get('callbackURL'), '/inbox')
   })
 
   it('treats a non-string JSON callbackURL as unsafe', async () => {

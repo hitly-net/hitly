@@ -113,3 +113,8 @@ test('safe values are returned unchanged, not normalised', () => {
   assert.equal(safeReturnPath('/./inbox'), '/./inbox')
   assert.equal(safeReturnPath('/a/../inbox'), '/a/../inbox')
 })
+
+test('accepts /login/../inbox (normalises past the login loop guard)', () => {
+  // Dot-segments resolve to /inbox before the /login loop guard runs.
+  assert.equal(safeReturnPath('/login/../inbox'), '/login/../inbox')
+})
