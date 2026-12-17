@@ -470,6 +470,30 @@ describe('auth catch-all redirect guard (hitly#367)', () => {
     assert.equal((await forwardedForm(seen)).get('callbackURL'), '/inbox')
   })
 
+  it('rewrites under Content-Type application/jsonx (better-call JSON prefix)', async () => {
+    const { response, seen } = await run(
+      fakeHandler('/sign-in/social', {
+        method: 'POST',
+        body: JSON.stringify({ provider: 'google', callbackURL: '//evil.example' }),
+        headers: { 'content-type': 'application/jsonx' },
+      }),
+    )
+    assert.notEqual(response.status, 400)
+    assert.equal((await forwardedJson(seen)).callbackURL, '/inbox')
+  })
+
+  it('rewrites under Content-Type application/x-www-form-urlencodedx (better-call form includes)', async () => {
+    const { response, seen } = await run(
+      fakeHandler('/sign-in/email', {
+        method: 'POST',
+        body: 'email=a%40b.c&password=x&callbackURL=' + encodeURIComponent('//evil.example'),
+        headers: { 'content-type': 'application/x-www-form-urlencodedx' },
+      }),
+    )
+    assert.notEqual(response.status, 400)
+    assert.equal((await forwardedForm(seen)).get('callbackURL'), '/inbox')
+  })
+
   it('treats a non-string JSON callbackURL as unsafe', async () => {
     const { seen } = await run(
       fakeHandler('/sign-in/social', {

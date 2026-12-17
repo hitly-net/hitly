@@ -106,15 +106,17 @@ function rewriteRedirectFormBody(raw: string): { body: string; changed: boolean 
 }
 
 /**
- * Classify Content-Type the way better-call does: lowercase, then take the
- * media type before `;`. Matches `application/json` and `application/*+json`
- * versus `application/x-www-form-urlencoded`, so casing and parameter
- * smuggling cannot skip the body rewrite (hitly#367 review MUST-1).
+ * Classify Content-Type the way better-call 1.4.0 does (dist/utils.mjs):
+ * lowercase + trim the full header; JSON via
+ * `/^application\/([a-z0-9.+-]*\+)?json/i` (no `$` end anchor); form via
+ * `includes('application/x-www-form-urlencoded')`. Matching that allow-list
+ * exactly means a body better-call would parse cannot skip the rewrite
+ * (hitly#367 review MUST-1 / MUST-1b).
  */
 function requestBodyKind(contentType: string): 'json' | 'form' | 'other' {
-  const base = contentType.toLowerCase().split(';')[0]?.trim() ?? ''
-  if (/^application\/([a-z0-9.+-]*\+)?json$/.test(base)) return 'json'
-  if (base === 'application/x-www-form-urlencoded') return 'form'
+  const lower = contentType.toLowerCase().trim()
+  if (/^application\/([a-z0-9.+-]*\+)?json/i.test(lower)) return 'json'
+  if (lower.includes('application/x-www-form-urlencoded')) return 'form'
   return 'other'
 }
 
