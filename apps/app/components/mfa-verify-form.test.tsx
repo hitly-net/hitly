@@ -30,3 +30,36 @@ describe('MfaVerifyForm', () => {
     assert.deepEqual(posted, { code: '123456' })
   })
 })
+
+  // --- Post-login return URL survives the MFA step (hitly#353) --------------
+
+  function submitCode(props: { redirectTo?: string }): string[] {
+    const navigations: string[] = []
+    globalThis.fetch = (async () => new Response('{}', { status: 200 })) as typeof fetch
+    render(
+      <MfaVerifyForm
+        {...props}
+        navigateImpl={(path: string) => navigations.push(path)}
+      />,
+    )
+    fireEvent.change(document.querySelector('input[name="code"]') as HTMLInputElement, {
+      target: { value: '123456' },
+    })
+    fireEvent.submit(document.querySelector('form')!)
+    return navigations
+  }
+
+  it('navigates to the validated return URL after the second factor', async () => {
+    const navigations = submitCode({ redirectTo: '/inbox?workspaceId=abc123' })
+    await waitFor(() => assert.deepEqual(navigations, ['/inbox?workspaceId=abc123']))
+  })
+
+  it('falls back to the default page when the return URL is unsafe', async () => {
+    const navigations = submitCode({ redirectTo: 'javascript:alert(1)' })
+    await waitFor(() => assert.deepEqual(navigations, ['/']))
+  })
+
+  it('falls back to the default page when there is no return URL', async () => {
+    const navigations = submitCode({})
+    await waitFor(() => assert.deepEqual(navigations, ['/']))
+  })

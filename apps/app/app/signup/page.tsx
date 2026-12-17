@@ -6,6 +6,7 @@ import { AuthLayout } from '@/components/auth-layout'
 import { EarlyAccessForm } from '@/components/early-access-form'
 import { SignupAgeGate } from '@/components/signup-age-gate'
 import { PRIVACY_URL, TERMS_URL } from '@/lib/legal-links'
+import { safeReturnPath } from '@/lib/safe-return'
 import { inviteAcceptPathFromSignup, isSignupEnabled } from '@/lib/signup'
 
 export const metadata = { title: 'Sign up' }
@@ -13,9 +14,13 @@ export const metadata = { title: 'Sign up' }
 export default async function SignupPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ invite?: string | string[] }>
+  searchParams?: Promise<{ invite?: string | string[]; next?: string | string[] }>
 }) {
-  const invitePath = inviteAcceptPathFromSignup((await searchParams)?.invite)
+  const params = await searchParams
+  const invitePath = inviteAcceptPathFromSignup(params?.invite)
+  // A return URL handed over from /login survives sign-up, including the
+  // 13-or-over confirmation step (#353); unsafe values are dropped here.
+  const redirectTo = safeReturnPath(params?.next)
   if (invitePath) redirect(invitePath)
   if (!isSignupEnabled()) {
     return (
@@ -28,12 +33,13 @@ export default async function SignupPage({
   return (
     <AuthLayout title="Create an account">
       <SignupAgeGate>
-        <SocialAuthButtons />
+        <SocialAuthButtons redirectTo={redirectTo} />
         <AuthForm
           action="/api/auth/sign-up/email"
           submitLabel="Sign up"
           extraFields="name"
           extraBody={{ ageConfirmed: true }}
+          redirectTo={redirectTo}
         />
       </SignupAgeGate>
       <p className="mt-3 text-xs text-zinc-500">
@@ -58,7 +64,8 @@ export default async function SignupPage({
         .
       </p>
       <p className="mt-4 text-sm text-zinc-500">
-        Already have an account? <Link href="/login">Log in</Link>
+        Already have an account?{' '}
+        <Link href={redirectTo ? `/login?next=${encodeURIComponent(redirectTo)}` : '/login'}>Log in</Link>
       </p>
     </AuthLayout>
   )

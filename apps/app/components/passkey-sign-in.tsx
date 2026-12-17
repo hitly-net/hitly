@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { authClient } from '@/lib/auth-client'
+import { safeReturnPath } from '@/lib/safe-return'
 import { PASSKEY_SIGN_IN_FAILED_MESSAGE, PASSKEY_UNSUPPORTED_MESSAGE } from '@/lib/passkey'
 
 /**
@@ -81,6 +82,6 @@ export function PasskeySignIn({ redirectTo }: { redirectTo?: string }) {
 }
 
 function redirectPath(redirectTo?: string) {
-  if (redirectTo && redirectTo.startsWith('/') && !redirectTo.startsWith('//')) return redirectTo
-  return '/'
+  // Defence-in-depth: the prop is validated server-side, re-check here.
+  return safeReturnPath(redirectTo) ?? '/'
 }
