@@ -342,6 +342,49 @@ describe('existing user signs in and joins', () => {
   })
 })
 
+describe('post-join return URL (hitly#353)', () => {
+  it('honours a safe next from a signed-in accept', async () => {
+    const address = email('returner')
+    const cookie = await existingUserCookie(address)
+    const token = await invite(address)
+    const response = await accept({ token, next: '/inbox?workspaceId=abc123' }, { cookie })
+    assert.equal(response.status, 200)
+    const body = (await response.json()) as Record<string, unknown>
+    assert.equal(body.redirectTo, '/inbox?workspaceId=abc123')
+  })
+
+  it('falls back to the inbox when next is unsafe', async () => {
+    const address = email('phisher')
+    const cookie = await existingUserCookie(address)
+    for (const unsafe of ['https://evil.example/x', '//evil.example', '/\\evil.example', '%2f%2fevil.example', 'javascript:alert(1)']) {
+      // Each accept consumes its token, so every probe gets a fresh invite.
+      const token = await invite(address)
+      const response = await accept({ token, next: unsafe }, { cookie })
+      assert.equal(response.status, 200, unsafe)
+      const body = (await response.json()) as Record<string, unknown>
+      assert.equal(body.redirectTo, '/inbox', unsafe)
+    }
+  })
+
+  it('honours a safe next when the account is created during accept', async () => {
+    const address = email('brandnew')
+    const token = await invite(address)
+    const response = await accept({ token, name: 'Brand New', password: 'a-strong-password', next: '/settings/workspace?tab=members' })
+    assert.equal(response.status, 200, await response.clone().text())
+    const body = (await response.json()) as Record<string, unknown>
+    assert.equal(body.redirectTo, '/settings/workspace?tab=members')
+  })
+
+  it('defaults to the inbox when no next is sent', async () => {
+    const address = email('plain')
+    const token = await invite(address)
+    const response = await accept({ token, name: 'Plain Person', password: 'a-strong-password' })
+    assert.equal(response.status, 200)
+    const body = (await response.json()) as Record<string, unknown>
+    assert.equal(body.redirectTo, '/inbox')
+  })
+})
+
 describe('refusals', () => {
   it('refuses an expired token', async () => {
     const address = email('late')
