@@ -988,8 +988,11 @@ describe('MFA hold covers every session-minting sign-in', () => {
     const route = fs.readFileSync(path.join(__dirname, '../app/api/auth/[...all]/route.ts'), 'utf8')
     const getFn = route.slice(route.indexOf('export async function GET'), route.indexOf('export async function POST'))
     const postFn = route.slice(route.indexOf('export async function POST'))
-    assert.match(getFn, /return holdPasswordSignInIfMfa\(request, response\)/)
-    assert.match(postFn, /return holdPasswordSignInIfMfa\(request, response\)/)
+    // Both holds must run, and the suspension gate must be inspected before
+    // the MFA hold so a suspended user never receives an MFA challenge.
+    const pipeline = /return holdPasswordSignInIfMfa\(request, await gateSuspendedSignIn\(request, response\)\)/
+    assert.match(getFn, pipeline)
+    assert.match(postFn, pipeline)
 
     for (const [key, policy] of Object.entries(SESSION_ROUTE_POLICY) as Array<[SessionRouteKey, (typeof SESSION_ROUTE_POLICY)[SessionRouteKey]]>) {
       if (key.includes('server-only')) {
