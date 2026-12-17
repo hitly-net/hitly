@@ -17,10 +17,20 @@ function handlers() {
   return toNextJsHandler(auth)
 }
 
+/** Unsafe redirect values are rewritten to the inbox (hitly#367 §1). */
+const SAFE_REDIRECT_FALLBACK = '/inbox'
+
 /**
- * Endpoints that read a client-supplied callbackURL and redirect to it once
- * sign-in completes (paths as better-auth reports them, /api/auth stripped).
- * GET carries the value in the query string, POST in the JSON body.
+ * better-auth fields that carry a client-supplied post-auth destination.
+ * Every occurrence (query and body, including repeats) is checked.
+ */
+const REDIRECT_FIELDS = ['callbackURL', 'errorCallbackURL', 'newUserCallbackURL', 'redirectTo'] as const
+
+/**
+ * Endpoints that read a client-supplied redirect parameter and send the
+ * browser there once the flow completes (paths as better-auth reports them,
+ * /api/auth stripped). Defence in depth on top of better-auth's own origin
+ * checks (hitly#353 / hitly#367 §2).
  */
 const CALLBACK_URL_ENTRY_POINTS: { method: 'GET' | 'POST'; path: RegExp }[] = [
   { method: 'POST', path: /^\/sign-in\/social$/ },
@@ -30,29 +40,125 @@ const CALLBACK_URL_ENTRY_POINTS: { method: 'GET' | 'POST'; path: RegExp }[] = [
   { method: 'POST', path: /^\/sign-in\/email-otp$/ },
   { method: 'POST', path: /^\/email-otp\/verify-email$/ },
   { method: 'GET', path: /^\/oauth2\/callback\/[^/]+$/ },
+  { method: 'GET', path: /^\/verify-email$/ },
+  { method: 'GET', path: /^\/reset-password\/[^/]+$/ },
+  { method: 'POST', path: /^\/request-password-reset$/ },
+  { method: 'POST', path: /^\/sign-up\/email$/ },
+  { method: 'POST', path: /^\/sign-in\/email$/ },
+  { method: 'POST', path: /^\/send-verification-email$/ },
+  { method: 'POST', path: /^\/change-email$/ },
+  { method: 'POST', path: /^\/link-social$/ },
 ]
 
+function isCallbackEntryPoint(method: string, path: string): boolean {
+  return CALLBACK_URL_ENTRY_POINTS.some((e) => e.method === method && e.path.test(path))
+}
+
+/** Same-site path or the inbox fallback; non-strings count as unsafe. */
+function sanitiseRedirectValue(value: unknown): string {
+  return safeReturnPath(value) ?? SAFE_REDIRECT_FALLBACK
+}
+
+function rewriteRedirectSearchParams(url: URL): boolean {
+  let changed = false
+  for (const field of REDIRECT_FIELDS) {
+    const values = url.searchParams.getAll(field)
+    if (values.length === 0) continue
+    const next = values.map((value) => {
+      const safe = sanitiseRedirectValue(value)
+      if (safe !== value) changed = true
+      return safe
+    })
+    url.searchParams.delete(field)
+    for (const value of next) url.searchParams.append(field, value)
+  }
+  return changed
+}
+
+function rewriteRedirectObject(body: Record<string, unknown>): boolean {
+  let changed = false
+  for (const field of REDIRECT_FIELDS) {
+    if (!Object.prototype.hasOwnProperty.call(body, field)) continue
+    const safe = sanitiseRedirectValue(body[field])
+    if (body[field] !== safe) {
+      body[field] = safe
+      changed = true
+    }
+  }
+  return changed
+}
+
+function rewriteRedirectFormBody(raw: string): { body: string; changed: boolean } {
+  const params = new URLSearchParams(raw)
+  let changed = false
+  for (const field of REDIRECT_FIELDS) {
+    const values = params.getAll(field)
+    if (values.length === 0) continue
+    const next = values.map((value) => {
+      const safe = sanitiseRedirectValue(value)
+      if (safe !== value) changed = true
+      return safe
+    })
+    params.delete(field)
+    for (const value of next) params.append(field, value)
+  }
+  return { body: params.toString(), changed }
+}
+
 /**
- * True when a sign-in entry point carries a callbackURL that is not a
- * same-site path (hitly#353). The client always sends a value already
- * validated by safeReturnPath, so anything else here is hand-crafted:
- * an absolute or protocol-relative URL, an encoded traversal, or another
- * scheme. Rejecting it before better-auth runs keeps every provider —
- * mounted today or later — behind the same rule.
+ * Rewrites every unsafe redirect field on a guarded entry point to `/inbox`
+ * and returns a request the real handler can still read (hitly#367 §§1–5).
+ * Safe values, method, path, headers and content-type are preserved.
  */
-async function hasUnsafeCallbackUrl(request: Request): Promise<boolean> {
+async function withSafeRedirectParams(request: Request): Promise<Request> {
   const url = new URL(request.url)
   const path = url.pathname.replace(/^\/api\/auth/, '')
-  if (!CALLBACK_URL_ENTRY_POINTS.some((e) => e.method === request.method && e.path.test(path))) {
-    return false
+  if (!isCallbackEntryPoint(request.method, path)) return request
+
+  const queryChanged = rewriteRedirectSearchParams(url)
+
+  if (request.method !== 'POST') {
+    if (!queryChanged) return request
+    return new Request(url, { method: request.method, headers: request.headers })
   }
-  let value: unknown = url.searchParams.get('callbackURL')
-  if (value === null && request.method === 'POST') {
-    const body = (await request.clone().json().catch(() => null)) as Record<string, unknown> | null
-    value = body && typeof body === 'object' ? body.callbackURL : null
+
+  const contentType = request.headers.get('content-type') ?? ''
+  const rawBody = await request.text()
+
+  let nextBody = rawBody
+  let bodyChanged = false
+
+  if (rawBody.length > 0 && contentType.includes('application/json')) {
+    try {
+      const parsed: unknown = JSON.parse(rawBody)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        const object = parsed as Record<string, unknown>
+        bodyChanged = rewriteRedirectObject(object)
+        if (bodyChanged) nextBody = JSON.stringify(object)
+      }
+    } catch {
+      // Unparseable JSON is left for better-auth; nothing to rewrite.
+    }
+  } else if (rawBody.length > 0 && contentType.includes('application/x-www-form-urlencoded')) {
+    const rewritten = rewriteRedirectFormBody(rawBody)
+    nextBody = rewritten.body
+    bodyChanged = rewritten.changed
   }
-  if (value === null || value === undefined) return false
-  return safeReturnPath(value) === undefined
+
+  if (!queryChanged && !bodyChanged) {
+    // Re-attach the consumed body so the handler can still read it.
+    return new Request(request.url, {
+      method: request.method,
+      headers: request.headers,
+      body: rawBody.length > 0 ? rawBody : undefined,
+    })
+  }
+
+  return new Request(url, {
+    method: request.method,
+    headers: request.headers,
+    body: nextBody.length > 0 ? nextBody : undefined,
+  })
 }
 
 /**
@@ -81,10 +187,9 @@ export async function handleAuthRequest(
   if (isRawAccountDeletePath(request.url)) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 })
   }
-  // A sign-in endpoint must never be handed an off-site destination.
-  if (await hasUnsafeCallbackUrl(request)) {
-    return NextResponse.json({ error: 'INVALID_CALLBACK_URL' }, { status: 400 })
-  }
+  // Replace off-site redirect fields with /inbox before better-auth runs
+  // (hitly#367 §1). Every provider entry point sits behind the same rule.
+  const safeRequest = await withSafeRedirectParams(request)
   // The stock plugin hardcodes userVerification: preferred and
   // requireUserVerification: false. Reject UV-less assertions before the
   // plugin can mint a session, and rewrite authenticate options to required.
@@ -96,13 +201,16 @@ export async function handleAuthRequest(
   // (an assertion with authenticatorData flags bit 0x04 at offset 32 must
   // reach the stock handler; assertionHasUserVerification always returning
   // false would fail those tests).
-  if (isPasskeyPluginAuthenticatePath(request.url, '/passkey/verify-authentication') && request.method === 'POST') {
-    const body = await request.clone().json().catch(() => null)
+  if (
+    isPasskeyPluginAuthenticatePath(safeRequest.url, '/passkey/verify-authentication') &&
+    safeRequest.method === 'POST'
+  ) {
+    const body = await safeRequest.clone().json().catch(() => null)
     if (!assertionHasUserVerification(body)) {
       return NextResponse.json({ error: 'verification_failed', code: 'USER_VERIFICATION_REQUIRED' }, { status: 400 })
     }
   }
-  const response = await run(withNativeAuthOrigin(request))
+  const response = await run(withNativeAuthOrigin(safeRequest))
   if (response instanceof Response) {
     if (response.status === 404) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     // The shared-database endpoint limiter (lib/rate-limit.ts) answers 429
@@ -112,7 +220,10 @@ export async function handleAuthRequest(
       const retryAfter = response.headers.get('retry-after') ?? response.headers.get('x-retry-after')
       if (retryAfter && !response.headers.get('retry-after')) response.headers.set('retry-after', retryAfter)
     }
-    if (isPasskeyPluginAuthenticatePath(request.url, '/passkey/generate-authenticate-options') && response.ok) {
+    if (
+      isPasskeyPluginAuthenticatePath(safeRequest.url, '/passkey/generate-authenticate-options') &&
+      response.ok
+    ) {
       return rewriteAuthenticateOptions(response)
     }
     return response

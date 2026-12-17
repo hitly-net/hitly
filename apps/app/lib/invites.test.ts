@@ -356,7 +356,15 @@ describe('post-join return URL (hitly#353)', () => {
   it('falls back to the inbox when next is unsafe', async () => {
     const address = email('phisher')
     const cookie = await existingUserCookie(address)
-    for (const unsafe of ['https://evil.example/x', '//evil.example', '/\\evil.example', '%2f%2fevil.example', 'javascript:alert(1)']) {
+    for (const unsafe of [
+      'https://evil.example/x',
+      '//evil.example',
+      '/\\evil.example',
+      '%2f%2fevil.example',
+      'javascript:alert(1)',
+      '/..//evil.example',
+      '/.%2f/evil',
+    ]) {
       // Each accept consumes its token, so every probe gets a fresh invite.
       const token = await invite(address)
       const response = await accept({ token, next: unsafe }, { cookie })

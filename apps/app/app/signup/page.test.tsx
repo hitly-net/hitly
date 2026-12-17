@@ -131,6 +131,18 @@ test('an unsafe next is dropped before reaching the sign-up form (#353)', async 
   assert.equal(authFormProps.at(-1)?.redirectTo, undefined)
 })
 
+test('a javascript: next is dropped before reaching the sign-up form (#367)', async () => {
+  state.signupEnabled = true
+  render(await SignupPage({ next: 'javascript:alert(1)' }))
+  assert.equal(authFormProps.at(-1)?.redirectTo, undefined)
+})
+
+test('a dot-segment next that normalises off-site is dropped (#367)', async () => {
+  state.signupEnabled = true
+  render(await SignupPage({ next: '/..//evil.example' }))
+  assert.equal(authFormProps.at(-1)?.redirectTo, undefined)
+})
+
 test('the log-in link carries the safe next (#353)', async () => {
   state.signupEnabled = true
   render(await SignupPage({ next: '/inbox?workspaceId=abc123' }))

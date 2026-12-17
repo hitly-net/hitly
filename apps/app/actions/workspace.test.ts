@@ -100,6 +100,13 @@ describe('switchWorkspace return URL (hitly#353)', () => {
     '%2f%2fevil.example',
     'javascript:alert(1)',
     '/inbox\r\nSet-Cookie: x=1',
+    // Normalised-path host escapes and login-loop forms (hitly#367 §6).
+    '/..//evil.example',
+    '/%2e%2e//evil.example',
+    '/a/..//evil',
+    '/.%2f/evil',
+    '/./login',
+    '/a/../login',
   ]) {
     it(`falls back to the default page for the unsafe nextPath ${JSON.stringify(unsafe)}`, async () => {
       redirects.length = 0

@@ -104,7 +104,7 @@ describe('auth catch-all 404 handling', () => {
   })
 })
 
-// --- callbackURL guard (hitly#353) -------------------------------------------
+// --- redirect-field guard (hitly#353 / hitly#367) ----------------------------
 
 function fakeHandler(url: string, init?: RequestInit) {
   return new Request(`http://localhost:3001/api/auth${url}`, init)
@@ -112,121 +112,337 @@ function fakeHandler(url: string, init?: RequestInit) {
 
 async function run(request: Request) {
   const { handleAuthRequest } = await loadRoute()
-  let reached = false
-  const response = await handleAuthRequest(request, async () => {
-    reached = true
+  let seen: Request | null = null
+  const response = await handleAuthRequest(request, async (req) => {
+    seen = req
     return NextResponse.json({ ok: true })
   })
-  return { response, reached }
+  return { response, seen }
 }
 
-describe('auth catch-all callbackURL guard (hitly#353)', () => {
-  const unsafe = [
-    'https://evil.example/landing',
-    '//evil.example',
-    '/\\evil.example',
-    '%2f%2fevil.example',
-    'javascript:alert(1)',
-  ]
+function requireSeen(seen: Request | null): Request {
+  if (!seen) throw new assert.AssertionError({ message: 'handler must receive the request' })
+  return seen
+}
 
-  for (const value of unsafe) {
-    it(`rejects an unsafe callbackURL on POST /sign-in/social (${JSON.stringify(value)})`, async () => {
-      const { response, reached } = await run(
-        fakeHandler('/sign-in/social', {
-          method: 'POST',
-          body: JSON.stringify({ provider: 'google', callbackURL: value }),
-          headers: { 'content-type': 'application/json' },
-        }),
-      )
-      assert.equal(response.status, 400)
-      assert.deepEqual(await response.json(), { error: 'INVALID_CALLBACK_URL' })
-      assert.equal(reached, false, 'better-auth must not run for an unsafe callbackURL')
-    })
+async function forwardedJson(seen: Request | null): Promise<Record<string, unknown>> {
+  return (await requireSeen(seen).clone().json()) as Record<string, unknown>
+}
 
-    it(`rejects an unsafe callbackURL on GET /callback/google (${JSON.stringify(value)})`, async () => {
-      const { response, reached } = await run(
-        fakeHandler(`/callback/google?callbackURL=${encodeURIComponent(value)}`),
-      )
-      assert.equal(response.status, 400)
-      assert.equal(reached, false)
+async function forwardedForm(seen: Request | null): Promise<URLSearchParams> {
+  return new URLSearchParams(await requireSeen(seen).clone().text())
+}
+
+function forwardedQuery(seen: Request | null): URLSearchParams {
+  return new URL(requireSeen(seen).url).searchParams
+}
+
+const UNSAFE_VALUES = [
+  'https://evil.example/x',
+  '//evil.example',
+  '/\\evil.example',
+  'javascript:alert(1)',
+  '/..//evil.example',
+]
+
+const SAFE_VALUE = '/inbox?workspaceId=abc123'
+
+/** Entry points from #360 plus the eight added in #367 §2 / §8. */
+const JSON_BODY_ENTRIES: Array<{ method: 'GET' | 'POST'; path: string; label: string }> = [
+  { method: 'POST', path: '/sign-in/social', label: 'POST /sign-in/social' },
+  { method: 'GET', path: '/callback/google', label: 'GET /callback/google' },
+  { method: 'POST', path: '/callback/google', label: 'POST /callback/google' },
+  { method: 'GET', path: '/magic-link/verify', label: 'GET /magic-link/verify' },
+  { method: 'POST', path: '/sign-in/email-otp', label: 'POST /sign-in/email-otp' },
+  { method: 'POST', path: '/email-otp/verify-email', label: 'POST /email-otp/verify-email' },
+  { method: 'GET', path: '/oauth2/callback/google', label: 'GET /oauth2/callback/google' },
+  { method: 'GET', path: '/verify-email', label: 'GET /verify-email' },
+  { method: 'GET', path: '/reset-password/tok', label: 'GET /reset-password/:token' },
+  { method: 'POST', path: '/request-password-reset', label: 'POST /request-password-reset' },
+  { method: 'POST', path: '/sign-up/email', label: 'POST /sign-up/email' },
+  { method: 'POST', path: '/sign-in/email', label: 'POST /sign-in/email' },
+  { method: 'POST', path: '/send-verification-email', label: 'POST /send-verification-email' },
+  { method: 'POST', path: '/change-email', label: 'POST /change-email' },
+  { method: 'POST', path: '/link-social', label: 'POST /link-social' },
+]
+
+describe('auth catch-all redirect guard (hitly#367)', () => {
+  for (const entry of JSON_BODY_ENTRIES) {
+    for (const value of UNSAFE_VALUES) {
+      it(`rewrites unsafe callbackURL to /inbox on ${entry.label} (${JSON.stringify(value)})`, async () => {
+        const init: RequestInit =
+          entry.method === 'POST'
+            ? {
+                method: 'POST',
+                body: JSON.stringify({ callbackURL: value, provider: 'google' }),
+                headers: { 'content-type': 'application/json' },
+              }
+            : { method: 'GET' }
+        const url =
+          entry.method === 'GET'
+            ? `${entry.path}?callbackURL=${encodeURIComponent(value)}`
+            : entry.path
+        const { response, seen } = await run(fakeHandler(url, init))
+        assert.notEqual(response.status, 400, 'unsafe values fall back to /inbox, not 400')
+        assert.equal(response.status, 200)
+        assert.ok(seen, 'handler must run')
+        if (entry.method === 'GET') {
+          assert.equal(forwardedQuery(seen).get('callbackURL'), '/inbox')
+        } else {
+          assert.equal((await forwardedJson(seen)).callbackURL, '/inbox')
+        }
+      })
+    }
+
+    it(`lets a safe callbackURL through on ${entry.label}`, async () => {
+      const init: RequestInit =
+        entry.method === 'POST'
+          ? {
+              method: 'POST',
+              body: JSON.stringify({ callbackURL: SAFE_VALUE, provider: 'google' }),
+              headers: { 'content-type': 'application/json' },
+            }
+          : { method: 'GET' }
+      const url =
+        entry.method === 'GET'
+          ? `${entry.path}?callbackURL=${encodeURIComponent(SAFE_VALUE)}`
+          : entry.path
+      const { response, seen } = await run(fakeHandler(url, init))
+      assert.equal(response.status, 200)
+      if (entry.method === 'GET') {
+        assert.equal(forwardedQuery(seen).get('callbackURL'), SAFE_VALUE)
+      } else {
+        assert.equal((await forwardedJson(seen)).callbackURL, SAFE_VALUE)
+      }
     })
   }
 
-  it('rejects an unsafe callbackURL on GET /magic-link/verify', async () => {
-    const { response, reached } = await run(
-      fakeHandler('/magic-link/verify?token=abc&callbackURL=' + encodeURIComponent('https://evil.example/x')),
-    )
-    assert.equal(response.status, 400)
-    assert.equal(reached, false)
-  })
+  // §3: errorCallbackURL and newUserCallbackURL
+  for (const field of ['errorCallbackURL', 'newUserCallbackURL'] as const) {
+    it(`rewrites an unsafe ${field} on POST /sign-in/social`, async () => {
+      const { response, seen } = await run(
+        fakeHandler('/sign-in/social', {
+          method: 'POST',
+          body: JSON.stringify({ provider: 'google', [field]: '//evil.example' }),
+          headers: { 'content-type': 'application/json' },
+        }),
+      )
+      assert.notEqual(response.status, 400)
+      assert.equal((await forwardedJson(seen))[field], '/inbox')
+    })
 
-  it('rejects an unsafe callbackURL on POST /sign-in/email-otp', async () => {
-    const { response, reached } = await run(
-      fakeHandler('/sign-in/email-otp', {
+    it(`lets a safe ${field} through on POST /sign-in/social`, async () => {
+      const { seen } = await run(
+        fakeHandler('/sign-in/social', {
+          method: 'POST',
+          body: JSON.stringify({ provider: 'google', [field]: SAFE_VALUE }),
+          headers: { 'content-type': 'application/json' },
+        }),
+      )
+      assert.equal((await forwardedJson(seen))[field], SAFE_VALUE)
+    })
+
+    it(`rewrites an unsafe ${field} on GET /callback/google`, async () => {
+      const { seen } = await run(
+        fakeHandler(`/callback/google?${field}=${encodeURIComponent('https://evil.example/x')}`),
+      )
+      assert.equal(forwardedQuery(seen).get(field), '/inbox')
+    })
+
+    it(`rewrites an unsafe ${field} on POST /link-social`, async () => {
+      const { seen } = await run(
+        fakeHandler('/link-social', {
+          method: 'POST',
+          body: JSON.stringify({ provider: 'google', [field]: '/..//evil.example' }),
+          headers: { 'content-type': 'application/json' },
+        }),
+      )
+      assert.equal((await forwardedJson(seen))[field], '/inbox')
+    })
+  }
+
+  // §2: redirectTo on password-reset request
+  it('rewrites an unsafe redirectTo on POST /request-password-reset', async () => {
+    const { response, seen } = await run(
+      fakeHandler('/request-password-reset', {
         method: 'POST',
-        body: JSON.stringify({ otp: '123456', callbackURL: 'javascript:alert(1)' }),
+        body: JSON.stringify({ email: 'a@b.c', redirectTo: 'https://evil.example/x' }),
         headers: { 'content-type': 'application/json' },
       }),
     )
-    assert.equal(response.status, 400)
-    assert.equal(reached, false)
+    assert.notEqual(response.status, 400)
+    assert.equal((await forwardedJson(seen)).redirectTo, '/inbox')
   })
 
-  it('lets a same-site callbackURL through on POST /sign-in/social', async () => {
-    const { response, reached } = await run(
+  it('lets a safe redirectTo through on POST /request-password-reset', async () => {
+    const { seen } = await run(
+      fakeHandler('/request-password-reset', {
+        method: 'POST',
+        body: JSON.stringify({ email: 'a@b.c', redirectTo: SAFE_VALUE }),
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    assert.equal((await forwardedJson(seen)).redirectTo, SAFE_VALUE)
+  })
+
+  // §4: query + body precedence — every occurrence is checked
+  it('rewrites an unsafe body callbackURL even when the query value is safe', async () => {
+    const { seen } = await run(
+      fakeHandler('/sign-in/social?callbackURL=' + encodeURIComponent(SAFE_VALUE), {
+        method: 'POST',
+        body: JSON.stringify({ provider: 'google', callbackURL: '//evil.example' }),
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    assert.equal(forwardedQuery(seen).get('callbackURL'), SAFE_VALUE)
+    assert.equal((await forwardedJson(seen)).callbackURL, '/inbox')
+  })
+
+  it('rewrites an unsafe query callbackURL even when the body value is safe', async () => {
+    const { seen } = await run(
+      fakeHandler('/sign-in/social?callbackURL=' + encodeURIComponent('//evil.example'), {
+        method: 'POST',
+        body: JSON.stringify({ provider: 'google', callbackURL: SAFE_VALUE }),
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    assert.equal(forwardedQuery(seen).get('callbackURL'), '/inbox')
+    assert.equal((await forwardedJson(seen)).callbackURL, SAFE_VALUE)
+  })
+
+  it('rewrites an unsafe query callbackURL when the body omits the field', async () => {
+    const { seen } = await run(
+      fakeHandler('/sign-in/social?callbackURL=' + encodeURIComponent('https://evil.example/x'), {
+        method: 'POST',
+        body: JSON.stringify({ provider: 'google' }),
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    assert.equal(forwardedQuery(seen).get('callbackURL'), '/inbox')
+    assert.equal((await forwardedJson(seen)).callbackURL, undefined)
+  })
+
+  // §5: form-urlencoded bodies and repeated keys
+  it('rewrites an unsafe form-urlencoded callbackURL', async () => {
+    const { response, seen } = await run(
       fakeHandler('/sign-in/social', {
         method: 'POST',
-        body: JSON.stringify({ provider: 'google', callbackURL: '/inbox?workspaceId=abc123' }),
+        body: 'provider=google&callbackURL=' + encodeURIComponent('//evil.example'),
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      }),
+    )
+    assert.notEqual(response.status, 400)
+    const form = await forwardedForm(seen)
+    assert.equal(form.get('callbackURL'), '/inbox')
+    assert.equal(form.get('provider'), 'google')
+  })
+
+  it('lets a safe form-urlencoded callbackURL through', async () => {
+    const { seen } = await run(
+      fakeHandler('/sign-in/social', {
+        method: 'POST',
+        body: 'provider=google&callbackURL=' + encodeURIComponent(SAFE_VALUE),
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      }),
+    )
+    assert.equal((await forwardedForm(seen)).get('callbackURL'), SAFE_VALUE)
+  })
+
+  it('rewrites a repeated query callbackURL when the unsafe value is last', async () => {
+    const { seen } = await run(
+      fakeHandler(
+        `/callback/google?callbackURL=${encodeURIComponent(SAFE_VALUE)}&callbackURL=${encodeURIComponent('//evil.example')}`,
+      ),
+    )
+    assert.deepEqual(forwardedQuery(seen).getAll('callbackURL'), [SAFE_VALUE, '/inbox'])
+  })
+
+  it('rewrites a repeated query callbackURL when the unsafe value is first', async () => {
+    const { seen } = await run(
+      fakeHandler(
+        `/callback/google?callbackURL=${encodeURIComponent('https://evil.example/x')}&callbackURL=${encodeURIComponent(SAFE_VALUE)}`,
+      ),
+    )
+    assert.deepEqual(forwardedQuery(seen).getAll('callbackURL'), ['/inbox', SAFE_VALUE])
+  })
+
+  it('rewrites a repeated form callbackURL when the unsafe value is last', async () => {
+    const { seen } = await run(
+      fakeHandler('/sign-in/social', {
+        method: 'POST',
+        body:
+          'callbackURL=' +
+          encodeURIComponent(SAFE_VALUE) +
+          '&callbackURL=' +
+          encodeURIComponent('//evil.example'),
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      }),
+    )
+    assert.deepEqual((await forwardedForm(seen)).getAll('callbackURL'), [SAFE_VALUE, '/inbox'])
+  })
+
+  it('treats a non-string JSON callbackURL as unsafe', async () => {
+    const { seen } = await run(
+      fakeHandler('/sign-in/social', {
+        method: 'POST',
+        body: JSON.stringify({ provider: 'google', callbackURL: ['//evil.example'] }),
         headers: { 'content-type': 'application/json' },
       }),
     )
-    assert.equal(reached, true)
-    assert.equal(response.status, 200)
+    assert.equal((await forwardedJson(seen)).callbackURL, '/inbox')
   })
 
-  it('lets a same-site callbackURL through on GET /callback/google', async () => {
-    const { response, reached } = await run(
-      fakeHandler('/callback/google?state=x&callbackURL=' + encodeURIComponent('/inbox?workspaceId=abc123')),
-    )
-    assert.equal(reached, true)
-    assert.equal(response.status, 200)
-  })
-
-  it('leaves sign-in endpoints without a callbackURL alone', async () => {
-    const { response, reached } = await run(
+  it('leaves endpoints without a callback field alone', async () => {
+    const { response, seen } = await run(
       fakeHandler('/sign-in/social', {
         method: 'POST',
         body: JSON.stringify({ provider: 'google' }),
         headers: { 'content-type': 'application/json' },
       }),
     )
-    assert.equal(reached, true)
     assert.equal(response.status, 200)
+    assert.equal((await forwardedJson(seen)).callbackURL, undefined)
   })
 
-  it('does not police endpoints outside the sign-in callback surface', async () => {
-    // sign-in/email never redirects on its own; the client decides where to
-    // go, so a stray callbackURL here is not a server-side redirect risk.
-    const { response, reached } = await run(
-      fakeHandler('/sign-in/email', {
+  it('does not police endpoints outside the redirect surface', async () => {
+    const { response, seen } = await run(
+      fakeHandler('/update-user', {
         method: 'POST',
-        body: JSON.stringify({ email: 'a@b.c', password: 'x', callbackURL: 'https://evil.example' }),
+        body: JSON.stringify({ name: 'x', callbackURL: 'https://evil.example' }),
         headers: { 'content-type': 'application/json' },
       }),
     )
-    assert.equal(reached, true)
     assert.equal(response.status, 200)
+    assert.equal((await forwardedJson(seen)).callbackURL, 'https://evil.example')
   })
 
   it('survives a body that is not a JSON object', async () => {
-    const { response, reached } = await run(
+    const { response, seen } = await run(
       fakeHandler('/sign-in/social', {
         method: 'POST',
         body: '"just a string"',
         headers: { 'content-type': 'application/json' },
       }),
     )
-    assert.equal(reached, true)
     assert.equal(response.status, 200)
+    assert.equal(await requireSeen(seen).clone().text(), '"just a string"')
+  })
+
+  it('keeps method, content-type and other body fields when rewriting', async () => {
+    const { seen } = await run(
+      fakeHandler('/sign-in/social', {
+        method: 'POST',
+        body: JSON.stringify({ provider: 'google', callbackURL: '//evil.example', scopes: ['email'] }),
+        headers: { 'content-type': 'application/json', 'x-custom': '1' },
+      }),
+    )
+    const forwarded = requireSeen(seen)
+    assert.equal(forwarded.method, 'POST')
+    assert.equal(forwarded.headers.get('content-type'), 'application/json')
+    assert.equal(forwarded.headers.get('x-custom'), '1')
+    const body = await forwardedJson(forwarded)
+    assert.equal(body.provider, 'google')
+    assert.deepEqual(body.scopes, ['email'])
+    assert.equal(body.callbackURL, '/inbox')
   })
 })
