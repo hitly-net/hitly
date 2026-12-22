@@ -21,6 +21,10 @@ test('mcp docs scope the no-callback_url case to the caller and note the opt-in'
     'the callback_url bullet must not claim no callback is made at all',
   )
   assert.match(mcpDoc, /opt a \*registered\* callback in/, 'the callback_url bullet must point at the registered-callback opt-in')
+  assert.ok(
+    !/no callback is sent at all/i.test(mcpDoc),
+    'the page must never claim no callback is sent at all: an operator can opt a registered callback in',
+  )
   assert.match(mcpDoc, /Receive decisions with no callback_url"?\*?\*?, off by default/, 'the opt-in label and default-off must be documented')
   assert.match(mcpDoc, /asks that do pass a `callback_url` are unaffected and never fan out/, 'exact-match non-fan-out must be documented')
 })

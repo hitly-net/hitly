@@ -173,7 +173,7 @@ The server exposes exactly five tools: `request_approval` (Request approval), `a
 | --- | --- | --- |
 | `context` | string (≤ 64 000 chars) | Markdown detail shown to the reviewer. |
 | `deadline` | string (date and time in ISO 8601 format, e.g. `2026-12-31T17:00:00Z`) | When the ask expires. An explicit `deadline` always wins; omitted, HITLy falls back to the matched rule's service-level agreement (SLA), then the project's default timeout, then 24 h. Max 30 days out. |
-| `callback_url` | string (**https** URL) | Optional URL where HITLy POSTs the outcome when the request is decided or answered. If omitted, **no callback is sent at all** - poll `get_decision` (see [Callbacks](#callbacks)). |
+| `callback_url` | string (**https** URL) | Optional URL where HITLy POSTs the outcome when the request is decided or answered. If omitted, **no callback is sent to you** - poll `get_decision` (an operator can still opt a registered callback in to receive such decisions; see [Callbacks](#callbacks)). |
 | `cb_auth_token` | string (16-512 chars) | Optional secret HITLy sends with the callback so the receiver can verify the call. Never echoed back to you. |
 
 ### request_approval

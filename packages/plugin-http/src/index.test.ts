@@ -1307,9 +1307,9 @@ describe('no-callback_url decision fan-out', () => {
     await httpPlugin.resume(
       tokenOrigin('run_fo_tok_answer'),
       { decision: 'respond', response: 'Saturday', answer: 'Saturday' },
-      registry([cbRow(PM_URL, PM_SECRET, true), cbRowMode(SW_URL, 'standard-webhooks', SW_SECRET, true)]),
+      registry([cbRow(PM_URL, PM_SECRET, true), cbRowMode(SW_URL, 'standard-webhooks', SW_SECRET, true), cbRowMode(HUB_URL, 'hub-signature-256', HUB_SECRET, true)]),
     )
-    assert.equal(hits.length, 2)
+    assert.equal(hits.length, 3)
     const byUrl = Object.fromEntries(hits.map((hit) => [hit.url, hit]))
     assert.equal(JSON.parse(byUrl[PM_URL]!.body).type, 'answered')
     assert.equal(byUrl[PM_URL]!.headers.get('authorization'), `Bearer ${PM_SECRET}`)
@@ -1323,6 +1323,11 @@ describe('no-callback_url decision fan-out', () => {
         signatureHeader: byUrl[SW_URL]!.headers.get(HEADER_WEBHOOK_SIGNATURE),
       }).ok,
       true,
+    )
+    assert.equal(byUrl[HUB_URL]!.headers.get('authorization'), null)
+    assert.deepEqual(
+      verifyHubSignature256({ secret: HUB_SECRET, rawBody: byUrl[HUB_URL]!.body, signatureHeader: byUrl[HUB_URL]!.headers.get(HEADER_HUB_SIGNATURE_256) }),
+      { ok: true },
     )
     assertNoTokenInAnyHeader(hits)
     mock.restoreAll()
