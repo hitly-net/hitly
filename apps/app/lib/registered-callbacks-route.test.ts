@@ -33,6 +33,7 @@ interface Row {
   secret: string
   createdAt: number
   updatedAt: number
+  receiveDecisionsWithoutCallbackUrl?: boolean
 }
 
 function fingerprint(secret: string): string {
@@ -49,6 +50,7 @@ function toPublic(row: Row): RegisteredCallbackPublic {
     fingerprint: fingerprint(row.secret),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+    receiveDecisionsWithoutCallbackUrl: row.receiveDecisionsWithoutCallbackUrl === true,
   }
 }
 
@@ -100,6 +102,7 @@ function harness(options: { canAdmin?: boolean; found?: boolean } = {}): Harness
           secret: input.secret,
           createdAt: now,
           updatedAt: now,
+          ...(input.receiveDecisionsWithoutCallbackUrl === true ? { receiveDecisionsWithoutCallbackUrl: true } : {}),
         }
         rows.push(row)
         return { ok: true, callback: toPublic(row) }
@@ -123,6 +126,13 @@ function harness(options: { canAdmin?: boolean; found?: boolean } = {}): Harness
         if (patch.url !== undefined) row.url = patch.url.trim()
         if (patch.authMode !== undefined) row.authMode = patch.authMode
         if (patch.secret !== undefined) row.secret = patch.secret
+        // the opt-in is an operator preference, so — unlike url or
+        // authMode — toggling it never requires a new secret.
+        if (patch.receiveDecisionsWithoutCallbackUrl === true) {
+          row.receiveDecisionsWithoutCallbackUrl = true
+        } else if (patch.receiveDecisionsWithoutCallbackUrl === false) {
+          delete row.receiveDecisionsWithoutCallbackUrl
+        }
         row.updatedAt += 1
         return { ok: true, callback: toPublic(row) }
       },
@@ -271,5 +281,80 @@ describe('registered callbacks REST route (issue #222)', () => {
     await handleCallbacksDelete(new URLSearchParams({ id: 'cb_1' }), 'prj_1', h.deps)
     const after = await handleCallbacksGet('prj_1', h.deps)
     assert.equal(((await jsonOf(after)) as { callbacks: unknown[] }).callbacks.length, 0)
+  })
+
+  // the per-callback opt-in travels through the REST surface as a
+  // plain boolean — settable on POST, toggleable on PATCH without a secret,
+  // and anything non-boolean is a 400 before the registry is touched.
+  it('POST accepts the opt-in; GET reports it; absent means false', async () => {
+    const h = harness()
+    const opted = await handleCallbacksPost(
+      { url: URL_OK, authMode: 'bearer', secret: SECRET, receiveDecisionsWithoutCallbackUrl: true },
+      'prj_1',
+      h.deps,
+    )
+    assert.equal(opted.status, 201)
+    const body = (await jsonOf(opted)) as { callback: Record<string, unknown> }
+    assert.equal(body.callback.receiveDecisionsWithoutCallbackUrl, true)
+
+    const plain = await handleCallbacksPost(
+      { url: 'https://plain.example.com/hook', authMode: 'bearer', secret: SECRET },
+      'prj_1',
+      h.deps,
+    )
+    const plainBody = (await jsonOf(plain)) as { callback: Record<string, unknown> }
+    assert.equal(plainBody.callback.receiveDecisionsWithoutCallbackUrl, false, 'absent means off')
+
+    const listed = (await jsonOf(await handleCallbacksGet('prj_1', h.deps))) as {
+      callbacks: Array<Record<string, unknown>>
+    }
+    assert.deepEqual(
+      listed.callbacks.map((row) => [row.url, row.receiveDecisionsWithoutCallbackUrl]),
+      [
+        [URL_OK, true],
+        ['https://plain.example.com/hook', false],
+      ],
+    )
+  })
+
+  it('POST rejects a non-boolean opt-in with 400 before touching the registry', async () => {
+    const h = harness()
+    for (const bad of ['yes', 'true', 'false', 1, null, {}, []]) {
+      const response = await handleCallbacksPost(
+        { url: URL_OK, authMode: 'bearer', secret: SECRET, receiveDecisionsWithoutCallbackUrl: bad },
+        'prj_1',
+        h.deps,
+      )
+      assert.equal(response.status, 400, `${JSON.stringify(bad)} is rejected`)
+      assert.match(String((await jsonOf(response)).error), /receiveDecisionsWithoutCallbackUrl must be a boolean/)
+    }
+    assert.equal(h.rows.length, 0)
+    assert.ok(!h.calls.includes('add'), 'no registry write happened')
+  })
+
+  it('PATCH toggles the opt-in with no secret, on and back off', async () => {
+    const h = harness()
+    const created = await handleCallbacksPost({ url: URL_OK, authMode: 'bearer', secret: SECRET }, 'prj_1', h.deps)
+    const id = String(((await jsonOf(created)) as { callback: { id: string } }).callback.id)
+
+    const on = await handleCallbacksPatch({ id, receiveDecisionsWithoutCallbackUrl: true }, 'prj_1', h.deps)
+    assert.equal(on.status, 200)
+    assert.equal(((await jsonOf(on)) as { callback: Record<string, unknown> }).callback.receiveDecisionsWithoutCallbackUrl, true)
+    assert.equal(h.rows[0].receiveDecisionsWithoutCallbackUrl, true)
+
+    const off = await handleCallbacksPatch({ id, receiveDecisionsWithoutCallbackUrl: false }, 'prj_1', h.deps)
+    assert.equal(off.status, 200)
+    assert.equal(h.rows[0].receiveDecisionsWithoutCallbackUrl, undefined, 'off stores as absent')
+    assert.equal(h.rows[0].secret, SECRET, 'toggling is not a credential change — no rotation happened')
+
+    const bad = await handleCallbacksPatch({ id, receiveDecisionsWithoutCallbackUrl: 'maybe' }, 'prj_1', h.deps)
+    assert.equal(bad.status, 400)
+    assert.equal(h.rows[0].receiveDecisionsWithoutCallbackUrl, undefined, 'the bad value changed nothing')
+
+    for (const text of ['true', 'false']) {
+      const coerced = await handleCallbacksPatch({ id, receiveDecisionsWithoutCallbackUrl: text }, 'prj_1', h.deps)
+      assert.equal(coerced.status, 400, `${text} is a string, not a boolean — no coercion`)
+      assert.equal(h.rows[0].receiveDecisionsWithoutCallbackUrl, undefined, 'the string changed nothing')
+    }
   })
 })

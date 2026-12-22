@@ -61,7 +61,9 @@ export interface McpConfig {
    * Public origin of this MCP server (e.g. the URL the reverse proxy serves).
    * Used only for the /mcp Origin allowlist (its origin is always allowed).
    * It is never used to synthesise a resumeUrl: requests without callback_url
-   * store no resumeUrl and HITLy attempts no callback at all.
+   * store no resumeUrl, so HITLy makes no callback to the requester and never
+   * falls back to this server's URL. Only an explicit operator opt-in on a
+   * registered callback can receive such decisions - never a callback to the bot.
    */
   publicUrl?: string
   /** Origin of publicUrl, when set; auto-allowed on /mcp. */

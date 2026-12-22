@@ -94,18 +94,27 @@ function configInput(): ProjectConfigInput {
   }
 }
 
-function add(input: { url?: string; authMode?: string; secret?: string } = {}) {
+function add(input: { url?: string; authMode?: string; secret?: string; receive?: boolean } = {}) {
   return withTenant(fixture.workspaceId, () =>
     addRegisteredCallback(fixture.projectId, {
       url: input.url ?? URL_OK,
       authMode: input.authMode ?? 'bearer',
       secret: input.secret ?? SECRET,
+      ...(input.receive === undefined ? {} : { receiveDecisionsWithoutCallbackUrl: input.receive }),
     }),
   )
 }
 
 function assertPublicShape(row: RegisteredCallbackPublic) {
-  assert.deepEqual(Object.keys(row).sort(), ['authMode', 'createdAt', 'fingerprint', 'id', 'updatedAt', 'url'])
+  assert.deepEqual(Object.keys(row).sort(), [
+    'authMode',
+    'createdAt',
+    'fingerprint',
+    'id',
+    'receiveDecisionsWithoutCallbackUrl',
+    'updatedAt',
+    'url',
+  ])
 }
 
 test('add stores the secret on the credential bag; every read surface is secret-free', async () => {
@@ -432,6 +441,135 @@ test('malformed registry rows are dropped, not thrown', async () => {
   assert.equal(parsed.length, 1)
   assert.equal(parsed[0]!.url, 'https://hooks.example.com/good')
   assert.equal(listRegisteredCallbacks(poisoned)[0]!.url, 'https://hooks.example.com/good')
+})
+
+// per-callback opt-in to receive decisions for asks created
+// without a callback_url. Fail-closed everywhere: only a stored literal true
+// means on; anything else (absent, null, strings, garbage rows) is off.
+test('the no-callback_url opt-in is fail-closed through storage', async () => {
+  await clearRegistry()
+
+  // Adds: on stores the flag, off/omitted store nothing.
+  const on = await add({ url: 'https://hooks.example.com/optin/on', receive: true })
+  assert.ok('ok' in on && on.ok)
+  assert.equal(on.callback.receiveDecisionsWithoutCallbackUrl, true)
+  const off = await add({ url: 'https://hooks.example.com/optin/off', receive: false })
+  assert.ok('ok' in off && off.ok)
+  assert.equal(off.callback.receiveDecisionsWithoutCallbackUrl, false)
+  const omitted = await add({ url: 'https://hooks.example.com/optin/omitted' })
+  assert.ok('ok' in omitted && omitted.ok)
+  assert.equal(omitted.callback.receiveDecisionsWithoutCallbackUrl, false)
+
+  const bag = (await storedCredentials())[REGISTERED_CALLBACKS_KEY] as Array<Record<string, unknown>>
+  assert.equal(bag.find((r) => r.url === 'https://hooks.example.com/optin/on')!.receiveDecisionsWithoutCallbackUrl, true)
+  assert.equal(
+    Object.prototype.hasOwnProperty.call(bag.find((r) => r.url === 'https://hooks.example.com/optin/off')!, 'receiveDecisionsWithoutCallbackUrl'),
+    false,
+    'off is stored as absent, not false',
+  )
+  assert.equal(
+    Object.prototype.hasOwnProperty.call(bag.find((r) => r.url === 'https://hooks.example.com/optin/omitted')!, 'receiveDecisionsWithoutCallbackUrl'),
+    false,
+  )
+
+  // Toggling is not a credential change: no secret, no rotation, other rows
+  // and the rest of this row untouched.
+  const before = parseStoredRegisteredCallbacks(await storedCredentials()).find((e) => e.id === off.callback.id)!
+  const toggledOn = await withTenant(fixture.workspaceId, () =>
+    updateRegisteredCallback(fixture.projectId, off.callback.id, { receiveDecisionsWithoutCallbackUrl: true }),
+  )
+  assert.ok('ok' in toggledOn && toggledOn.ok, `toggle on: ${'error' in toggledOn ? toggledOn.error : ''}`)
+  assert.equal((toggledOn as { callback: RegisteredCallbackPublic }).callback.receiveDecisionsWithoutCallbackUrl, true)
+  let after = parseStoredRegisteredCallbacks(await storedCredentials()).find((e) => e.id === off.callback.id)!
+  assert.equal(after.secret, before.secret, 'toggling does not rotate the secret')
+  assert.equal(after.url, before.url)
+  assert.equal(after.authMode, before.authMode)
+
+  const toggledOff = await withTenant(fixture.workspaceId, () =>
+    updateRegisteredCallback(fixture.projectId, off.callback.id, { receiveDecisionsWithoutCallbackUrl: false }),
+  )
+  assert.ok('ok' in toggledOff && toggledOff.ok)
+  after = parseStoredRegisteredCallbacks(await storedCredentials()).find((e) => e.id === off.callback.id)!
+  assert.equal(
+    Object.prototype.hasOwnProperty.call(after, 'receiveDecisionsWithoutCallbackUrl'),
+    false,
+    'toggling off stores absent again',
+  )
+
+  // A toggle-only patch never trips the S6 "URL/auth change needs a secret" rule.
+  const stillFine = await withTenant(fixture.workspaceId, () =>
+    updateRegisteredCallback(fixture.projectId, on.callback.id, { receiveDecisionsWithoutCallbackUrl: false }),
+  )
+  assert.ok('ok' in stillFine && stillFine.ok, 'no secret demanded for a preference-only patch')
+
+  // Legacy and junk values parse as off.
+  const legacy = {
+    [REGISTERED_CALLBACKS_KEY]: [
+      { id: 'cb_legacy', url: 'https://hooks.example.com/optin/legacy', authMode: 'bearer', secret: SECRET, createdAt: 1, updatedAt: 1 },
+      { id: 'cb_null', url: 'https://hooks.example.com/optin/null', authMode: 'bearer', secret: SECRET, createdAt: 1, updatedAt: 1, receiveDecisionsWithoutCallbackUrl: null },
+      { id: 'cb_str', url: 'https://hooks.example.com/optin/str', authMode: 'bearer', secret: SECRET, createdAt: 1, updatedAt: 1, receiveDecisionsWithoutCallbackUrl: 'true' },
+      { id: 'cb_on', url: 'https://hooks.example.com/optin/true', authMode: 'bearer', secret: SECRET, createdAt: 1, updatedAt: 1, receiveDecisionsWithoutCallbackUrl: true },
+    ],
+  }
+  const parsed = parseStoredRegisteredCallbacks(legacy)
+  assert.deepEqual(
+    parsed.map((e) => [e.id, e.receiveDecisionsWithoutCallbackUrl === true]),
+    [
+      ['cb_legacy', false],
+      ['cb_null', false],
+      ['cb_str', false],
+      ['cb_on', true],
+    ],
+  )
+  assert.deepEqual(
+    listRegisteredCallbacks(legacy).map((row) => [row.id, row.receiveDecisionsWithoutCallbackUrl]),
+    [
+      ['cb_legacy', false],
+      ['cb_null', false],
+      ['cb_str', false],
+      ['cb_on', true],
+    ],
+  )
+
+  // The toggle is auditable, and the audit event never carries the secret.
+  const audit = await fixture.db
+    .select({ message: projectEvents.message, payload: projectEvents.payload })
+    .from(projectEvents)
+    .where(eq(projectEvents.projectId, fixture.projectId))
+  const toggleEvents = audit.filter((row) => String(row.message).includes('Registered callback updated'))
+  assert.ok(toggleEvents.length >= 1, 'the toggle wrote an audit event')
+  for (const row of toggleEvents) {
+    assert.ok(!JSON.stringify(row).includes(SECRET), 'the audit event never carries the stored secret')
+  }
+})
+
+// Defense in depth behind the route and action guards: a runtime non-boolean
+// (a caller that skipped the REST/type checks) can never flip an entry on.
+test('a non-boolean opt-in never turns an entry on (runtime junk is rejected, not coerced)', async () => {
+  await clearRegistry()
+  const base = await add({ url: 'https://hooks.example.com/junk/target' })
+  assert.ok('ok' in base && base.ok)
+
+  for (const junk of ['true', 'yes', 1, 0, {}, [], null]) {
+    const result = await withTenant(fixture.workspaceId, () =>
+      updateRegisteredCallback(fixture.projectId, base.callback.id, {
+        receiveDecisionsWithoutCallbackUrl: junk as unknown as boolean,
+      }),
+    )
+    assert.ok('error' in result, `junk ${JSON.stringify(junk)} at update is rejected, not coerced`)
+  }
+  const bag = (await storedCredentials())[REGISTERED_CALLBACKS_KEY] as Array<Record<string, unknown>>
+  const row = bag.find((r) => r.url === 'https://hooks.example.com/junk/target')!
+  assert.equal(
+    Object.prototype.hasOwnProperty.call(row, 'receiveDecisionsWithoutCallbackUrl'),
+    false,
+    'no junk value ever stored the flag',
+  )
+
+  // The add path is equally fail-closed: a truthy non-boolean stores as off.
+  const junkAdd = await add({ url: 'https://hooks.example.com/junk/add', receive: 'true' as unknown as boolean })
+  assert.ok('ok' in junkAdd && junkAdd.ok)
+  assert.equal(junkAdd.callback.receiveDecisionsWithoutCallbackUrl, false)
 })
 
 test('archived projects are blocked with the same shape as the config form', async () => {

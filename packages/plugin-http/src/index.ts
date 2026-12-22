@@ -9,10 +9,11 @@ import {
   type HitlyPlugin,
   type OriginRef,
   type ResumeResponse,
+  originResumeError,
   parseAnswerSchema,
 } from '@hitly/core'
 import { deliverHttpCallback, resolveSigningKey } from './deliver.ts'
-import { matchRegisteredCallback } from './callback-auth.ts'
+import { matchRegisteredCallback, selectRegisteredCallbacksForDecisionFanout } from './callback-auth.ts'
 import {
   buildDecidedBody,
   buildLifecycleBody,
@@ -65,6 +66,7 @@ export {
   matchRegisteredCallback,
   normalizeCallbackUrl,
   parseRegisteredCallbacks,
+  selectRegisteredCallbacksForDecisionFanout,
   type RegisteredCallback,
   type RegisteredCallbackAuthHeaders,
   STANDARD_WEBHOOKS_MIN_KEY_BYTES,
@@ -164,9 +166,14 @@ export type HttpDecisionPayload = DecisionPayload & {
  * lifecycle). Default remains a single final-decision POST so n8n Wait
  * ($execution.resumeUrl) keeps working.
  *
- * Without a resumeUrl (created without callback_url) HITLy attempts NO
- * callback: ingest stores no resumeUrl and resume() is skipped entirely —
- * zero outbound calls, the decision stays decided/answered, never failed_resume.
+ * Without a resumeUrl (created without callback_url) HITLy makes NO callback
+ * to the requester: ingest stores no resumeUrl, and with nothing opted in
+ * resume() delivers nothing — zero outbound calls, the decision stays
+ * decided/answered, never failed_resume. The one exception is explicit
+ * operator opt-in: a registered callback with receiveDecisionsWithoutCallbackUrl
+ * receives the decision (fan-out, each entry signed with its own secret).
+ * HITLy never guesses a target and never falls back to the request host or
+ * the browser origin.
  *
  * Optional ingest fields (M0h):
  * - cb_auth_token / cbAuthToken: stored on resumeHandle (tenant-encrypted with origin),
@@ -187,8 +194,9 @@ export const httpPlugin: HitlyPlugin = {
   id: 'http',
   ingest(raw: unknown): ApprovalEnvelope & { origin: OriginRef } {
     const body = (raw ?? {}) as Record<string, unknown>
-    // Optional: created without callback_url => no resumeUrl is stored and
-    // resume() later skips delivery entirely (no callback is ever attempted).
+    // Optional: created without callback_url => no resumeUrl is stored, so the
+    // requester receives no callback. resume() may still fan the decision out
+    // to registered callbacks the operator explicitly opted in — nothing else.
     const resumeUrl = optionalString(body.resumeUrl)
     const executionId = optionalString(body.executionId)
     const runId = optionalString(body.runId) ?? executionId ?? ''
@@ -288,11 +296,22 @@ export const httpPlugin: HitlyPlugin = {
   ): Promise<ResumeResponse | void> {
     const handle = origin.resumeHandle
     const resumeUrl = String(handle.resumeUrl ?? '')
-    if (!resumeUrl) {
-      // Created without callback_url: no resumeUrl was stored, so HITLy
-      // attempts NO callback. Skip resume() entirely - no POST, no auth,
-      // no HMAC. Returning void means no resume error: the decision stays
-      // decided/answered, never failed_resume.
+    // a request created WITHOUT a callback_url stores no resumeUrl.
+    // Previously that meant no delivery at all. Now the decision fans out to
+    // every registered callback the operator explicitly opted in
+    // (receiveDecisionsWithoutCallbackUrl). An empty selection keeps the old
+    // behavior: zero outbound calls, never a fallback to the request host or
+    // the browser origin.
+    const fanout = resumeUrl ? [] : selectRegisteredCallbacksForDecisionFanout(credentials)
+    if (!resumeUrl && fanout.length === 0) {
+      // Created without callback_url and nothing opted in: HITLy attempts NO
+      // callback - no POST, no auth, no HMAC. Returning void means no resume
+      // error: the decision stays decided/answered, never failed_resume.
+      return undefined
+    }
+    if (!resumeUrl && payload.decision === 'ignore') {
+      // An ignored ask was never answered: there is no decision to deliver,
+      // so even opted-in registered callbacks receive nothing.
       return undefined
     }
     const approvalId = optionalString(handle.approvalId)
@@ -308,18 +327,50 @@ export const httpPlugin: HitlyPlugin = {
     })
     const rawBody = JSON.stringify(body)
     const signing = resolveSigningKey(credentials as Record<string, unknown> | undefined)
-    const registered = matchRegisteredCallback(credentials as Record<string, unknown> | undefined, resumeUrl)
-    const result = await deliverHttpCallback({
-      resumeUrl,
-      rawBody,
-      eventId,
-      cbAuthToken: readCbAuthToken(handle),
-      signingSecret: signing?.secret,
-      signingKeyId: signing?.keyId,
-      callbackAuth: registered ? { authMode: registered.authMode, secret: registered.secret } : undefined,
-    })
-    result.response.resumeData = redactSecrets(result.response.resumeData)
-    return result.response
+    if (resumeUrl) {
+      const registered = matchRegisteredCallback(credentials as Record<string, unknown> | undefined, resumeUrl)
+      const result = await deliverHttpCallback({
+        resumeUrl,
+        rawBody,
+        eventId,
+        cbAuthToken: readCbAuthToken(handle),
+        signingSecret: signing?.secret,
+        signingKeyId: signing?.keyId,
+        callbackAuth: registered ? { authMode: registered.authMode, secret: registered.secret } : undefined,
+      })
+      result.response.resumeData = redactSecrets(result.response.resumeData)
+      return result.response
+    }
+    // No callback_url: deliver the one decision to every opted-in registered
+    // callback, each authenticated solely by that entry's own mode and secret.
+    // cb_auth_token belongs to the requester's callback_url — there is no
+    // requester here, so the token never rides along. Attempt all
+    // independently so one unreachable receiver does not skip the others.
+    const settled = await Promise.all(
+      fanout.map((entry) =>
+        deliverHttpCallback({
+          resumeUrl: entry.url,
+          rawBody,
+          eventId,
+          signingSecret: signing?.secret,
+          signingKeyId: signing?.keyId,
+          callbackAuth: { authMode: entry.authMode, secret: entry.secret },
+        }).then(
+          (result) => ({ result } as const),
+          (error: unknown) => ({ error } as const),
+        ),
+      ),
+    )
+    // Fail-closed refusals (SSRF, redirects) propagate — like the callback_url
+    // path — but only after EVERY receiver has been attempted.
+    const rejected = settled.find((entry): entry is { error: unknown } => 'error' in entry)
+    if (rejected) throw rejected.error
+    const results = settled.map((entry) => (entry as { result: Awaited<ReturnType<typeof deliverHttpCallback>> }).result)
+    for (const result of results) result.response.resumeData = redactSecrets(result.response.resumeData)
+    // Surface any failed delivery (drives failed_resume) so operators learn a
+    // receiver rejected the decision; otherwise report the first success.
+    const failed = results.find((result) => originResumeError(result.response) !== null)
+    return (failed ?? results[0]).response
   },
   async healthcheck(_credentials: ConnectionCredentials): Promise<'ok' | 'error'> {
     return 'ok'
