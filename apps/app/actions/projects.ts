@@ -316,7 +316,7 @@ export async function addProjectCallback(
 }
 
 /**
- * Issue #158: toggle whether this registered callback receives decisions for
+ * toggle whether this registered callback receives decisions for
  * requests created WITHOUT a callback_url. Purely an operator preference on an
  * existing entry — unlike a URL/auth-mode change, it does not re-point the
  * delivery or switch schemes, so no secret rotation is required.
@@ -327,6 +327,11 @@ export async function setProjectCallbackReceiveDecisionsWithoutCallbackUrl(
   receiveDecisionsWithoutCallbackUrl: boolean,
 ): Promise<ProjectCallbackActionResult> {
   return projectCallbackMutation(projectId, async () => {
+    // Fail-closed at the boundary: only the real booleans are accepted, so a
+    // truthy string or number can never opt a callback in.
+    if (typeof receiveDecisionsWithoutCallbackUrl !== 'boolean') {
+      return { error: 'receiveDecisionsWithoutCallbackUrl must be a boolean' }
+    }
     const result = await updateRegisteredCallback(projectId, id, { receiveDecisionsWithoutCallbackUrl })
     if ('error' in result) return { error: result.error }
     return { ok: true, callback: result.callback }

@@ -76,7 +76,7 @@ export interface StoredRegisteredCallback {
   /** Unix seconds. */
   updatedAt: number
   /**
-   * Operator opt-in (issue #158): receive decisions for requests created
+   * Operator opt-in: receive decisions for requests created
    * WITHOUT a callback_url. Absent on legacy rows — treated as false.
    */
   receiveDecisionsWithoutCallbackUrl?: boolean
@@ -91,7 +91,7 @@ export interface RegisteredCallbackPublic {
   fingerprint: string
   createdAt: number
   updatedAt: number
-  /** Issue #158 opt-in. Always a boolean for API consumers; false by default. */
+  /** Operator opt-in. Always a boolean for API consumers; false by default. */
   receiveDecisionsWithoutCallbackUrl: boolean
 }
 
@@ -107,7 +107,7 @@ export type RegisteredCallbackPatch = {
   url?: string
   authMode?: string
   secret?: string
-  /** Issue #158 opt-in. Omitted = leave unchanged. */
+  /** Operator opt-in. Omitted = leave unchanged. */
   receiveDecisionsWithoutCallbackUrl?: boolean
 }
 
@@ -386,10 +386,13 @@ export async function updateRegisteredCallback(
     updatedAt: Math.floor(Date.now() / 1000),
   }
   // Omitted in the patch = leave the operator's existing choice untouched;
-  // an explicit false stores as absent (still off, and matches legacy rows).
+  // only the literal true turns the entry on, the literal false stores it as
+  // absent (still off, and matches legacy rows). Anything else is a caller
+  // bug (the REST and action layers guard first) and is refused, never coerced.
   if (patch.receiveDecisionsWithoutCallbackUrl !== undefined) {
-    if (patch.receiveDecisionsWithoutCallbackUrl) entry.receiveDecisionsWithoutCallbackUrl = true
-    else delete entry.receiveDecisionsWithoutCallbackUrl
+    if (patch.receiveDecisionsWithoutCallbackUrl === true) entry.receiveDecisionsWithoutCallbackUrl = true
+    else if (patch.receiveDecisionsWithoutCallbackUrl === false) delete entry.receiveDecisionsWithoutCallbackUrl
+    else return { error: 'receiveDecisionsWithoutCallbackUrl must be a boolean' }
   }
   const next = [...load.entries]
   next[index] = entry

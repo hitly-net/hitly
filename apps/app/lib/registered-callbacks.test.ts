@@ -443,32 +443,32 @@ test('malformed registry rows are dropped, not thrown', async () => {
   assert.equal(listRegisteredCallbacks(poisoned)[0]!.url, 'https://hooks.example.com/good')
 })
 
-// Issue #158: per-callback opt-in to receive decisions for asks created
+// per-callback opt-in to receive decisions for asks created
 // without a callback_url. Fail-closed everywhere: only a stored literal true
 // means on; anything else (absent, null, strings, garbage rows) is off.
-test('the no-callback_url opt-in is fail-closed through storage (issue #158)', async () => {
+test('the no-callback_url opt-in is fail-closed through storage', async () => {
   await clearRegistry()
 
   // Adds: on stores the flag, off/omitted store nothing.
-  const on = await add({ url: 'https://hooks.example.com/158/on', receive: true })
+  const on = await add({ url: 'https://hooks.example.com/optin/on', receive: true })
   assert.ok('ok' in on && on.ok)
   assert.equal(on.callback.receiveDecisionsWithoutCallbackUrl, true)
-  const off = await add({ url: 'https://hooks.example.com/158/off', receive: false })
+  const off = await add({ url: 'https://hooks.example.com/optin/off', receive: false })
   assert.ok('ok' in off && off.ok)
   assert.equal(off.callback.receiveDecisionsWithoutCallbackUrl, false)
-  const omitted = await add({ url: 'https://hooks.example.com/158/omitted' })
+  const omitted = await add({ url: 'https://hooks.example.com/optin/omitted' })
   assert.ok('ok' in omitted && omitted.ok)
   assert.equal(omitted.callback.receiveDecisionsWithoutCallbackUrl, false)
 
   const bag = (await storedCredentials())[REGISTERED_CALLBACKS_KEY] as Array<Record<string, unknown>>
-  assert.equal(bag.find((r) => r.url === 'https://hooks.example.com/158/on')!.receiveDecisionsWithoutCallbackUrl, true)
+  assert.equal(bag.find((r) => r.url === 'https://hooks.example.com/optin/on')!.receiveDecisionsWithoutCallbackUrl, true)
   assert.equal(
-    Object.prototype.hasOwnProperty.call(bag.find((r) => r.url === 'https://hooks.example.com/158/off')!, 'receiveDecisionsWithoutCallbackUrl'),
+    Object.prototype.hasOwnProperty.call(bag.find((r) => r.url === 'https://hooks.example.com/optin/off')!, 'receiveDecisionsWithoutCallbackUrl'),
     false,
     'off is stored as absent, not false',
   )
   assert.equal(
-    Object.prototype.hasOwnProperty.call(bag.find((r) => r.url === 'https://hooks.example.com/158/omitted')!, 'receiveDecisionsWithoutCallbackUrl'),
+    Object.prototype.hasOwnProperty.call(bag.find((r) => r.url === 'https://hooks.example.com/optin/omitted')!, 'receiveDecisionsWithoutCallbackUrl'),
     false,
   )
 
@@ -505,10 +505,10 @@ test('the no-callback_url opt-in is fail-closed through storage (issue #158)', a
   // Legacy and junk values parse as off.
   const legacy = {
     [REGISTERED_CALLBACKS_KEY]: [
-      { id: 'cb_legacy', url: 'https://hooks.example.com/158/legacy', authMode: 'bearer', secret: SECRET, createdAt: 1, updatedAt: 1 },
-      { id: 'cb_null', url: 'https://hooks.example.com/158/null', authMode: 'bearer', secret: SECRET, createdAt: 1, updatedAt: 1, receiveDecisionsWithoutCallbackUrl: null },
-      { id: 'cb_str', url: 'https://hooks.example.com/158/str', authMode: 'bearer', secret: SECRET, createdAt: 1, updatedAt: 1, receiveDecisionsWithoutCallbackUrl: 'true' },
-      { id: 'cb_on', url: 'https://hooks.example.com/158/true', authMode: 'bearer', secret: SECRET, createdAt: 1, updatedAt: 1, receiveDecisionsWithoutCallbackUrl: true },
+      { id: 'cb_legacy', url: 'https://hooks.example.com/optin/legacy', authMode: 'bearer', secret: SECRET, createdAt: 1, updatedAt: 1 },
+      { id: 'cb_null', url: 'https://hooks.example.com/optin/null', authMode: 'bearer', secret: SECRET, createdAt: 1, updatedAt: 1, receiveDecisionsWithoutCallbackUrl: null },
+      { id: 'cb_str', url: 'https://hooks.example.com/optin/str', authMode: 'bearer', secret: SECRET, createdAt: 1, updatedAt: 1, receiveDecisionsWithoutCallbackUrl: 'true' },
+      { id: 'cb_on', url: 'https://hooks.example.com/optin/true', authMode: 'bearer', secret: SECRET, createdAt: 1, updatedAt: 1, receiveDecisionsWithoutCallbackUrl: true },
     ],
   }
   const parsed = parseStoredRegisteredCallbacks(legacy)
@@ -530,6 +530,46 @@ test('the no-callback_url opt-in is fail-closed through storage (issue #158)', a
       ['cb_on', true],
     ],
   )
+
+  // The toggle is auditable, and the audit event never carries the secret.
+  const audit = await fixture.db
+    .select({ message: projectEvents.message, payload: projectEvents.payload })
+    .from(projectEvents)
+    .where(eq(projectEvents.projectId, fixture.projectId))
+  const toggleEvents = audit.filter((row) => String(row.message).includes('Registered callback updated'))
+  assert.ok(toggleEvents.length >= 1, 'the toggle wrote an audit event')
+  for (const row of toggleEvents) {
+    assert.ok(!JSON.stringify(row).includes(SECRET), 'the audit event never carries the stored secret')
+  }
+})
+
+// Defense in depth behind the route and action guards: a runtime non-boolean
+// (a caller that skipped the REST/type checks) can never flip an entry on.
+test('a non-boolean opt-in never turns an entry on (runtime junk is rejected, not coerced)', async () => {
+  await clearRegistry()
+  const base = await add({ url: 'https://hooks.example.com/junk/target' })
+  assert.ok('ok' in base && base.ok)
+
+  for (const junk of ['true', 'yes', 1, 0, {}, [], null]) {
+    const result = await withTenant(fixture.workspaceId, () =>
+      updateRegisteredCallback(fixture.projectId, base.callback.id, {
+        receiveDecisionsWithoutCallbackUrl: junk as unknown as boolean,
+      }),
+    )
+    assert.ok('error' in result, `junk ${JSON.stringify(junk)} at update is rejected, not coerced`)
+  }
+  const bag = (await storedCredentials())[REGISTERED_CALLBACKS_KEY] as Array<Record<string, unknown>>
+  const row = bag.find((r) => r.url === 'https://hooks.example.com/junk/target')!
+  assert.equal(
+    Object.prototype.hasOwnProperty.call(row, 'receiveDecisionsWithoutCallbackUrl'),
+    false,
+    'no junk value ever stored the flag',
+  )
+
+  // The add path is equally fail-closed: a truthy non-boolean stores as off.
+  const junkAdd = await add({ url: 'https://hooks.example.com/junk/add', receive: 'true' as unknown as boolean })
+  assert.ok('ok' in junkAdd && junkAdd.ok)
+  assert.equal(junkAdd.callback.receiveDecisionsWithoutCallbackUrl, false)
 })
 
 test('archived projects are blocked with the same shape as the config form', async () => {

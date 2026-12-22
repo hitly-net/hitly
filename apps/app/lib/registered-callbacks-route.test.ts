@@ -126,7 +126,7 @@ function harness(options: { canAdmin?: boolean; found?: boolean } = {}): Harness
         if (patch.url !== undefined) row.url = patch.url.trim()
         if (patch.authMode !== undefined) row.authMode = patch.authMode
         if (patch.secret !== undefined) row.secret = patch.secret
-        // Issue #158: the opt-in is an operator preference, so — unlike url or
+        // the opt-in is an operator preference, so — unlike url or
         // authMode — toggling it never requires a new secret.
         if (patch.receiveDecisionsWithoutCallbackUrl === true) {
           row.receiveDecisionsWithoutCallbackUrl = true
@@ -283,7 +283,7 @@ describe('registered callbacks REST route (issue #222)', () => {
     assert.equal(((await jsonOf(after)) as { callbacks: unknown[] }).callbacks.length, 0)
   })
 
-  // Issue #158: the per-callback opt-in travels through the REST surface as a
+  // the per-callback opt-in travels through the REST surface as a
   // plain boolean — settable on POST, toggleable on PATCH without a secret,
   // and anything non-boolean is a 400 before the registry is touched.
   it('POST accepts the opt-in; GET reports it; absent means false', async () => {
@@ -319,7 +319,7 @@ describe('registered callbacks REST route (issue #222)', () => {
 
   it('POST rejects a non-boolean opt-in with 400 before touching the registry', async () => {
     const h = harness()
-    for (const bad of ['yes', 1, null, {}, []]) {
+    for (const bad of ['yes', 'true', 'false', 1, null, {}, []]) {
       const response = await handleCallbacksPost(
         { url: URL_OK, authMode: 'bearer', secret: SECRET, receiveDecisionsWithoutCallbackUrl: bad },
         'prj_1',
@@ -350,5 +350,11 @@ describe('registered callbacks REST route (issue #222)', () => {
     const bad = await handleCallbacksPatch({ id, receiveDecisionsWithoutCallbackUrl: 'maybe' }, 'prj_1', h.deps)
     assert.equal(bad.status, 400)
     assert.equal(h.rows[0].receiveDecisionsWithoutCallbackUrl, undefined, 'the bad value changed nothing')
+
+    for (const text of ['true', 'false']) {
+      const coerced = await handleCallbacksPatch({ id, receiveDecisionsWithoutCallbackUrl: text }, 'prj_1', h.deps)
+      assert.equal(coerced.status, 400, `${text} is a string, not a boolean — no coercion`)
+      assert.equal(h.rows[0].receiveDecisionsWithoutCallbackUrl, undefined, 'the string changed nothing')
+    }
   })
 })

@@ -34,7 +34,7 @@ export interface RegisteredCallback {
   secret: string
   createdAt?: number
   /**
-   * Operator opt-in (issue #158): when a request arrives WITHOUT a
+   * Operator opt-in: when a request arrives WITHOUT a
    * `callback_url`, its decisions are delivered to every registered callback
    * that set this true, each signed with that entry's own secret. Off by
    * default — a stored row without the field is treated as `false`.
@@ -81,7 +81,7 @@ export function parseRegisteredCallbacks(credentials: Record<string, unknown> | 
       secret,
       ...(createdAt === undefined ? {} : { createdAt }),
       // Fail-closed: only a literal `true` opts in. Anything else — missing
-      // (legacy row), null, a string — keeps the entry off, so a pre-#158 row
+      // (legacy row), null, a string — keeps the entry off, so a pre-opt-in row
       // never starts receiving no-callback decisions on its own.
       ...(record.receiveDecisionsWithoutCallbackUrl === true
         ? { receiveDecisionsWithoutCallbackUrl: true }
@@ -93,7 +93,7 @@ export function parseRegisteredCallbacks(credentials: Record<string, unknown> | 
 
 /**
  * Registered callbacks opted in to receive decisions for requests that arrived
- * WITHOUT a `callback_url` (issue #158). Built on the tolerant registry parse,
+ * WITHOUT a `callback_url`. Built on the tolerant registry parse,
  * so a malformed row is dropped rather than thrown, and only entries whose
  * `receiveDecisionsWithoutCallbackUrl` is `true` are returned — an empty array
  * means the delivery path must make zero outbound calls, exactly as before.

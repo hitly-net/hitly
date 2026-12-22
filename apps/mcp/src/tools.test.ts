@@ -154,7 +154,7 @@ test('without callback_url: no resumeUrl is sent and HITLy attempts no callback'
     await h.close()
   }
   // Without HITLY_MCP_PUBLIC_URL the request is accepted too (it used to be
-  // refused): no callback_url simply means no callback.
+  // refused): no callback_url simply means no callback to the bot.
   const plain = await startHarness()
   try {
     const result = structured(await (await plain.client()).callTool({ name: 'request_approval', arguments: noCallback }))
@@ -1184,6 +1184,59 @@ test('tools/list advertises the read-only hints and the descriptions an agent br
     const reason = describeOf(propsOf('request_approval').reasonRequired, 'reasonRequired description')
     assert.match(reason, /reason/i)
     assert.match(reason, /Reject/, 'the Reject default must be advertised')
+  } finally {
+    await h.close()
+  }
+})
+
+test('no-callback_url wording is scoped to the caller and tells the bot to poll', async () => {
+  const h = await startHarness()
+  try {
+    const client = await h.client()
+    const { tools } = await client.listTools()
+    for (const name of ['request_approval', 'ask_user']) {
+      const text = String(tools.find((candidate) => candidate.name === name)?.description ?? '')
+      assert.ok(text.length > 0, `${name} must be advertised`)
+      assert.match(text, /no callback is made to you/i, `${name} must scope the no-callback_url case to the caller`)
+      assert.match(text, /poll get_decision/i, `${name} must tell the bot to poll when there is no callback_url`)
+      assert.doesNotMatch(
+        text,
+        /when callback_url is omitted, no callback is made\./,
+        `${name} must not claim no callback is made at all: an operator can opt a registered callback in`,
+      )
+    }
+    const callbackProp = JSON.stringify(
+      (tools.find((candidate) => candidate.name === 'request_approval')?.inputSchema ?? {}) as unknown,
+    )
+    assert.match(callbackProp, /opt a registered callback in/i, 'callback_url must mention the operator opt-in')
+
+    const initRes = await fetch(`${h.url}/mcp`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        authorization: `Bearer ${TEST_KEY}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } },
+      }),
+    })
+    assert.equal(initRes.status, 200)
+    const initBody = (await initRes.json()) as { result?: { instructions?: string } }
+    const instructions = initBody.result?.instructions ?? ''
+    assert.match(
+      instructions,
+      /When callback_url is omitted, no callback is made to you, so read the outcome with get_decision\./,
+      'server instructions must scope the no-callback case to the caller and point at get_decision',
+    )
+    assert.doesNotMatch(
+      instructions,
+      /When callback_url is omitted, no callback is made\./,
+      'server instructions must not claim no callback is made at all',
+    )
   } finally {
     await h.close()
   }

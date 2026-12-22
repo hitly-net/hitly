@@ -63,7 +63,7 @@ describe('ProjectCallbacks (issue #222)', () => {
       url: URL_OK,
       authMode: 'standard-webhooks',
       secret: SECRET,
-      // Issue #158: the add-form default is OFF.
+      // the add-form default is OFF.
       receiveDecisionsWithoutCallbackUrl: false,
     })
     const secretInput = screen.getByLabelText(/Shared secret/i) as HTMLInputElement
@@ -156,7 +156,7 @@ describe('ProjectCallbacks (issue #222)', () => {
     assert.ok(screen.getByText(/Project admins manage callbacks/i))
   })
 
-  // Issue #158: per-callback opt-in for decisions with no callback_url.
+  // per-callback opt-in for decisions with no callback_url.
   it('add form: opt-in off by default, true when ticked', async () => {
     const calls: Array<{ receiveDecisionsWithoutCallbackUrl?: boolean }> = []
     render(

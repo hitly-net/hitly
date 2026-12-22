@@ -83,7 +83,7 @@ export function ProjectCallbacks({
   const [url, setUrl] = useState('')
   const [authMode, setAuthMode] = useState<CallbackModeOption['value']>('bearer')
   const [secret, setSecret] = useState('')
-  // Issue #158: off by default, like the stored default.
+  // off by default, like the stored default.
   const [receiveDecisions, setReceiveDecisions] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [gateBlocked, setGateBlocked] = useState(false)
@@ -219,7 +219,7 @@ export function ProjectCallbacks({
                     <span className="font-mono text-xs">Secret saved ({callback.fingerprint}…)</span>
                   </td>
                   <td className="py-2 pr-4 whitespace-nowrap">
-                    {/* Issue #158 opt-in. Read-only viewers see the state, cannot change it. */}
+                    {/* Operator opt-in. Read-only viewers see the state, cannot change it. */}
                     <input
                       type="checkbox"
                       aria-label={`Receive decisions with no callback_url for ${callback.url}`}

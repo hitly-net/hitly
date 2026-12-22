@@ -45,14 +45,14 @@ export type CallbacksWriteInput = {
   url: string
   authMode: string
   secret: string
-  /** Issue #158 opt-in. Omitted = false (the default). */
+  /** Operator opt-in. Omitted = false (the default). */
   receiveDecisionsWithoutCallbackUrl?: boolean
 }
 export type CallbacksWritePatch = {
   url?: string
   authMode?: string
   secret?: string
-  /** Issue #158 opt-in. Omitted = unchanged. */
+  /** Operator opt-in. Omitted = unchanged. */
   receiveDecisionsWithoutCallbackUrl?: boolean
 }
 
@@ -99,7 +99,7 @@ export async function handleCallbacksGet(
   return NextResponse.json({ callbacks: await deps.listCallbacks(projectId) })
 }
 
-/** Strict boolean: only `true`/`false` (or their exact string forms) are accepted. */
+/** Strict boolean: only the literals `true`/`false` are accepted — no string coercion. */
 function readBooleanField(
   body: Record<string, unknown>,
   key: string,
@@ -107,8 +107,6 @@ function readBooleanField(
   const value = body[key]
   if (value === undefined) return {}
   if (typeof value === 'boolean') return { value }
-  if (value === 'true') return { value: true }
-  if (value === 'false') return { value: false }
   return { error: `${key} must be a boolean` }
 }
 
