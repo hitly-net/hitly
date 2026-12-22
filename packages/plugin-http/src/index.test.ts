@@ -21,6 +21,7 @@ import {
   pickActiveSigningKey,
   redactSecrets,
   resolveSigningKey,
+  selectRegisteredCallbacksForDecisionFanout,
   signBody,
   verifyHttpSignature,
   webhookKeyId,
@@ -1048,5 +1049,170 @@ describe('@hitly/plugin-http M0h', () => {
         'expired_key',
       )
     })
+  })
+})
+
+// Issue #158: a request created WITHOUT a callback_url stores no resumeUrl.
+// The decision then fans out to every registered callback the operator opted
+// in (receiveDecisionsWithoutCallbackUrl) — each signed with that entry's own
+// secret — and to no others. Requests WITH a callback_url are unchanged.
+describe('no-callback_url decision fan-out (issue #158)', () => {
+  const PM_URL = 'https://pm.example.com/hook-test'
+  const OPS_URL = 'https://ops.example.com/webhook'
+  const PM_SECRET = 'pm-hook-test-bearer-secret-0123456789abcdef'
+  const OPS_SECRET = 'ops-webhook-bearer-secret-0123456789abcdef'
+
+  type FetchHit = { url: string; headers: Headers; body: string }
+
+  function registry(rows: Array<Record<string, unknown>>): Record<string, unknown> {
+    return { plugin: 'http', registeredCallbacks: rows }
+  }
+
+  function cbRow(url: string, secret: string, receive?: unknown): Record<string, unknown> {
+    return {
+      id: `cb_${createHash('sha256').update(url).digest('hex').slice(0, 12)}`,
+      url,
+      authMode: 'bearer',
+      secret,
+      createdAt: 1_735_000_000,
+      ...(receive === undefined ? {} : { receiveDecisionsWithoutCallbackUrl: receive }),
+    }
+  }
+
+  /** An origin as ingest() builds it for an ask created without callback_url. */
+  function noCallbackOrigin(runId = 'run_fanout'): OriginRef {
+    const env = httpPlugin.ingest({ runId, actionName: 'pay' })
+    return { ...env.origin, resumeHandle: { ...env.origin.resumeHandle, approvalId: 'apr_fo' } }
+  }
+
+  function mockFetch(responder: (url: string) => Response): FetchHit[] {
+    const hits: FetchHit[] = []
+    mock.method(globalThis, 'fetch', async (input: any, init?: any) => {
+      const url = String(typeof input === 'string' ? input : input?.url ?? '')
+      hits.push({ url, headers: new Headers(init?.headers), body: String(init?.body ?? '') })
+      return responder(url)
+    })
+    return hits
+  }
+
+  const ok = () => new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } })
+  const urlsOf = (hits: FetchHit[]) => hits.map((hit) => hit.url).sort()
+
+  it('selector is fail-closed: only a literal true opts in', () => {
+    assert.deepEqual(
+      selectRegisteredCallbacksForDecisionFanout(
+        registry([cbRow(PM_URL, PM_SECRET, true), cbRow(OPS_URL, OPS_SECRET), cbRow('https://x.example.com/h', 'junk-secret-off', 'true')]),
+      ).map((entry) => entry.url),
+      [PM_URL],
+    )
+    assert.deepEqual(selectRegisteredCallbacksForDecisionFanout(undefined), [])
+    assert.deepEqual(selectRegisteredCallbacksForDecisionFanout({ plugin: 'http' }), [])
+    // A malformed row is dropped, not thrown, and never drags down its siblings.
+    assert.deepEqual(
+      selectRegisteredCallbacksForDecisionFanout(
+        registry([{ id: 'cb_bad', url: 'https://bad.example.com/h', authMode: 'nope', secret: OPS_SECRET, receiveDecisionsWithoutCallbackUrl: true }, cbRow(PM_URL, PM_SECRET, true)]),
+      ).map((entry) => entry.url),
+      [PM_URL],
+    )
+  })
+
+  it('toggle off: opted-out registry delivers nothing and the decision stays clean', async () => {
+    const hits = mockFetch(ok)
+    const result = await httpPlugin.resume(noCallbackOrigin(), { decision: 'accept' }, registry([cbRow(PM_URL, PM_SECRET), cbRow(OPS_URL, OPS_SECRET, false)]))
+    assert.equal(result, undefined, 'void = no resume error, never failed_resume')
+    assert.equal(hits.length, 0, 'no POST, no auth header, no HMAC — zero outbound')
+    mock.restoreAll()
+  })
+
+  it('empty registry and absent credentials keep the pre-#158 zero-call behavior', async () => {
+    const hits = mockFetch(ok)
+    assert.equal(await httpPlugin.resume(noCallbackOrigin('run_fo_empty'), { decision: 'accept' }, registry([])), undefined)
+    assert.equal(await httpPlugin.resume(noCallbackOrigin('run_fo_none'), { decision: 'accept' }), undefined)
+    assert.equal(hits.length, 0)
+    mock.restoreAll()
+  })
+
+  it('toggle on: the opted-in callback receives the decision with its own secret', async () => {
+    const hits = mockFetch(ok)
+    const result = await httpPlugin.resume(noCallbackOrigin('run_fo_on'), { decision: 'accept', reason: 'ok' }, registry([cbRow(PM_URL, PM_SECRET, true)]))
+    assert.equal(hits.length, 1)
+    assert.equal(hits[0]!.url, PM_URL)
+    assert.equal(hits[0]!.headers.get('authorization'), `Bearer ${PM_SECRET}`, 'authenticated with THIS entry secret')
+    const posted = JSON.parse(hits[0]!.body)
+    assert.equal(posted.decision, 'accept')
+    assert.equal(posted.type, 'decided')
+    assert.equal(posted.id, 'apr_fo')
+    assert.equal((result as { status: number }).status, 200)
+    assert.equal(containsSecretValue(result as Record<string, unknown>, PM_SECRET), false, 'the secret never echoes back')
+    mock.restoreAll()
+  })
+
+  it('mixed: only opted-in rows receive it; opted-out rows see zero traffic', async () => {
+    const hits = mockFetch(ok)
+    await httpPlugin.resume(
+      noCallbackOrigin('run_fo_mixed'),
+      { decision: 'accept' },
+      registry([cbRow(PM_URL, PM_SECRET, true), cbRow(OPS_URL, OPS_SECRET), cbRow('https://third.example.com/h', 'third-secret-value-0123456789abcdef')]),
+    )
+    assert.deepEqual(urlsOf(hits), [PM_URL], 'the PM callback-test routine alone was called')
+    mock.restoreAll()
+  })
+
+  it('all opted in: every entry is called, each with its own credential and one shared event id', async () => {
+    const hits = mockFetch(ok)
+    await httpPlugin.resume(
+      noCallbackOrigin('run_fo_both'),
+      { decision: 'accept' },
+      registry([cbRow(PM_URL, PM_SECRET, true), cbRow(OPS_URL, OPS_SECRET, true)]),
+    )
+    assert.deepEqual(urlsOf(hits), [OPS_URL, PM_URL])
+    const byUrl = Object.fromEntries(hits.map((hit) => [hit.url, hit]))
+    assert.equal(byUrl[PM_URL]!.headers.get('authorization'), `Bearer ${PM_SECRET}`)
+    assert.equal(byUrl[OPS_URL]!.headers.get('authorization'), `Bearer ${OPS_SECRET}`)
+    assert.equal(
+      JSON.parse(byUrl[PM_URL]!.body).event_id,
+      JSON.parse(byUrl[OPS_URL]!.body).event_id,
+      'one logical event delivered to both receivers',
+    )
+    mock.restoreAll()
+  })
+
+  it('one unreachable receiver does not skip the others, and the failure surfaces', async () => {
+    // 403 is terminal for the delivery policy (no retry), so counts stay exact.
+    const hits = mockFetch((url) => (url === OPS_URL ? new Response('nope', { status: 403 }) : ok()))
+    const result = (await httpPlugin.resume(
+      noCallbackOrigin('run_fo_partial'),
+      { decision: 'accept' },
+      registry([cbRow(PM_URL, PM_SECRET, true), cbRow(OPS_URL, OPS_SECRET, true)]),
+    )) as { status: number; error?: string }
+    assert.deepEqual(urlsOf(hits), [OPS_URL, PM_URL], 'both were attempted despite one rejection')
+    assert.equal(result.status, 403, 'a failed delivery surfaces so the approval can land in failed_resume')
+    mock.restoreAll()
+  })
+
+  it('a request WITH callback_url is unchanged: one POST, never a fan-out', async () => {
+    const hits = mockFetch(ok)
+    // PM is the request's own callback_url and is NOT registered; OPS is
+    // registered and opted in. OPS must see nothing.
+    const result = await httpPlugin.resume(
+      baseOrigin('https://request.example.com/callback'),
+      { decision: 'accept' },
+      registry([cbRow(OPS_URL, OPS_SECRET, true)]),
+    )
+    assert.deepEqual(urlsOf(hits), ['https://request.example.com/callback'])
+    assert.equal((result as { status: number }).status, 200)
+    mock.restoreAll()
+  })
+
+  it('the ask_user answer path fans out the same way (answered is its own logical event)', async () => {
+    const hits = mockFetch(ok)
+    await httpPlugin.resume(
+      noCallbackOrigin('run_fo_answered'),
+      { decision: 'respond', response: 'Saturday', answer: 'Saturday' },
+      registry([cbRow(PM_URL, PM_SECRET, true)]),
+    )
+    assert.equal(hits.length, 1)
+    assert.equal(JSON.parse(hits[0]!.body).type, 'answered')
+    mock.restoreAll()
   })
 })

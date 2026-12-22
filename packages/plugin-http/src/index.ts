@@ -9,10 +9,11 @@ import {
   type HitlyPlugin,
   type OriginRef,
   type ResumeResponse,
+  originResumeError,
   parseAnswerSchema,
 } from '@hitly/core'
 import { deliverHttpCallback, resolveSigningKey } from './deliver.ts'
-import { matchRegisteredCallback } from './callback-auth.ts'
+import { matchRegisteredCallback, selectRegisteredCallbacksForDecisionFanout } from './callback-auth.ts'
 import {
   buildDecidedBody,
   buildLifecycleBody,
@@ -65,6 +66,7 @@ export {
   matchRegisteredCallback,
   normalizeCallbackUrl,
   parseRegisteredCallbacks,
+  selectRegisteredCallbacksForDecisionFanout,
   type RegisteredCallback,
   type RegisteredCallbackAuthHeaders,
   STANDARD_WEBHOOKS_MIN_KEY_BYTES,
@@ -288,11 +290,17 @@ export const httpPlugin: HitlyPlugin = {
   ): Promise<ResumeResponse | void> {
     const handle = origin.resumeHandle
     const resumeUrl = String(handle.resumeUrl ?? '')
-    if (!resumeUrl) {
-      // Created without callback_url: no resumeUrl was stored, so HITLy
-      // attempts NO callback. Skip resume() entirely - no POST, no auth,
-      // no HMAC. Returning void means no resume error: the decision stays
-      // decided/answered, never failed_resume.
+    // Issue #158: a request created WITHOUT a callback_url stores no resumeUrl.
+    // Previously that meant no delivery at all. Now the decision fans out to
+    // every registered callback the operator explicitly opted in
+    // (receiveDecisionsWithoutCallbackUrl). An empty selection keeps the old
+    // behavior: zero outbound calls, never a fallback to the request host or
+    // the browser origin.
+    const fanout = resumeUrl ? [] : selectRegisteredCallbacksForDecisionFanout(credentials)
+    if (!resumeUrl && fanout.length === 0) {
+      // Created without callback_url and nothing opted in: HITLy attempts NO
+      // callback - no POST, no auth, no HMAC. Returning void means no resume
+      // error: the decision stays decided/answered, never failed_resume.
       return undefined
     }
     const approvalId = optionalString(handle.approvalId)
@@ -308,18 +316,42 @@ export const httpPlugin: HitlyPlugin = {
     })
     const rawBody = JSON.stringify(body)
     const signing = resolveSigningKey(credentials as Record<string, unknown> | undefined)
-    const registered = matchRegisteredCallback(credentials as Record<string, unknown> | undefined, resumeUrl)
-    const result = await deliverHttpCallback({
-      resumeUrl,
-      rawBody,
-      eventId,
-      cbAuthToken: readCbAuthToken(handle),
-      signingSecret: signing?.secret,
-      signingKeyId: signing?.keyId,
-      callbackAuth: registered ? { authMode: registered.authMode, secret: registered.secret } : undefined,
-    })
-    result.response.resumeData = redactSecrets(result.response.resumeData)
-    return result.response
+    const cbAuthToken = readCbAuthToken(handle)
+    if (resumeUrl) {
+      const registered = matchRegisteredCallback(credentials as Record<string, unknown> | undefined, resumeUrl)
+      const result = await deliverHttpCallback({
+        resumeUrl,
+        rawBody,
+        eventId,
+        cbAuthToken,
+        signingSecret: signing?.secret,
+        signingKeyId: signing?.keyId,
+        callbackAuth: registered ? { authMode: registered.authMode, secret: registered.secret } : undefined,
+      })
+      result.response.resumeData = redactSecrets(result.response.resumeData)
+      return result.response
+    }
+    // No callback_url: deliver the one decision to every opted-in registered
+    // callback, each signed with that entry's own secret. Attempt all
+    // independently so one unreachable receiver does not skip the others.
+    const results = await Promise.all(
+      fanout.map((entry) =>
+        deliverHttpCallback({
+          resumeUrl: entry.url,
+          rawBody,
+          eventId,
+          cbAuthToken,
+          signingSecret: signing?.secret,
+          signingKeyId: signing?.keyId,
+          callbackAuth: { authMode: entry.authMode, secret: entry.secret },
+        }),
+      ),
+    )
+    for (const result of results) result.response.resumeData = redactSecrets(result.response.resumeData)
+    // Surface any failed delivery (drives failed_resume) so operators learn a
+    // receiver rejected the decision; otherwise report the first success.
+    const failed = results.find((result) => originResumeError(result.response) !== null)
+    return (failed ?? results[0]).response
   },
   async healthcheck(_credentials: ConnectionCredentials): Promise<'ok' | 'error'> {
     return 'ok'

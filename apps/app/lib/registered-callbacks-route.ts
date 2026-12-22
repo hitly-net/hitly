@@ -41,8 +41,20 @@ export interface CallbacksProjectDenied {
 
 export type CallbacksProjectCheck = CallbacksProjectGuard | CallbacksProjectDenied
 
-export type CallbacksWriteInput = { url: string; authMode: string; secret: string }
-export type CallbacksWritePatch = { url?: string; authMode?: string; secret?: string }
+export type CallbacksWriteInput = {
+  url: string
+  authMode: string
+  secret: string
+  /** Issue #158 opt-in. Omitted = false (the default). */
+  receiveDecisionsWithoutCallbackUrl?: boolean
+}
+export type CallbacksWritePatch = {
+  url?: string
+  authMode?: string
+  secret?: string
+  /** Issue #158 opt-in. Omitted = unchanged. */
+  receiveDecisionsWithoutCallbackUrl?: boolean
+}
 
 export interface CallbacksRouteDeps {
   /** requireApiProject: resolves visibility (404) and the admin flag. */
@@ -87,6 +99,19 @@ export async function handleCallbacksGet(
   return NextResponse.json({ callbacks: await deps.listCallbacks(projectId) })
 }
 
+/** Strict boolean: only `true`/`false` (or their exact string forms) are accepted. */
+function readBooleanField(
+  body: Record<string, unknown>,
+  key: string,
+): { value?: boolean } | { error: string } {
+  const value = body[key]
+  if (value === undefined) return {}
+  if (typeof value === 'boolean') return { value }
+  if (value === 'true') return { value: true }
+  if (value === 'false') return { value: false }
+  return { error: `${key} must be a boolean` }
+}
+
 export async function handleCallbacksPost(
   body: Record<string, unknown>,
   projectId: string,
@@ -94,10 +119,13 @@ export async function handleCallbacksPost(
 ): Promise<NextResponse> {
   const guard = await guardProject(projectId, deps)
   if (guard instanceof NextResponse) return guard
+  const receive = readBooleanField(body, 'receiveDecisionsWithoutCallbackUrl')
+  if ('error' in receive) return NextResponse.json({ error: receive.error }, { status: 400 })
   const result = await deps.addCallback(projectId, {
     url: String(body.url ?? ''),
     authMode: String(body.authMode ?? ''),
     secret: String(body.secret ?? ''),
+    receiveDecisionsWithoutCallbackUrl: receive.value,
   })
   if (succeeded(result)) return NextResponse.json({ callback: result.callback }, { status: 201 })
   return writeFailure(result)
@@ -116,6 +144,9 @@ export async function handleCallbacksPatch(
   for (const key of ['url', 'authMode', 'secret'] as const) {
     if (body[key] !== undefined) patch[key] = String(body[key])
   }
+  const receive = readBooleanField(body, 'receiveDecisionsWithoutCallbackUrl')
+  if ('error' in receive) return NextResponse.json({ error: receive.error }, { status: 400 })
+  if (receive.value !== undefined) patch.receiveDecisionsWithoutCallbackUrl = receive.value
   if (Object.keys(patch).length === 0) {
     return NextResponse.json({ error: 'Nothing to change' }, { status: 400 })
   }

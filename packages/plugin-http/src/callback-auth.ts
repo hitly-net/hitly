@@ -33,6 +33,13 @@ export interface RegisteredCallback {
   /** Write-only: never returned by the API or rendered after save. */
   secret: string
   createdAt?: number
+  /**
+   * Operator opt-in (issue #158): when a request arrives WITHOUT a
+   * `callback_url`, its decisions are delivered to every registered callback
+   * that set this true, each signed with that entry's own secret. Off by
+   * default — a stored row without the field is treated as `false`.
+   */
+  receiveDecisionsWithoutCallbackUrl?: boolean
 }
 
 /** Standard Webhooks verification headers. */
@@ -73,9 +80,30 @@ export function parseRegisteredCallbacks(credentials: Record<string, unknown> | 
       authMode: record.authMode,
       secret,
       ...(createdAt === undefined ? {} : { createdAt }),
+      // Fail-closed: only a literal `true` opts in. Anything else — missing
+      // (legacy row), null, a string — keeps the entry off, so a pre-#158 row
+      // never starts receiving no-callback decisions on its own.
+      ...(record.receiveDecisionsWithoutCallbackUrl === true
+        ? { receiveDecisionsWithoutCallbackUrl: true }
+        : {}),
     })
   }
   return out
+}
+
+/**
+ * Registered callbacks opted in to receive decisions for requests that arrived
+ * WITHOUT a `callback_url` (issue #158). Built on the tolerant registry parse,
+ * so a malformed row is dropped rather than thrown, and only entries whose
+ * `receiveDecisionsWithoutCallbackUrl` is `true` are returned — an empty array
+ * means the delivery path must make zero outbound calls, exactly as before.
+ */
+export function selectRegisteredCallbacksForDecisionFanout(
+  credentials: Record<string, unknown> | undefined,
+): RegisteredCallback[] {
+  return parseRegisteredCallbacks(credentials).filter(
+    (entry) => entry.receiveDecisionsWithoutCallbackUrl === true,
+  )
 }
 
 /**

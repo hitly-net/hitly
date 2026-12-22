@@ -142,7 +142,7 @@ The rules that matter:
 - **Verify the delivery.** Alongside the scheme's own headers, HITL<sub><i>y</i></sub> sends `x-hitly-timestamp`, `x-hitly-signature`, `x-hitly-event-id` and `x-hitly-key-id` when webhook signing is on. Dedupe on `x-hitly-event-id` — retries reuse it. [HTTP → Registered callbacks](/integrations/http#registered-callbacks) and [MCP → What the POST looks like](/docs/mcp#what-the-post-looks-like) cover the full body and signature check.
 - **Delivery semantics.** Any `2xx` is acceptance. `5xx`, `429`, `408` and `425` are retried; other non-2xx fail immediately; redirects are not followed; private and loopback destinations are refused. A delivery that ultimately fails shows `callbackDelivery: "failed"` on `get_decision` — the human's decision still stands, so read it.
 
-**No `callback_url` means no callback at all**: no POST, no auth, no signature, and nothing shows as failed. A bot that skips the URL must poll.
+**No `callback_url` means no callback to you**: no POST, no auth, no signature. A bot that skips the URL must poll. (An operator can still opt a *registered* callback in to receive such decisions - see [HTTP → Registered callbacks](/integrations/http#registered-callbacks) - but that never wakes you.)
 
 ## Tell the bot how to behave
 

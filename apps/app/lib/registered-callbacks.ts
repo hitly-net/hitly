@@ -75,6 +75,11 @@ export interface StoredRegisteredCallback {
   createdAt: number
   /** Unix seconds. */
   updatedAt: number
+  /**
+   * Operator opt-in (issue #158): receive decisions for requests created
+   * WITHOUT a callback_url. Absent on legacy rows — treated as false.
+   */
+  receiveDecisionsWithoutCallbackUrl?: boolean
 }
 
 /** What every read surface (REST, server actions, UI) gets: no `secret` field. */
@@ -86,11 +91,25 @@ export interface RegisteredCallbackPublic {
   fingerprint: string
   createdAt: number
   updatedAt: number
+  /** Issue #158 opt-in. Always a boolean for API consumers; false by default. */
+  receiveDecisionsWithoutCallbackUrl: boolean
 }
 
-export type RegisteredCallbackInput = { url: string; authMode: string; secret: string }
+export type RegisteredCallbackInput = {
+  url: string
+  authMode: string
+  secret: string
+  /** Omitted/false = do not receive no-callback decisions (the default). */
+  receiveDecisionsWithoutCallbackUrl?: boolean
+}
 
-export type RegisteredCallbackPatch = { url?: string; authMode?: string; secret?: string }
+export type RegisteredCallbackPatch = {
+  url?: string
+  authMode?: string
+  secret?: string
+  /** Issue #158 opt-in. Omitted = leave unchanged. */
+  receiveDecisionsWithoutCallbackUrl?: boolean
+}
 
 export type RegisteredCallbackMutation =
   | { ok: true; callback: RegisteredCallbackPublic }
@@ -138,6 +157,7 @@ function toPublic(entry: StoredRegisteredCallback): RegisteredCallbackPublic {
     fingerprint: fingerprintSecret(entry.secret),
     createdAt: entry.createdAt,
     updatedAt: entry.updatedAt,
+    receiveDecisionsWithoutCallbackUrl: entry.receiveDecisionsWithoutCallbackUrl === true,
   }
 }
 
@@ -162,6 +182,10 @@ export function parseStoredRegisteredCallbacks(credentials: Record<string, unkno
       secret: record.secret,
       createdAt,
       updatedAt,
+      // Fail-closed: only a literal `true` opts in (legacy rows are off).
+      ...(record.receiveDecisionsWithoutCallbackUrl === true
+        ? { receiveDecisionsWithoutCallbackUrl: true }
+        : {}),
     })
   }
   return out
@@ -292,7 +316,17 @@ export async function addRegisteredCallback(
   }
 
   const now = Math.floor(Date.now() / 1000)
-  const entry: StoredRegisteredCallback = { id: newCallbackId(), url, authMode, secret, createdAt: now, updatedAt: now }
+  const entry: StoredRegisteredCallback = {
+    id: newCallbackId(),
+    url,
+    authMode,
+    secret,
+    createdAt: now,
+    updatedAt: now,
+    ...(input.receiveDecisionsWithoutCallbackUrl === true
+      ? { receiveDecisionsWithoutCallbackUrl: true }
+      : {}),
+  }
   await persist(load, [...load.entries, entry])
   await logProjectEvent({
     workspaceId: load.workspaceId,
@@ -350,6 +384,12 @@ export async function updateRegisteredCallback(
     authMode,
     secret,
     updatedAt: Math.floor(Date.now() / 1000),
+  }
+  // Omitted in the patch = leave the operator's existing choice untouched;
+  // an explicit false stores as absent (still off, and matches legacy rows).
+  if (patch.receiveDecisionsWithoutCallbackUrl !== undefined) {
+    if (patch.receiveDecisionsWithoutCallbackUrl) entry.receiveDecisionsWithoutCallbackUrl = true
+    else delete entry.receiveDecisionsWithoutCallbackUrl
   }
   const next = [...load.entries]
   next[index] = entry

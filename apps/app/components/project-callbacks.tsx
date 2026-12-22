@@ -5,6 +5,7 @@ import {
   addProjectCallback,
   removeProjectCallback,
   rotateProjectCallbackSecret,
+  setProjectCallbackReceiveDecisionsWithoutCallbackUrl,
 } from '@/actions/projects'
 import { VerifyEmailRequiredNotice } from '@/components/verify-email-required'
 import { isGateBlockedResult, type GateBlockedResult } from '@/lib/verified-gate'
@@ -57,9 +58,17 @@ export interface ProjectCallbacksProps {
   callbacks: RegisteredCallbackPublic[]
   readOnly?: boolean
   /** Injectable for tests; default to the real gated server actions. */
-  add?: (projectId: string, input: { url: string; authMode: string; secret: string }) => Promise<ActionResult>
+  add?: (
+    projectId: string,
+    input: { url: string; authMode: string; secret: string; receiveDecisionsWithoutCallbackUrl?: boolean },
+  ) => Promise<ActionResult>
   rotate?: (projectId: string, id: string, secret: string) => Promise<ActionResult>
   remove?: (projectId: string, id: string) => Promise<{ ok: true } | { error: string } | GateBlockedResult>
+  setReceive?: (
+    projectId: string,
+    id: string,
+    receiveDecisionsWithoutCallbackUrl: boolean,
+  ) => Promise<ActionResult>
 }
 
 export function ProjectCallbacks({
@@ -69,10 +78,13 @@ export function ProjectCallbacks({
   add = addProjectCallback,
   rotate = rotateProjectCallbackSecret,
   remove = removeProjectCallback,
+  setReceive = setProjectCallbackReceiveDecisionsWithoutCallbackUrl,
 }: ProjectCallbacksProps) {
   const [url, setUrl] = useState('')
   const [authMode, setAuthMode] = useState<CallbackModeOption['value']>('bearer')
   const [secret, setSecret] = useState('')
+  // Issue #158: off by default, like the stored default.
+  const [receiveDecisions, setReceiveDecisions] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [gateBlocked, setGateBlocked] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -86,7 +98,12 @@ export function ProjectCallbacks({
     setBusy(true)
     setError(null)
     try {
-      const result = await add(projectId, { url, authMode, secret })
+      const result = await add(projectId, {
+        url,
+        authMode,
+        secret,
+        receiveDecisionsWithoutCallbackUrl: receiveDecisions,
+      })
       if (isGateBlockedResult(result)) {
         setGateBlocked(true)
         return
@@ -100,6 +117,23 @@ export function ProjectCallbacks({
       // let the server-rendered list (revalidated) show the new fingerprint.
       setUrl('')
       setSecret('')
+      setReceiveDecisions(false)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function onToggleReceive(id: string, next: boolean) {
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await setReceive(projectId, id, next)
+      if (isGateBlockedResult(result)) {
+        setGateBlocked(true)
+        return
+      }
+      setGateBlocked(false)
+      if ('error' in result) setError(result.error)
     } finally {
       setBusy(false)
     }
@@ -152,7 +186,10 @@ export function ProjectCallbacks({
         one. The secret cannot be read back after saving; the fingerprint below is a
         non-reversing check value only. HITLy always verifies the receiver with
         <code className="mx-1 rounded bg-zinc-100 px-1 font-mono text-xs dark:bg-zinc-800">get_decision</code>
-        regardless, so a callback is a hint, not a source of truth.
+        regardless, so a callback is a hint, not a source of truth. Opting a callback in below also receives
+        decisions for asks created without
+        <code className="mx-1 rounded bg-zinc-100 px-1 font-mono text-xs dark:bg-zinc-800">callback_url</code>
+        — an explicit choice per callback, off by default, never a guessed fallback.
       </p>
 
       {callbacks.length === 0 ? (
@@ -164,6 +201,9 @@ export function ProjectCallbacks({
               <th className="py-2 pr-4 font-medium">URL</th>
               <th className="py-2 pr-4 font-medium">Auth</th>
               <th className="py-2 pr-4 font-medium">Secret</th>
+              <th className="py-2 pr-4 font-medium" title="Receive decisions for requests created without a callback_url">
+                No&nbsp;callback_url
+              </th>
               <th className="py-2 font-medium">Added</th>
               {!readOnly ? <th className="py-2 text-right font-medium">Actions</th> : null}
             </tr>
@@ -177,6 +217,17 @@ export function ProjectCallbacks({
                   <td className="py-2 pr-4 whitespace-nowrap">{mode?.label ?? callback.authMode}</td>
                   <td className="py-2 pr-4 whitespace-nowrap">
                     <span className="font-mono text-xs">Secret saved ({callback.fingerprint}…)</span>
+                  </td>
+                  <td className="py-2 pr-4 whitespace-nowrap">
+                    {/* Issue #158 opt-in. Read-only viewers see the state, cannot change it. */}
+                    <input
+                      type="checkbox"
+                      aria-label={`Receive decisions with no callback_url for ${callback.url}`}
+                      checked={callback.receiveDecisionsWithoutCallbackUrl === true}
+                      disabled={busy || readOnly}
+                      onChange={(event) => void onToggleReceive(callback.id, event.target.checked)}
+                      className="h-4 w-4 rounded border-zinc-300 dark:border-zinc-700"
+                    />
                   </td>
                   <td className="py-2 whitespace-nowrap text-zinc-500">
                     {new Date(callback.createdAt * 1000).toLocaleDateString()}
@@ -297,6 +348,25 @@ export function ProjectCallbacks({
             <p className="mt-1 text-xs text-zinc-500">
               At least 16 characters. For Standard Webhooks, paste the whsec_… value your receiver shows. Stored
               with the project credentials (encrypted at rest on HITLy Cloud) and never displayed again.
+            </p>
+          </div>
+          <div>
+            <label className="block text-sm font-medium" htmlFor="callback-receive">
+              <input
+                id="callback-receive"
+                type="checkbox"
+                checked={receiveDecisions}
+                onChange={(event) => setReceiveDecisions(event.target.checked)}
+                className="mr-2 h-4 w-4 rounded border-zinc-300 dark:border-zinc-700"
+              />
+              Receive decisions with no callback_url
+            </label>
+            <p className="mt-1 text-xs text-zinc-500">
+              Off by default. When on, this callback also receives decisions for asks created without a
+              <code className="mx-1 rounded bg-zinc-100 px-1 font-mono text-xs dark:bg-zinc-800">callback_url</code>,
+              delivered with this entry&apos;s own secret. Requests that do specify a
+              <code className="mx-1 rounded bg-zinc-100 px-1 font-mono text-xs dark:bg-zinc-800">callback_url</code>
+              are unaffected and never fan out to other registered callbacks.
             </p>
           </div>
           {error ? <p className="text-sm text-red-700 dark:text-red-400">{error}</p> : null}
