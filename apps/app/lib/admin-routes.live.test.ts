@@ -88,6 +88,48 @@ describe('admin API wrappers', () => {
   })
 })
 
+describe('staff user-ops API wrappers', () => {
+  // Suspend, unsuspend and delete-by-id are hosted-only too: in this edition
+  // the slots answer 404 like an unknown path, and the wrappers still refuse
+  // a cross-origin or non-JSON mutation before any session work happens.
+  const userOpsPaths = {
+    suspend: '/api/v1/admin/users/user_1/suspend',
+    unsuspend: '/api/v1/admin/users/user_1/unsuspend',
+    delete: '/api/v1/admin/users/user_1/delete',
+  }
+
+  async function userOpsCalls() {
+    const { POST: suspend } = await import('../app/api/v1/admin/users/[userId]/suspend/route')
+    const { POST: unsuspend } = await import('../app/api/v1/admin/users/[userId]/unsuspend/route')
+    const { POST: remove } = await import('../app/api/v1/admin/users/[userId]/delete/route')
+    const params = { params: Promise.resolve({ userId: 'user_1' }) }
+    return [
+      ['user suspend', userOpsPaths.suspend, (request: NextRequest) => suspend(request, params)] as const,
+      ['user unsuspend', userOpsPaths.unsuspend, (request: NextRequest) => unsuspend(request, params)] as const,
+      ['user delete', userOpsPaths.delete, (request: NextRequest) => remove(request, params)] as const,
+    ]
+  }
+
+  it('rejects cross-origin mutating requests before any session work', async () => {
+    for (const [name, path, call] of await userOpsCalls()) {
+      const foreign = await call(requestTo(path, 'POST', { origin: 'https://evil.example' }))
+      assert.equal(foreign.status, 403, `${name} cross-origin must be 403`)
+      const missing = await call(requestTo(path, 'POST', { origin: null }))
+      assert.equal(missing.status, 403, `${name} without an Origin must fail closed`)
+      const malformed = await call(requestTo(path, 'POST', { origin: 'not-a-url' }))
+      assert.equal(malformed.status, 403, `${name} with a malformed Origin must be 403`)
+    }
+  })
+
+  it('requires a JSON body, and answers 404 in this edition', async () => {
+    for (const [name, path, call] of await userOpsCalls()) {
+      const formEncoded = await call(requestTo(path, 'POST', { contentType: 'text/plain' }))
+      assert.equal(formEncoded.status, 415, `${name} non-JSON must be 415`)
+      await notFound(await call(requestTo(path, 'POST')), `${name} (this edition)`)
+    }
+  })
+})
+
 describe('admin page wrappers', () => {
   it('renders the same not-found as an unknown path', async () => {
     for (const [title, module] of [
