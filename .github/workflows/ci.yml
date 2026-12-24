@@ -54,6 +54,12 @@ jobs:
           HITLY_MFA_ENCRYPTION_KEY: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
           NEXT_PUBLIC_WEB_URL: http://localhost:3000
           WEB_URL: http://localhost:3000
+          # The legal docs fail closed when their applies-from date is unset
+          # (see apps/web/lib/legal.ts). CI is not a publishing surface, so a
+          # fixed placeholder date is fine here; publishing environments must
+          # set the real notice-day+30 values (see deploy/README.md).
+          LEGAL_TERMS_APPLIES_FROM: CI placeholder date
+          LEGAL_AUP_APPLIES_FROM: CI placeholder date
       - run: yarn typecheck
       - run: yarn test
         env:

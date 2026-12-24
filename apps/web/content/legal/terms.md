@@ -7,6 +7,8 @@ effective: "[EFFECTIVE DATE]"
 
 # HITLy™ Cloud Terms of Service
 
+**Changes in this version.** If you had an account before the effective date of this version, clause 1.4, the two new points at the end of clause 4.2 and the new wording of section 12 apply to you from [APPLIES-FROM DATE]. Until then, those clauses continue to apply to you as they were worded in version r9.10. If you create an account on or after the effective date of this version, all of these Terms apply to you from sign-up.
+
 These Terms are a contract between **Metaspan Ltd**, trading as HITLy™ (company number 13641200, registered in England and Wales, registered office 3 Saxon Way West, Corby NN18 9EZ) ("Metaspan", "we", "us"), and the business, organisation or individual that uses HITLy Cloud ("Customer", "you").
 
 By creating an account, or by clicking to accept, you agree to these Terms. If you accept on behalf of a business or organisation, you confirm that you have authority to bind it. If you are a consumer, section 14 also applies. These Terms include:
@@ -21,6 +23,8 @@ By creating an account, or by clicking to accept, you agree to these Terms. If y
 1.2 **Minimum age.** You must be at least 13 to create an account or use the Service. HITLy is not directed at children under 13, and we delete any account that we learn belongs to a child under that age.
 
 1.3 **Account Owner and paid plans.** The person who creates an account and accepts these Terms for it is the "Account Owner". Anyone aged 13 or over may be the Account Owner of a free plan. The Account Owner of any paid plan, and anyone who enters into a paid subscription for the Service, must be at least 18 years old. If the Account Owner acts for a business or organisation, they must be authorised to bind it.
+
+1.4 **If the Customer is a business or organisation.** This clause 1.4 applies only where the Customer is a business or organisation. You, including your Account Owner and admins, are responsible for knowing the legal effect, where you and the person are, of giving approvals, decisions or tasks to anyone who is below the age of legal capacity. In many places that age is 18. A decision or approval made by such a person may not be binding, may be voidable or open to challenge, or may be treated differently under local law. In some cases it may still bind your organisation. You are responsible for your own internal authority rules (who may approve what, and within what limits), for any parental or guardian authorisation that the law requires, for employment and safeguarding rules that apply to young people, and for making sure that content shown to users under 18 is appropriate for them.
 
 1.5 **If you use HITLy as an individual.** If you use HITLy on your own, and not as part of a business or organisation, you are responsible for your own approvals and decisions. If you are under 18, an adult account owner is needed for any paid plan (see 1.3). If you are a consumer, section 14 also applies.
 
@@ -59,7 +63,9 @@ By creating an account, or by clicking to accept, you agree to these Terms. If y
 4.2 You remain responsible for:
 - your AI agents and how they behave;
 - the decisions your users make;
-- the actions your systems take after a decision.
+- the actions your systems take after a decision;
+- if you are a business or organisation, who you give approvals and tasks to, including their age, capacity and authority;
+- any claim that a decision made through your account is invalid, not binding or unauthorised, including because the person who made it was below the age of legal capacity or lacked authority (see section 12; section 12 does not apply to consumers).
 
 4.3 We do not guarantee that an agent will honour a decision, a pause or an expiry. Design your integrations to fail safely. HITLy can support your own human-oversight duties, for example under the EU AI Act, but using it does not make you compliant with any law on its own.
 
@@ -152,10 +158,13 @@ Each party will keep the other's non-public information confidential, and will u
 
 ## 12. Indemnity
 
-You will defend and indemnify us against third-party claims arising from:
+If you are not a consumer, you will defend and indemnify us against third-party claims arising from:
 - your Customer Data;
 - your breach of the Acceptable Use Policy;
-- the actions your AI agents or systems take.
+- the actions your AI agents or systems take;
+- a claim that a decision made through your account is invalid, not binding or unauthorised, including because the person who made it was below the age of legal capacity or lacked authority.
+
+This section 12 does not apply to consumers. Section 14.6 applies to consumers.
 
 ## 13. General
 
@@ -187,7 +196,7 @@ You will defend and indemnify us against third-party claims arising from:
 
 14.5 **How to cancel, and refunds.** To cancel, email support@hitly.net with "Cancel" in the subject line, use the cancellation option in the app if one is available, or use the model cancellation form in Part B of Schedule 3 to the Consumer Contracts Regulations 2013. You can use any clear statement. We will refund you within 14 days of the day we are told you are cancelling, using the same payment method you used to pay, unless you agree otherwise. We will not charge a fee for the refund.
 
-14.6 **Your statutory rights, and limits on our liability.** Nothing in these Terms affects your statutory rights as a consumer under the Consumer Rights Act 2015. We must provide the Service with reasonable care and skill, and information we give you about the Service that you rely on is binding on us, as that Act provides. We cannot exclude or limit these rights. Nothing in these Terms limits our liability for death or personal injury caused by negligence, for fraud or fraudulent misrepresentation, or for anything else that cannot lawfully be limited. The liability caps in section 11, the "as is" statement in section 10.2 and the indemnity in section 12 apply to consumers only to the extent the law allows. Terms in these Terms must be fair and transparent. If a term is unfair under the Consumer Rights Act 2015, it does not bind you.
+14.6 **Your statutory rights, and limits on our liability.** Nothing in these Terms affects your statutory rights as a consumer under the Consumer Rights Act 2015. We must provide the Service with reasonable care and skill, and information we give you about the Service that you rely on is binding on us, as that Act provides. We cannot exclude or limit these rights. Nothing in these Terms limits our liability for death or personal injury caused by negligence, for fraud or fraudulent misrepresentation, or for anything else that cannot lawfully be limited. The liability caps in section 11 and the "as is" statement in section 10.2 apply to consumers only to the extent the law allows. The indemnity in section 12 does not apply to consumers. Terms in these Terms must be fair and transparent. If a term is unfair under the Consumer Rights Act 2015, it does not bind you.
 
 14.7 **Courts.** If you are a consumer, you may bring proceedings against us in the courts of the part of the United Kingdom where you live, and we may bring proceedings against you only in those courts.
 

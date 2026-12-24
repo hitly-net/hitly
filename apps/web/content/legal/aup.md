@@ -7,6 +7,8 @@ effective: "[EFFECTIVE DATE]"
 
 # HITLy™ Acceptable Use Policy
 
+**Changes in this version.** If you had an account before the effective date of this version, the new last line under "Your responsibilities" (about who gets approval rights) applies to you from [APPLIES-FROM DATE]. Until then, it does not apply to you. If you create an account on or after the effective date of this version, it applies to you from sign-up.
+
 This policy forms part of the HITLy Cloud Terms of Service (https://hitly.net/terms). It applies to everyone who uses HITLy Cloud, the API, the MCP server or the apps, including AI agents that act for a Customer.
 
 ## You must not use HITLy to:
@@ -28,6 +30,7 @@ This policy forms part of the HITLy Cloud Terms of Service (https://hitly.net/te
 - You remain responsible for your AI agents and for the actions they take after a human decision.
 - Keep your credentials, passkeys and API keys secure, and revoke any that are exposed.
 - Make sure that everyone whose personal data you put into HITLy has been told about it, as the law requires.
+- Decide carefully who gets approval rights. If you give access to anyone under 18, you are responsible for knowing the legal effect of their approvals and for any parental authorisation the law requires.
 
 ## Enforcement
 
