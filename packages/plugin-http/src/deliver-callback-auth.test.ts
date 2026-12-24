@@ -420,12 +420,12 @@ describe('registered callback delivery (issue #222)', () => {
     }
 
     const countingTransport = (): { transport: typeof globalFetchTransport; connects: number } => {
-      const state = { connects: 0 }
       const transport = (async () => {
-        state.connects++
+        ;(transport as unknown as { connects: number }).connects++
         return { status: 200, statusText: 'OK', headers: new Headers(), body: new Uint8Array(0) }
-      }) as typeof globalFetchTransport
-      return Object.assign(transport, state) as typeof transport & typeof state
+      }) as typeof globalFetchTransport & { connects: number }
+      transport.connects = 0
+      return transport
     }
 
     it('refuses a registered bearer callback to the metadata address before any connect', () => {
@@ -479,6 +479,73 @@ describe('registered callback delivery (issue #222)', () => {
         assert.equal(seen.length, 1, 'the redirect target is never contacted')
         assert.equal(seen[0]!.url, REGISTERED_URL)
         assert.equal(seen[0]!.authorization, `Bearer ${BEARER_SECRET}`, 'the registered credential did reach its own URL')
+      })
+    })
+
+    // The no-callback_url fan-out shares this delivery primitive, so the same
+    // refusals must hold when the decision goes to opted-in registrations.
+    const fanoutRegistry = (...secrets: string[]): Record<string, unknown> => ({
+      plugin: 'http',
+      registeredCallbacks: secrets.map((secret, i) => ({
+        id: `cbf_${i}`,
+        url: i === 0 ? 'https://instance-metadata.example/hook' : `https://healthy-${i}.example/hook`,
+        authMode: 'bearer',
+        secret,
+        createdAt: 1_735_000_000,
+        receiveDecisionsWithoutCallbackUrl: true,
+      })),
+    })
+
+    it('refuses a fan-out delivery to the metadata address before any connect, without skipping healthy receivers', () => {
+      const transport = countingTransport()
+      setDestinationCheckTestHooks({
+        resolve: async (host: string) =>
+          host === 'instance-metadata.example' ? [{ address: '169.254.169.254' }] : [{ address: '203.0.113.10' }],
+        transport,
+      })
+      return prod(async () => {
+        await assert.rejects(
+          () =>
+            httpPlugin.resume(
+              origin(''),
+              { decision: 'accept' },
+              fanoutRegistry('fanout-metadata-secret-0123456789abcdef', 'fanout-healthy-secret-0123456789abcdef'),
+            ),
+          (error: unknown) => error instanceof DestinationCheckError && error.code === 'refused',
+          'a fan-out entry that resolves to a link-local address must be refused',
+        )
+        assert.equal(transport.connects, 1, 'zero connects to the refused address; the healthy receiver was still delivered to')
+      })
+    })
+
+    it('does not follow a 302 from a fan-out receiver, so the secret never reaches the redirect target', () => {
+      const seen: Array<{ url: string; authorization: string | undefined }> = []
+      setDestinationCheckTestHooks({
+        resolve: async () => [{ address: '203.0.113.10' }],
+        transport: async (request) => {
+          seen.push({ url: request.url.href, authorization: request.headers['authorization'] })
+          return {
+            status: 302,
+            statusText: 'Found',
+            headers: new Headers({ location: 'http://169.254.169.254/latest/meta-data/' }),
+            body: new Uint8Array(0),
+          }
+        },
+      })
+      return prod(async () => {
+        await assert.rejects(
+          () =>
+            httpPlugin.resume(
+              origin(''),
+              { decision: 'accept' },
+              fanoutRegistry('fanout-secret-0123456789abcdef'),
+            ),
+          (error: unknown) => error instanceof DestinationCheckError && error.code === 'redirect',
+          'redirects are refused outright, never followed',
+        )
+        assert.equal(seen.length, 1, 'the redirect target is never contacted')
+        assert.equal(seen[0]!.url, 'https://instance-metadata.example/hook')
+        assert.equal(seen[0]!.authorization, 'Bearer fanout-secret-0123456789abcdef', 'the registered credential did reach its own URL')
       })
     })
 

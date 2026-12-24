@@ -173,7 +173,7 @@ The server exposes exactly five tools: `request_approval` (Request approval), `a
 | --- | --- | --- |
 | `context` | string (≤ 64 000 chars) | Markdown detail shown to the reviewer. |
 | `deadline` | string (date and time in ISO 8601 format, e.g. `2026-12-31T17:00:00Z`) | When the ask expires. An explicit `deadline` always wins; omitted, HITLy falls back to the matched rule's service-level agreement (SLA), then the project's default timeout, then 24 h. Max 30 days out. |
-| `callback_url` | string (**https** URL) | Optional URL where HITLy POSTs the outcome when the request is decided or answered. If omitted, **no callback is sent at all** - poll `get_decision` (see [Callbacks](#callbacks)). |
+| `callback_url` | string (**https** URL) | Optional URL where HITLy POSTs the outcome when the request is decided or answered. If omitted, **no callback is sent to you** - poll `get_decision` (an operator can still opt a registered callback in to receive such decisions; see [Callbacks](#callbacks)). |
 | `cb_auth_token` | string (16-512 chars) | Optional secret HITLy sends with the callback so the receiver can verify the call. Never echoed back to you. |
 
 ### request_approval
@@ -267,7 +267,7 @@ Fields:
 - The typed `answer` is an **object `{ kind, value }`**. `kind` is the stored answer type - one of `text`, `single`, `multi`, `number` (the aliases you may have sent in `answerSchema.type` are normalised on input, so `single_choice` comes back as `single`). `value` is the reviewer's reply for that type: a string for `text` and `single`, an array of strings for `multi`, a finite number for `number`. HITLy stores and returns it unmodified - use it verbatim.
 - The top-level `value` carries the decision value for approve/reject/respond (`"approve"`, `"reject"`, or the reply text). A decided response carries **either** `answer` (an `ask_user` reply) **or** the decision fields (`value` etc.) - never both.
 - `reason`, `decidedBy` (`{ kind, id, display? }`), `decidedAt`, `argsHash` and `activity` are present when the host has them.
-- `callbackDelivery` reports callback delivery: `"none"` for requests created without `callback_url` (no callback was attempted), `"failed"` when the callback could not be delivered. A successful delivery adds nothing.
+- `callbackDelivery` reports callback delivery: `"none"` for requests created without `callback_url` (no callback was configured for the request itself - an operator can still opt a registered callback in to receive its decisions, see [Callbacks](#callbacks)), `"failed"` when the callback could not be delivered. A successful delivery adds nothing.
 
 ### editedArgs
 
@@ -319,10 +319,10 @@ Over REST the host's exact bodies are `{ "error": "project paused", "code": "pro
 
 `request_approval` and `ask_user` accept two optional fields:
 
-- `callback_url` - an **https** URL that HITLy POSTs to when the request is **decided** (or answered). If you do **not** pass it, HITLy sends **no callback at all** and you poll `get_decision` instead.
+- `callback_url` - an **https** URL that HITLy POSTs to when the request is **decided** (or answered). If you do **not** pass it, HITLy sends **no callback to you** and you poll `get_decision` instead (an operator can still opt a *registered* callback in to receive such decisions - see [Callbacks](#callbacks)).
 - `cb_auth_token` - a secret of **16-512 characters**. HITLy sends it back on every callback as `authorization: Bearer <your-callback-token>`, so you can verify the delivery is yours and only your endpoint accepts it. It is never echoed back to you. (If the tool reports your host does not support `cb_auth_token` yet, omit it and use `get_decision`.)
 
-**Registered callbacks (no per-request secret needed).** If the URL is registered under **Project settings → Callbacks** for the project, an operator stores the URL and its shared secret once and picks an auth mode - **Bearer token**, **Standard Webhooks** (`webhook-id`, `webhook-timestamp`, `webhook-signature: v1,<base64 HMAC>`), or **GitHub X-Hub-Signature-256** (`sha256=<hex HMAC of the body>`). When `callback_url` matches a registered URL exactly, HITLy authenticates the delivery from that registration and the request needs no `cb_auth_token`. The match is exact (scheme, host, port, path and query all significant) and per project; an unregistered URL behaves exactly as before and still needs `cb_auth_token` to be authenticated. The stored secret is never returned by the API or shown in the UI after saving. See [HTTP → Registered callbacks](/integrations/http) for the receiver-side verification of each scheme.
+**Registered callbacks (no per-request secret needed).** If the URL is registered under **Project settings → Callbacks** for the project, an operator stores the URL and its shared secret once and picks an auth mode - **Bearer token**, **Standard Webhooks** (`webhook-id`, `webhook-timestamp`, `webhook-signature: v1,<base64 HMAC>`), or **GitHub X-Hub-Signature-256** (`sha256=<hex HMAC of the body>`). When `callback_url` matches a registered URL exactly, HITLy authenticates the delivery from that registration and the request needs no `cb_auth_token`. The match is exact (scheme, host, port, path and query all significant) and per project; an unregistered URL behaves exactly as before and still needs `cb_auth_token` to be authenticated. The stored secret is never returned by the API or shown in the UI after saving. A registration can also opt in - **"Receive decisions with no callback_url"**, off by default - to receive the decisions of asks created *without* a `callback_url`, delivered and signed with that entry's own secret; asks that do pass a `callback_url` are unaffected and never fan out to other registrations. See [HTTP → Registered callbacks](/integrations/http) for the receiver-side verification of each scheme.
 
 **The callback is only a hint.** A callback tells you an outcome *may* exist. Always confirm with `get_decision` before acting - it is the source of truth, and callback delivery can fail (the read then reports `callbackDelivery: "failed"`).
 

@@ -26,6 +26,7 @@ function row(overrides: Partial<RegisteredCallbackPublic> = {}): RegisteredCallb
     fingerprint: 'deadbeef',
     createdAt: 1_735_000_000,
     updatedAt: 1_735_000_000,
+    receiveDecisionsWithoutCallbackUrl: false,
     ...overrides,
   }
 }
@@ -38,7 +39,12 @@ function filledForm(secret = SECRET) {
 
 describe('ProjectCallbacks (issue #222)', () => {
   it('submits the entered url, mode and secret exactly once, then holds nothing', async () => {
-    const calls: Array<{ url: string; authMode: string; secret: string }> = []
+    const calls: Array<{
+      url: string
+      authMode: string
+      secret: string
+      receiveDecisionsWithoutCallbackUrl?: boolean
+    }> = []
     render(
       <ProjectCallbacks
         projectId="prj_1"
@@ -53,7 +59,13 @@ describe('ProjectCallbacks (issue #222)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Add callback/i }))
 
     await waitFor(() => assert.equal(calls.length, 1, 'posted once'))
-    assert.deepEqual(calls[0], { url: URL_OK, authMode: 'standard-webhooks', secret: SECRET })
+    assert.deepEqual(calls[0], {
+      url: URL_OK,
+      authMode: 'standard-webhooks',
+      secret: SECRET,
+      // the add-form default is OFF.
+      receiveDecisionsWithoutCallbackUrl: false,
+    })
     const secretInput = screen.getByLabelText(/Shared secret/i) as HTMLInputElement
     const urlInput = screen.getByLabelText(/Callback URL/i) as HTMLInputElement
     await waitFor(() => assert.equal(secretInput.value, '', 'the secret field is wiped after saving'))
@@ -142,5 +154,85 @@ describe('ProjectCallbacks (issue #222)', () => {
     assert.equal(screen.queryByRole('button', { name: /Rotate secret/i }), null)
     assert.equal(screen.queryByRole('button', { name: /Remove/i }), null)
     assert.ok(screen.getByText(/Project admins manage callbacks/i))
+  })
+
+  // per-callback opt-in for decisions with no callback_url.
+  it('add form: opt-in off by default, true when ticked', async () => {
+    const calls: Array<{ receiveDecisionsWithoutCallbackUrl?: boolean }> = []
+    render(
+      <ProjectCallbacks
+        projectId="prj_1"
+        callbacks={[]}
+        add={async (_projectId, input) => {
+          calls.push(input)
+          return { ok: true, callback: row() }
+        }}
+      />,
+    )
+    filledForm()
+    assert.equal(
+      (screen.getByLabelText(/Receive decisions with no callback_url/i) as HTMLInputElement).checked,
+      false,
+      'the add-form opt-in is off by default',
+    )
+    fireEvent.click(screen.getByLabelText(/Receive decisions with no callback_url/i))
+    fireEvent.click(screen.getByRole('button', { name: /Add callback/i }))
+    await waitFor(() => assert.equal(calls.length, 1))
+    assert.equal(calls[0].receiveDecisionsWithoutCallbackUrl, true)
+    // The form resets for the next entry.
+    await waitFor(() =>
+      assert.equal(
+        (screen.getByLabelText(/Receive decisions with no callback_url/i) as HTMLInputElement).checked,
+        false,
+      ),
+    )
+  })
+
+  it('row toggle: flips the opt-in for exactly that row id', async () => {
+    const toggled: Array<{ id: string; next: boolean }> = []
+    render(
+      <ProjectCallbacks
+        projectId="prj_1"
+        callbacks={[row({ id: 'cb_first' }), row({ id: 'cb_second', url: 'https://other.example.com/hook' })]}
+        setReceive={async (_projectId, id, receiveDecisionsWithoutCallbackUrl) => {
+          toggled.push({ id, next: receiveDecisionsWithoutCallbackUrl })
+          return { ok: true, callback: row({ id, receiveDecisionsWithoutCallbackUrl }) }
+        }}
+      />,
+    )
+    // Row checkboxes are named `… for <url>`; the add-form opt-in has no url in
+    // its accessible name, so `/ for /i` scopes these queries to the registry.
+    const boxes = screen.getAllByRole('checkbox', { name: /Receive decisions with no callback_url for/i })
+    assert.equal(boxes.length, 2)
+    assert.equal((boxes[1] as HTMLInputElement).checked, false, 'renders the stored off state')
+    fireEvent.click(boxes[1])
+    await waitFor(() => assert.deepEqual(toggled, [{ id: 'cb_second', next: true }]))
+  })
+
+  it('row toggle: renders the stored on state and can switch it back off', async () => {
+    const toggled: Array<{ id: string; next: boolean }> = []
+    render(
+      <ProjectCallbacks
+        projectId="prj_1"
+        callbacks={[row({ id: 'cb_on', receiveDecisionsWithoutCallbackUrl: true })]}
+        setReceive={async (_projectId, id, receiveDecisionsWithoutCallbackUrl) => {
+          toggled.push({ id, next: receiveDecisionsWithoutCallbackUrl })
+          return { ok: true, callback: row({ id, receiveDecisionsWithoutCallbackUrl }) }
+        }}
+      />,
+    )
+    const box = screen.getByRole('checkbox', {
+      name: new RegExp(`Receive decisions with no callback_url for ${URL_OK}`, 'i'),
+    }) as HTMLInputElement
+    assert.equal(box.checked, true, 'renders the stored on state')
+    fireEvent.click(box)
+    await waitFor(() => assert.deepEqual(toggled, [{ id: 'cb_on', next: false }]))
+  })
+
+  it('row toggle: disabled for read-only viewers', () => {
+    render(<ProjectCallbacks projectId="prj_1" callbacks={[row({ receiveDecisionsWithoutCallbackUrl: true })]} readOnly />)
+    const box = screen.getByRole('checkbox', { name: /Receive decisions with no callback_url for/i }) as HTMLInputElement
+    assert.equal(box.checked, true, 'the state is still visible')
+    assert.equal(box.disabled, true, 'but not editable without admin')
   })
 })
