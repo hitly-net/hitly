@@ -25,7 +25,7 @@ import type { UserOpsDeps, UserOpsOutcome } from './user-suspension'
 import type { OpsDeleteDeps, OpsDeleteResult } from './account-deletion-core'
 import type { AccountDeletionPlan } from './account-deletion-plan'
 import { createUserOpsOverrides } from './admin-user-ops'
-import type { UserOpsAuditEntry } from '@hitly/cloud/admin/routes'
+import type { UserOpsAuditEntry, UserOpsSuspendInput } from '@hitly/cloud/admin/routes'
 
 if (!db || !auth) throw new Error('DATABASE_URL and BETTER_AUTH_SECRET required for tests')
 const database = db
@@ -93,7 +93,9 @@ describe('createUserOpsOverrides without an audit writer', () => {
       notifyApiKeyReview: async () => {},
     })
 
-    const input = { actorUserId: ACTOR, reasonCode: 'child_safety' } as const
+    // Deliberate omit: audit is required on UserOpsSuspendInput (cloud#129 /
+    // MUST 2), so cast only here to exercise the binding's runtime refusal.
+    const input = { actorUserId: ACTOR, reasonCode: 'child_safety' } as unknown as UserOpsSuspendInput
     assert.deepEqual(await overrides.suspendUser!('u_1', input), { ok: false, error: 'failed' })
     assert.deepEqual(await overrides.unsuspendUser!('u_1', input), { ok: false, error: 'failed' })
     assert.deepEqual(await overrides.deleteUserById!('u_1', input), { ok: false, error: 'failed' })
