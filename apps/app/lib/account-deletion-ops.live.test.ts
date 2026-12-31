@@ -139,6 +139,20 @@ describe('deleteUserByIdForOps refusals', () => {
     assert.ok(await userRow(target.id), 'the failed calls must not delete anything')
   })
 
+  it('refuses an empty ops actor', async () => {
+    const target = await makeUser('empty-actor')
+    const result = await deleteUserByIdForOps(target.id, {
+      database,
+      actorUserId: '',
+      reasonCode: 'child_safety',
+      hmacKey: HMAC_KEY,
+      log: () => undefined,
+      audit: async () => {},
+    })
+    assert.deepEqual(result, { ok: false, error: 'self_action' })
+    assert.ok(await userRow(target.id), 'an empty actor must not delete anything')
+  })
+
   it('refuses to run without an audit writer, leaving everything in place', async () => {
     const target = await makeUser('noaudit')
     const other = await makeUser('noaudit-other')
@@ -669,6 +683,73 @@ describe('deleteUserByIdForOps paid-plan rulings', () => {
       .from(memberships)
       .where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, other.id)))
     assert.equal(otherLeft[0]?.role, 'owner')
+    assert.equal(entries.length, 0)
+  })
+
+  it('billingTransferred naming a workspace being deleted (not transferred) is an invalid resolution (BILLXFER-NOT-TRANSFERRING)', async () => {
+    // deleteBlockedWorkspaces + billingEnded would clear the shared paid
+    // workspace on its own; billingTransferred: [thatId] must still be
+    // refused — the workspace is not in transferOwnership.
+    const { target, workspaceId } = await paidShared('bill-xfer-on-delete')
+
+    const entries: UserOpsAuditEntry[] = []
+    const result = await opsDelete(target.id, {
+      resolutions: {
+        deleteBlockedWorkspaces: true,
+        billingEnded: true,
+        billingTransferred: [workspaceId],
+      },
+      auditEntries: entries,
+    })
+    assert.equal(result.ok, false)
+    if (result.ok) return
+    assert.equal(result.error, 'invalid_resolution', 'a deleted workspace is not being transferred')
+    assert.ok(await userRow(target.id), 'the account must stay intact')
+    assert.equal(entries.length, 0, 'no audit row on an invalid resolution')
+  })
+
+  it('boolean billingTransferred with a sole-owned paid and a co-owned paid is refused', async () => {
+    // paidIds covers only the sole-owned shared workspace, so a blanket
+    // billingTransferred: true is unambiguous for that one — but the same
+    // boolean also covers the co-owned workspace under rulingCovers, and
+    // that workspace is not being transferred.
+    const target = await makeUser('bill-bool-mix')
+    const member = await makeUser('bill-bool-mix-member')
+    const coOwner = await makeUser('bill-bool-mix-co')
+    const soleShared = await makeWorkspace(target.id, 'Paid-sole-shared', PAID)
+    await addMember(soleShared, member.id, 'member')
+    const coOwned = await makeWorkspace(target.id, 'Paid-co-bool', PAID)
+    await addMember(coOwned, coOwner.id, 'owner')
+
+    const entries: UserOpsAuditEntry[] = []
+    const result = await opsDelete(target.id, {
+      resolutions: {
+        transferOwnership: { [soleShared]: member.id },
+        billingTransferred: true,
+      },
+      auditEntries: entries,
+    })
+    assert.equal(result.ok, false)
+    if (result.ok) return
+    assert.equal(result.error, 'invalid_resolution', 'billingTransferred: true names the co-owned workspace too')
+    assert.ok(await userRow(target.id), 'nothing changed')
+    assert.equal(entries.length, 0)
+  })
+
+  it('billingEnded naming a co-owned paid workspace is an invalid resolution', async () => {
+    // paidIds excludes co-owned paid workspaces — a ruling spent on one is a
+    // mistake in the request, not a no-op that lets the delete through.
+    const { target, workspaceId } = await coOwnedPaid('bill-ended-co')
+
+    const entries: UserOpsAuditEntry[] = []
+    const result = await opsDelete(target.id, {
+      resolutions: { billingEnded: [workspaceId] },
+      auditEntries: entries,
+    })
+    assert.equal(result.ok, false)
+    if (result.ok) return
+    assert.equal(result.error, 'invalid_resolution')
+    assert.ok(await userRow(target.id), 'the account must stay intact')
     assert.equal(entries.length, 0)
   })
 })

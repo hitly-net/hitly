@@ -117,6 +117,16 @@ test('the support page points at docs, changelog and releases', () => {
   assert.ok(text.includes('https://github.com/hitly-net/hitly/releases'), 'releases link')
 })
 
+test('the child-report section links the privacy notice §12 young-people anchor', () => {
+  const report = text.slice(text.indexOf('id="report-a-child"'))
+  const reportSection = report.slice(0, report.indexOf('</section>'))
+  assert.match(
+    reportSection,
+    /href="\/privacy#12-young-people-and-children"/,
+    'report section must link /privacy#12-young-people-and-children',
+  )
+})
+
 test('the support page is honest about status and response times', () => {
   assert.match(text, /we do not run a public status page/i, 'says there is no public status page')
   assert.ok(!text.includes('status.hitly.net'), 'must not link a status page that does not exist')

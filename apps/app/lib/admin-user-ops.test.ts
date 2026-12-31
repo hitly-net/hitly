@@ -154,6 +154,57 @@ describe('createUserOpsOverrides forwarding', () => {
     assert.deepEqual(slotEntries[0], entry)
   })
 
+  it('forwards unsuspend actor and reason, and routes the core audit through the slot writer', async () => {
+    // Pins WIRE-UNSUSPEND-AUDIT-DROPPED: dropping the audit adapter at the
+    // unsuspend override leaves deps.audit undefined and this leaf fails.
+    let captured: { args: unknown[]; deps: UserOpsDeps } | null = null
+    const fakeUnsuspend = async (
+      actorUserId: string,
+      targetUserId: string,
+      reasonCode: unknown,
+      deps: UserOpsDeps,
+    ): Promise<UserOpsOutcome> => {
+      captured = { args: [actorUserId, targetUserId, reasonCode], deps }
+      return { ok: true, changed: true }
+    }
+
+    const overrides = createUserOpsOverrides({
+      unsuspendUser: fakeUnsuspend,
+      notifyDeleted: async () => {},
+      notifyApiKeyReview: async () => {},
+    })
+
+    const slotEntries: UserOpsAuditEntry[] = []
+    const txSentinel = { execute: async () => null } as unknown as Tx
+    const result = await overrides.unsuspendUser!('u_target', {
+      actorUserId: ACTOR,
+      reasonCode: 'support_other',
+      ipAddress: '203.0.113.9',
+      audit: async (tx, entry) => {
+        assert.equal(tx, txSentinel, 'the core must call the slot writer with its transaction')
+        slotEntries.push(entry)
+      },
+    })
+    assert.deepEqual(result, { ok: true, changed: true })
+    const seen = captured as { args: unknown[]; deps: UserOpsDeps } | null
+    assert.ok(seen)
+    assert.deepEqual(seen.args, [ACTOR, 'u_target', 'support_other'])
+    assert.equal(seen.deps.database, database)
+    assert.equal(typeof seen.deps.audit, 'function', 'the unsuspend override must forward the slot audit writer')
+
+    const entry: UserOpsAuditEntry = {
+      actorUserId: ACTOR,
+      action: 'user.unsuspend',
+      targetType: 'user',
+      targetId: 'u_target',
+      detail: { reasonCode: 'support_other' },
+      ipAddress: '203.0.113.9',
+    }
+    await seen.deps.audit(txSentinel, entry)
+    assert.equal(slotEntries.length, 1, 'the slot writer must receive the audit row')
+    assert.deepEqual(slotEntries[0], entry)
+  })
+
   it('forwards delete resolutions verbatim and the email notices after commit', async () => {
     let captured: { userId: string; deps: OpsDeleteDeps } | null = null
     const fakeDelete = async (userId: string, deps: OpsDeleteDeps): Promise<OpsDeleteResult> => {
