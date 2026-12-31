@@ -295,4 +295,60 @@ describe('suspension gate at the auth route', () => {
       'the neutral suspension message is not a wrong-password answer',
     )
   })
+
+  it('T355-G8a-live: unattributable mint deletes the real sessions row behind a signed cookie', async () => {
+    // Better Auth writes cookie = encodeURIComponent(token.signature) while
+    // the sessions table stores only token. The unattributable path must
+    // strip the signature so the DELETE matches.
+    const target = await makeUser('gate-unattr')
+    const signedIn = await signInViaRoute(target.email)
+    assert.equal(signedIn.status, 200)
+    const setCookie = signedIn.headers
+      .getSetCookie()
+      .find((cookie) => cookie.startsWith('better-auth.session_token=') && !/max-age=0/i.test(cookie))
+    assert.ok(setCookie, 'sign-in must mint a signed session cookie')
+
+    const rawPair = setCookie.split(';')[0] ?? ''
+    const encodedValue = rawPair.slice('better-auth.session_token='.length)
+    const signedValue = decodeURIComponent(encodedValue)
+    assert.ok(signedValue.includes('.'), 'Better Auth cookie value is token.signature')
+    assert.notEqual(encodedValue, signedValue, 'the Set-Cookie value is URL-encoded')
+
+    const dbToken = signedValue.split('.')[0]!
+    const before = await database
+      .select({ id: sessions.id, token: sessions.token })
+      .from(sessions)
+      .where(eq(sessions.token, dbToken))
+    assert.equal(before.length, 1, 'the sessions row must exist under the unsigned token')
+    assert.equal(
+      (
+        await database.select({ id: sessions.id }).from(sessions).where(eq(sessions.token, signedValue))
+      ).length,
+      0,
+      'no sessions row exists under the signed cookie value',
+    )
+
+    const minted = new Response(JSON.stringify(null), {
+      status: 200,
+      headers: {
+        'content-type': 'application/json',
+        'set-cookie': setCookie,
+      },
+    })
+    const out = await gateSuspendedSignIn(
+      new Request(`${APP_URL}/api/auth/sign-in/social`, { method: 'POST' }),
+      minted,
+      { sessionUserOf: async () => null },
+    )
+    assert.equal(out.status, 500)
+    assert.equal(out.headers.get('set-cookie'), null)
+
+    const sessionId = before[0]!.id
+    const afterByToken = await database.select({ id: sessions.id }).from(sessions).where(eq(sessions.token, dbToken))
+    assert.equal(afterByToken.length, 0, 'the sessions row named by the cookie token must be gone')
+    // Signup may have left an earlier session for the same user; the gate only
+    // knows the minted cookie's token on this path, so that is what must die.
+    const afterById = await database.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId))
+    assert.equal(afterById.length, 0, 'the concrete sessions row id from before the revoke must be gone')
+  })
 })

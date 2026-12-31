@@ -81,7 +81,7 @@ export default function SupportPage() {
           </h2>
           <p className="mt-3 leading-7 text-zinc-600 dark:text-zinc-400">
             HITLy is a business product and is not for children (see{' '}
-            <Link href="/privacy#12-children" className={linkClass}>
+            <Link href="/privacy#12-young-people-and-children" className={linkClass}>
               section 12 of the privacy notice
             </Link>
             ). If you believe a HITLy account belongs to a child under 13, report it to our privacy

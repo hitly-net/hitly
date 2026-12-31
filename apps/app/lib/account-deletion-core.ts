@@ -297,18 +297,28 @@ async function resolveBlockedWorkspaces(
     }
   }
 
-  // Every workspace this user owns that is on a live paid plan is billing-
-  // gated below — a plain ownership transfer does not move the bill, and a
-  // transfer ruling does not clear a delete. The plan itself stays the only
-  // definition of "on a live paid plan".
-  const paidIds = new Set(inputs.filter((w) => hasActivePaidSubscriptionOwned(w)).map((w) => w.id))
-  for (const key of ['billingEnded', 'billingTransferred'] as const) {
-    const value = resolutions[key]
-    if (Array.isArray(value)) {
-      for (const id of value) {
-        if (!paidIds.has(id)) {
-          return { ok: false, kind: 'invalid_resolution', message: `${key} names "${id}", which this user does not own on a live paid plan` }
-        }
+  // Billing rulings cover only workspaces that need one: a live paid plan
+  // this user alone owns (sole member, or sole owner of a shared workspace).
+  // A co-owned paid workspace stays with its other owners and is not gated.
+  const paidIds = new Set(
+    inputs
+      .filter((w) => hasActivePaidSubscriptionOwned(w) && (w.memberCount <= 1 || w.soleOwner))
+      .map((w) => w.id),
+  )
+  if (Array.isArray(resolutions.billingEnded)) {
+    for (const id of resolutions.billingEnded) {
+      if (!paidIds.has(id)) {
+        return { ok: false, kind: 'invalid_resolution', message: `billingEnded names "${id}", which this user does not own on a live paid plan` }
+      }
+    }
+  }
+  if (Array.isArray(resolutions.billingTransferred)) {
+    for (const id of resolutions.billingTransferred) {
+      if (transferTargets[id] === undefined) {
+        return { ok: false, kind: 'invalid_resolution', message: `billingTransferred names "${id}", which is not being transferred` }
+      }
+      if (!paidIds.has(id)) {
+        return { ok: false, kind: 'invalid_resolution', message: `billingTransferred names "${id}", which this user does not own on a live paid plan` }
       }
     }
   }
@@ -570,7 +580,8 @@ export interface OpsDeleteDeps {
   now?: () => number
   log?: (line: string) => void
   ipAddress?: string | null
-  audit?: UserOpsAuditSink
+  /** Required at the type level and at runtime: no trail, no delete. */
+  audit: UserOpsAuditSink
 }
 
 export type OpsDeleteResult =

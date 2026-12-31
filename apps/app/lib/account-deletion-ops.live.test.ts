@@ -96,7 +96,7 @@ function opsDelete(
     noAudit?: boolean
   } = {},
 ) {
-  return deleteUserByIdForOps(targetUserId, {
+  const deps = {
     database,
     actorUserId: ACTOR,
     reasonCode: options.reasonCode ?? 'child_safety',
@@ -106,11 +106,13 @@ function opsDelete(
     ipAddress: '203.0.113.9',
     audit: options.noAudit
       ? undefined
-      : async (_tx, entry) => {
+      : async (_tx: unknown, entry: UserOpsAuditEntry) => {
           if (options.failAudit) throw new Error('audit write failed')
           options.auditEntries?.push(entry)
         },
-  })
+  }
+  // Cast only when proving the runtime refusal for a missing audit writer.
+  return deleteUserByIdForOps(targetUserId, options.noAudit ? (deps as never) : (deps as Parameters<typeof deleteUserByIdForOps>[1]))
 }
 
 describe('deleteUserByIdForOps refusals', () => {
@@ -126,7 +128,9 @@ describe('deleteUserByIdForOps refusals', () => {
       reasonCode: 'child_safety',
       hmacKey: HMAC_KEY,
       log: () => undefined,
-    })
+      // Cast: self_action is checked before audit; audit is still required in the type.
+      audit: undefined,
+    } as never)
     assert.deepEqual(self, { ok: false, error: 'self_action' })
 
     const missing = await opsDelete('user-does-not-exist', { auditEntries: [] })

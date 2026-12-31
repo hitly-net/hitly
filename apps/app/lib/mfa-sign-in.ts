@@ -351,12 +351,22 @@ export function hasFreshSessionCookie(setCookies: string[]): boolean {
   })
 }
 
-/** The session token a response's Set-Cookie headers would install, if any. */
+/**
+ * The session token a response's Set-Cookie headers name, if any.
+ *
+ * Better Auth's cookie value is `token.signature` (URL-encoded). The sessions
+ * table stores only `token`, so callers that revoke by token must strip the
+ * HMAC signature after decoding — matching Better Auth's own
+ * `value.split(".")[0]` reads.
+ */
 export function sessionTokenFromSetCookies(setCookies: string[]): string | null {
   for (const cookie of setCookies) {
     const pair = cookie.split(';')[0]?.trim() ?? ''
     const match = SESSION_TOKEN_COOKIE.exec(pair)
-    if (match?.[1] && !/max-age=0/i.test(cookie)) return decodeURIComponent(match[1])
+    if (!match?.[1] || /max-age=0/i.test(cookie)) continue
+    const signed = decodeURIComponent(match[1])
+    const token = signed.split('.')[0]
+    if (token) return token
   }
   return null
 }

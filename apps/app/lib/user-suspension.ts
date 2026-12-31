@@ -65,9 +65,10 @@ export interface UserOpsDeps {
   now?: () => number
   /**
    * Writes the audit row inside the mutation's transaction (Cloud supplies
-   * this). Required: an action that cannot leave a trail does not run.
+   * this). Required at the type level and at runtime: an action that cannot
+   * leave a trail does not run.
    */
-  audit?: UserOpsAuditSink
+  audit: UserOpsAuditSink
   log?: (line: string) => void
 }
 
@@ -105,7 +106,7 @@ export async function suspendUserById(
   actorUserId: string,
   targetUserId: string,
   reasonCode: unknown,
-  deps: UserOpsDeps = {},
+  deps: UserOpsDeps,
 ): Promise<UserOpsOutcome> {
   const log = deps.log ?? ((line: string) => console.warn(line))
   if (!isSuspensionReasonCode(reasonCode)) return { ok: false, error: 'invalid_reason' }
@@ -148,7 +149,7 @@ export async function unsuspendUserById(
   actorUserId: string,
   targetUserId: string,
   reasonCode: unknown,
-  deps: UserOpsDeps = {},
+  deps: UserOpsDeps,
 ): Promise<UserOpsOutcome> {
   const log = deps.log ?? ((line: string) => console.warn(line))
   if (!isSuspensionReasonCode(reasonCode)) return { ok: false, error: 'invalid_reason' }

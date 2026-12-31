@@ -47,14 +47,17 @@ describe('ops guards run before the database', () => {
   it('suspend refuses a bad reason code without touching the database', async () => {
     const result = await suspendUserById('actor', 'target', 'nope', {
       database: { select: unreachable } as never,
-    })
+      // Cast: this case proves the runtime refusal when audit is omitted.
+      audit: undefined,
+    } as never)
     assert.deepEqual(result, { ok: false, error: 'invalid_reason' })
   })
 
   it('unsuspend refuses a bad reason code without touching the database', async () => {
     const result = await unsuspendUserById('actor', 'target', 7, {
       database: { select: unreachable } as never,
-    })
+      audit: undefined,
+    } as never)
     assert.deepEqual(result, { ok: false, error: 'invalid_reason' })
   })
 
@@ -62,8 +65,18 @@ describe('ops guards run before the database', () => {
     for (const op of [suspendUserById, unsuspendUserById]) {
       const result = await op('same-user', 'same-user', 'child_safety', {
         database: { select: unreachable } as never,
-      })
+        audit: undefined,
+      } as never)
       assert.deepEqual(result, { ok: false, error: 'self_action' })
+    }
+  })
+
+  it('refuses at runtime when the audit writer is omitted (cast past the required type)', async () => {
+    for (const op of [suspendUserById, unsuspendUserById]) {
+      const result = await op('actor', 'target', 'child_safety', {
+        database: { select: unreachable } as never,
+      } as never)
+      assert.deepEqual(result, { ok: false, error: 'failed' })
     }
   })
 })

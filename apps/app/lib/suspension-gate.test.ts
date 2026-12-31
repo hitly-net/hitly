@@ -191,17 +191,27 @@ describe('gateSuspendedSignIn refusal', () => {
 })
 
 describe('gateSuspendedSignIn fail closed', () => {
-  it('T355-G8a: 500s and revokes by token when the minted session cannot be attributed to a user', async () => {
+  it('T355-G8a: 500s and revokes by the DB token when the cookie is Better Auth signed+URL-encoded', async () => {
+    // Better Auth Set-Cookie is `token.signature` with the signature
+    // percent-encoded (+ / =). The sessions table stores only `token`.
+    const dbToken = 'abc123'
+    const signature = 'q9ReBmzjRTKaDFk+Ht5D+dNGVMD6uWnwoo/aKqdkQwk='
+    const cookie = `better-auth.session_token=${encodeURIComponent(`${dbToken}.${signature}`)}; Path=/; HttpOnly`
     const { database, deleted } = fakeDatabase({ user: { suspendedAt: new Date() } })
-    const out = await gateSuspendedSignIn(requestFor('/sign-in/social'), mintResponse({ body: null }), {
-      database,
-      sessionUserOf: async () => null,
-    })
+    const out = await gateSuspendedSignIn(
+      requestFor('/sign-in/social'),
+      mintResponse({ body: null, cookie }),
+      {
+        database,
+        sessionUserOf: async () => null,
+      },
+    )
     assert.equal(out.status, 500)
     assert.equal(out.headers.get('set-cookie'), null)
     // No user id is known here — the revoke must come from the minted
-    // session's own cookie token.
-    assert.deepEqual(deleted, ['sessions:abc123'])
+    // session's own cookie token (signature stripped), not the signed value.
+    assert.deepEqual(deleted, [`sessions:${dbToken}`])
+    assert.ok(!deleted.some((row) => row.includes('.')), 'must not delete by the signed cookie value')
   })
 
   it('T355-G8b: 500s and revokes by user id when the suspension status cannot be read', async () => {

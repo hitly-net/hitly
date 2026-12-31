@@ -108,7 +108,7 @@ describe('createUserOpsOverrides forwarding', () => {
       actorUserId: string,
       targetUserId: string,
       reasonCode: unknown,
-      deps: UserOpsDeps = {},
+      deps: UserOpsDeps,
     ): Promise<UserOpsOutcome> => {
       captured = { args: [actorUserId, targetUserId, reasonCode], deps }
       return { ok: true, changed: true }

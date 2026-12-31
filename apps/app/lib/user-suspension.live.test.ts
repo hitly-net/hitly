@@ -148,7 +148,8 @@ describe('suspendUserById', () => {
   it('refuses to run without an audit writer, changing nothing', async () => {
     const target = await makeUser('susp-noaudit')
     const actor = await makeUser('susp-actor-noaudit')
-    const result = await suspendUserById(actor.id, target.id, 'child_safety', { database })
+    // Cast: audit is required in the type; this case proves the runtime refusal.
+    const result = await suspendUserById(actor.id, target.id, 'child_safety', { database } as never)
     assert.deepEqual(result, { ok: false, error: 'failed' }, 'no trail, no action')
     const stored = await readSuspension(target.id, { database })
     assert.ok(stored)
@@ -218,7 +219,8 @@ describe('unsuspendUserById', () => {
     const actor = await makeUser('unsusp-actor-noaudit')
     await suspendUserById(actor.id, target.id, 'child_safety', { database, audit: auditSink([]) })
 
-    const result = await unsuspendUserById(actor.id, target.id, 'support_other', { database })
+    // Cast: audit is required in the type; this case proves the runtime refusal.
+    const result = await unsuspendUserById(actor.id, target.id, 'support_other', { database } as never)
     assert.deepEqual(result, { ok: false, error: 'failed' }, 'no trail, no action')
     const stored = await readSuspension(target.id, { database })
     assert.ok(stored?.suspendedAt, 'the suspension must stay in place')
