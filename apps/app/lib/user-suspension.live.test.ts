@@ -120,7 +120,7 @@ describe('suspendUserById', () => {
     assert.ok((await sessionCount(target.id)) >= 1, 'a failed audit must keep sessions alive')
   })
 
-  it('is idempotent: a second suspend changes nothing', async () => {
+  it('is idempotent: a second suspend changes nothing on the users row but still audits', async () => {
     const target = await makeUser('susp3')
     const actor = await makeUser('susp-actor3')
     const entries: UserOpsAuditEntry[] = []
@@ -133,7 +133,10 @@ describe('suspendUserById', () => {
     const after = await readSuspension(target.id, { database })
     assert.equal(after?.suspendedAt?.getTime(), before?.suspendedAt?.getTime(), 'the first stamp survives')
     assert.equal(after?.suspensionReason, 'tos_violation', 'the first reason survives')
-    assert.equal(entries.length, 1, 'a no-op must not audit')
+    // Cloud's MCP revoke rides the audit sink: a repeat suspend must still
+    // call it (changed: false) so any post-suspend grant is cut.
+    assert.equal(entries.length, 2, 'a repeat suspend still audits so MCP revoke can re-run')
+    assert.equal(entries[1]?.detail?.changed, false)
   })
 
   it('404s an unknown id without touching anything', async () => {

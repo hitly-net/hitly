@@ -99,8 +99,10 @@ async function loadTarget(database: Database, targetUserId: string) {
 
 /**
  * Suspend a user by id: set the flag with the policy reason and revoke every
- * existing session, atomically, with an audit row. Idempotent: suspending an
- * already-suspended user changes nothing and answers { changed: false }.
+ * existing session, atomically, with an audit row. Idempotent on the users
+ * row: suspending an already-suspended user leaves the flag/reason alone and
+ * answers { changed: false }, but still runs the audit sink so Cloud can
+ * re-apply MCP revoke for any grants that appeared after the first suspend.
  */
 export async function suspendUserById(
   actorUserId: string,
@@ -119,7 +121,18 @@ export async function suspendUserById(
 
   const target = await loadTarget(database, targetUserId)
   if (!target) return { ok: false, error: 'not_found' }
-  if (target.suspendedAt) return { ok: true, changed: false }
+  if (target.suspendedAt) {
+    await database.transaction(async (tx) => {
+      await audit(tx, {
+        actorUserId,
+        action: 'user.suspend',
+        targetType: 'user',
+        targetId: targetUserId,
+        detail: { reasonCode, changed: false },
+      })
+    })
+    return { ok: true, changed: false }
+  }
 
   const suspendedAt = new Date(now())
   await database.transaction(async (tx) => {
