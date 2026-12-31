@@ -46,6 +46,35 @@ function urlWithDatabase(url: string, database: string): string {
 }
 const TARGET_URL = urlWithDatabase(BASE_URL, DB)
 
+/**
+ * Terminate every backend still connected to the throwaway DB, wait for
+ * pg_stat_activity to quiesce, then drop it.
+ *
+ * pool.end() resolves before every client socket has finished closing, and
+ * work queued via afterTenantCommit can still be holding a checkout, so a
+ * bare `DROP DATABASE ... WITH (FORCE)` may SIGTERM connections that are
+ * mid-close: they see `terminating connection due to administrator command`
+ * (57P01), which pg-pool re-emits as a pool 'error' — an uncaughtException
+ * once the run has already ended (flaky teardown, fixes #404). Quiescing
+ * first keeps WITH (FORCE) as a backstop rather than the primary killer.
+ */
+async function dropTestDatabase(admin: pg.Client): Promise<void> {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    await admin.query(
+      `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+       WHERE datname = $1 AND pid <> pg_backend_pid()`,
+      [DB],
+    )
+    const active = await admin.query(
+      `SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1`,
+      [DB],
+    )
+    if ((active.rows[0]?.n ?? 0) === 0) break
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  await admin.query(`DROP DATABASE IF EXISTS ${DB} WITH (FORCE)`)
+}
+
 let client: pg.Client
 let fx: import('./m0h-fixture').M0hFixture
 let projectCreate: typeof import('./project-create')
@@ -146,7 +175,7 @@ before(async () => {
   await useCloudEdition()
   const admin = new pg.Client({ connectionString: BASE_URL })
   await admin.connect()
-  await admin.query(`DROP DATABASE IF EXISTS ${DB}`)
+  await dropTestDatabase(admin)
   await admin.query(`CREATE DATABASE ${DB}`)
   await admin.end()
 
@@ -193,6 +222,15 @@ before(async () => {
 })
 
 after(async () => {
+  // Drain any un-awaited afterTenantCommit work (e.g. notifyPendingItemPush
+  // from ingestApproval) before closing connections, so it cannot check out
+  // a pool client after pool.end() has started.
+  try {
+    const tenantMod = await import('./tenant')
+    await tenantMod.flushAfterTenantCommitForTests()
+  } catch {
+    // tenant never loaded or queued work already failed; teardown continues
+  }
   await client?.end().catch(() => undefined)
   try {
     const fixtureMod = await import('./m0h-fixture')
@@ -202,6 +240,10 @@ after(async () => {
   }
   try {
     const { pool } = await import('./db')
+    // pg-pool re-emits idle-client errors on the pool. A 57P01 arriving
+    // while sockets close during teardown must not become an
+    // uncaughtException after the run (fixes #404).
+    pool?.on('error', () => undefined)
     await pool?.end()
   } catch {
     // pool already gone
@@ -209,7 +251,7 @@ after(async () => {
   const admin = new pg.Client({ connectionString: BASE_URL })
   try {
     await admin.connect()
-    await admin.query(`DROP DATABASE IF EXISTS ${DB} WITH (FORCE)`)
+    await dropTestDatabase(admin)
   } catch {
     // best-effort
   } finally {
@@ -471,6 +513,10 @@ describe('races at cap-1 (real PG, N=20, 5 repeats)', () => {
   const sendStub = (async () => ({ delivered: true as const })) as unknown as typeof import('@hitly/mail').sendMail
 
   afterEach(async () => {
+    // Races run through withTenant; drain any detached afterTenantCommit
+    // work so it cannot bleed into teardown connections (fixes #404).
+    const tenantMod = await import('./tenant')
+    await tenantMod.flushAfterTenantCommitForTests()
     await client.query('DELETE FROM project_api_keys WHERE workspace_id = $1 AND name <> $2', [
       fx.workspaceId,
       'M0h Key',

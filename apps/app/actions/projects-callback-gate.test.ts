@@ -105,10 +105,38 @@ describe('registered-callback actions require project admin (MUST-3)', () => {
     assert.deepEqual(mutationCalls.map((call) => call.op), ['add'])
   })
 
+  it('the no-callback_url toggle is a plain update patch, not a secret rotation', async () => {
+    const result = await actions.setProjectCallbackReceiveDecisionsWithoutCallbackUrl('prj_1', 'cb_1', true)
+    assert.equal((result as { ok?: boolean }).ok, true)
+    assert.deepEqual(mutationCalls, [
+      { op: 'update', projectId: 'prj_1', args: { id: 'cb_1', patch: { receiveDecisionsWithoutCallbackUrl: true } } },
+    ])
+  })
+
+  it('the no-callback_url toggle rejects a non-boolean opt-in without touching the registry', async () => {
+    for (const junk of ['true', 'yes', 1, null, {}]) {
+      const result = await actions.setProjectCallbackReceiveDecisionsWithoutCallbackUrl(
+        'prj_1',
+        'cb_1',
+        junk as unknown as boolean,
+      )
+      assert.match(
+        String((result as { error?: string }).error ?? ''),
+        /must be a boolean/,
+        `${JSON.stringify(junk)} must be rejected`,
+      )
+    }
+    assert.equal(mutationCalls.length, 0, 'no registry write for a non-boolean opt-in')
+  })
+
   for (const [name, mutate] of [
     ['addProjectCallback', () => actions.addProjectCallback('prj_1', INPUT)],
     ['rotateProjectCallbackSecret', () => actions.rotateProjectCallbackSecret('prj_1', 'cb_1', 'b'.repeat(32))],
     ['removeProjectCallback', () => actions.removeProjectCallback('prj_1', 'cb_1')],
+    [
+      'setProjectCallbackReceiveDecisionsWithoutCallbackUrl',
+      () => actions.setProjectCallbackReceiveDecisionsWithoutCallbackUrl('prj_1', 'cb_1', true),
+    ],
   ] as const) {
     it(`${name} refuses a plain project member without touching the registry`, async () => {
       state.admin = false

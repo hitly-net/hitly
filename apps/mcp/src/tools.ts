@@ -147,7 +147,7 @@ const common = {
         'If it exactly matches a URL the operator registered on the project Callbacks page ' +
         '(scheme, host, port, path and query all significant), HITLy authenticates the delivery from that registration and no cb_auth_token is needed; ' +
         'an unregistered URL still needs cb_auth_token to arrive authenticated. ' +
-        'When callback_url is omitted, no callback is made. The callback is a notification; get_decision holds the authoritative status.',
+        'When callback_url is omitted, no callback is made to you, so read the decision with get_decision. (An operator may separately opt a registered callback in to receive such decisions; that is never a callback to you.) The callback is a notification; get_decision holds the authoritative status.',
     ),
   cb_auth_token: z
     .string()
@@ -221,9 +221,11 @@ function reportedDeadline(
 
 /**
  * callback_url is the only source of a resumeUrl. When it is omitted no
- * resumeUrl is sent at all: the HTTP plugin stores nothing and skips
- * resume(), so HITLy attempts NO callback - the bot confirms with
- * get_decision. HITLY_MCP_PUBLIC_URL exists only to allowlist this server's
+ * resumeUrl is sent at all: the bot receives NO callback and must confirm
+ * with get_decision. (The HTTP plugin may still deliver the decision to
+ * registered callbacks the operator explicitly opted in for asks created
+ * without a callback_url — that is the operator's choice, never a callback
+ * to the bot.) HITLY_MCP_PUBLIC_URL exists only to allowlist this server's
  * Origin on /mcp; it is never a synthesised callback sink.
  */
 function resolveResumeUrl(callbackUrl?: string): { url?: string; callback: boolean } {
@@ -357,7 +359,7 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
     {
       title: TOOL_TITLES.request_approval,
       description:
-        'Asks a human on HITLy web or mobile to Approve, Reject or Ignore an action. Returns immediately with requestId and state "pending"; the decision is read later with get_decision. Default deadline is 24 hours. HITLy posts the outcome to callback_url only when one is given, and only when the request is decided or answered; when callback_url is omitted, no callback is made. Pending, rejected, ignored, cancelled and expired are not approvals.',
+        'Asks a human on HITLy web or mobile to Approve, Reject or Ignore an action. Returns immediately with requestId and state "pending"; the decision is read later with get_decision. Default deadline is 24 hours. HITLy posts the outcome to callback_url only when one is given, and only when the request is decided or answered; when callback_url is omitted no callback is made to you, so poll get_decision. Pending, rejected, ignored, cancelled and expired are not approvals.',
       inputSchema: {
         ...common,
         question: z.string().describe('One sentence, at most 160 characters, ending with "?".'),
@@ -447,7 +449,7 @@ export function registerTools(server: McpServer, ctx: ToolContext) {
     {
       title: TOOL_TITLES.ask_user,
       description:
-        'Asks a human a question. The prompt is the headline shown to the reviewer: one line, at most 160 characters, ending with "?". Optional markdown detail (at most 8000 characters) renders under the headline. Returns immediately with requestId and state "pending"; the typed answer is read later with get_decision as answer {kind, value} (e.g. {"kind":"single","value":"blue"}). Each ask_user covers one question; multi-field forms are not supported. HITLy posts the outcome to callback_url only when one is given, and only when the request is decided or answered; when callback_url is omitted, no callback is made. Pending, rejected, ignored, cancelled and expired are not approvals.',
+        'Asks a human a question. The prompt is the headline shown to the reviewer: one line, at most 160 characters, ending with "?". Optional markdown detail (at most 8000 characters) renders under the headline. Returns immediately with requestId and state "pending"; the typed answer is read later with get_decision as answer {kind, value} (e.g. {"kind":"single","value":"blue"}). Each ask_user covers one question; multi-field forms are not supported. HITLy posts the outcome to callback_url only when one is given, and only when the request is decided or answered; when callback_url is omitted no callback is made to you, so poll get_decision. Pending, rejected, ignored, cancelled and expired are not approvals.',
       inputSchema: {
         ...common,
         context: z

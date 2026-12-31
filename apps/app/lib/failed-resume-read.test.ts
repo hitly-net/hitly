@@ -15,15 +15,17 @@
  * - failed_resume after a typed ask_user answer -> answered with the answer
  *   verbatim (the ONLY carrier, no top-level value), callbackDelivery "failed";
  * - the no-callback reads added by fix/no-callback-no-resume are unchanged:
- *   decided without a stored resumeUrl keeps callbackDelivery "none" and no
- *   failed_resume is ever reported.
+ *   decided without a stored resumeUrl keeps callbackDelivery "none"; a
+ *   no-callback ask whose OPTED-IN registered-callback (fan-out) delivery
+ *   failed reads "failed" from failed_resume and returns to "none" after a
+ *   successful retry.
  *
  * Run with: DATABASE_URL=... HITLY_ENCRYPTION_KEK=... yarn workspace @hitly/app test
  */
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { GET as getApprovalById } from '../app/api/v1/approvals/[id]/route'
-import { decideApproval } from './approvals'
+import { decideApproval, retryResume } from './approvals'
 import {
   closeM0hFixture,
   createM0hFixture,
@@ -191,5 +193,79 @@ test('a decided request without callback_url still reads callbackDelivery none (
     assert.equal(mcp.callbackDelivery, 'none', 'no-callback reads stay none, never failed')
   } finally {
     await quiet.close()
+  }
+})
+
+test('a no-callback_url ask whose opted-in fan-out delivery failed reads callbackDelivery failed, and back to none after a successful retry (real host, PG)', async () => {
+  // An ask created without callback_url has no requester callback; its read
+  // says 'none' because nothing was ever delivered TO the requester. But when
+  // an operator opted a registered callback in and that delivery failed, the
+  // ask sits in failed_resume and the read must say so: 'failed', not 'none'.
+  // After a successful retryResume it returns to 'none' - the requester still
+  // never had a callback of its own.
+  const fanoutReceiver = await startCapturingReceiver()
+  const fanFixture = await createM0hFixture({
+    credentials: {
+      registeredCallbacks: [
+        {
+          id: 'cb_fanout_read',
+          url: `${fanoutReceiver.url}/hook`,
+          authMode: 'bearer',
+          secret: 'fanout-read-bearer-secret-0123456789abcdef',
+          createdAt: 1_735_000_000,
+          receiveDecisionsWithoutCallbackUrl: true,
+        },
+      ],
+    },
+  })
+  try {
+    fanoutReceiver.setMode('fail')
+    const { id } = await ingestHttpAsk(fanFixture, 'http://127.0.0.1:9', { resumeUrl: undefined })
+    const decided = await decideApproval({
+      approvalId: id,
+      actorUserId: fanFixture.reviewerId,
+      workspaceId: fanFixture.workspaceId,
+      payload: { decision: 'accept' },
+    })
+    assert.equal((decided as { error?: string }).error, undefined, 'decide must succeed')
+    assert.equal(
+      (decided as { status?: string }).status,
+      'failed_resume',
+      'a failed delivery to the only opted-in callback must land the ask in failed_resume',
+    )
+    assert.ok(fanoutReceiver.hits.length >= 1, 'the opted-in callback was attempted')
+
+    const rest = await getApprovalById(
+      new Request(`https://hitly.example/api/v1/approvals/${id}`, {
+        headers: { authorization: `Bearer ${fanFixture.apiKey}` },
+      }),
+      { params: Promise.resolve({ id }) },
+    )
+    assert.equal(rest.status, 200)
+    const body = (await rest.json()) as Record<string, unknown>
+    assert.equal(body.status, 'failed_resume', 'raw status stays failed_resume for operator surfaces')
+    assert.equal(body.callbackDelivery, 'failed', 'a failed fan-out delivery must read as failed, not none')
+    const hitl = hitlView(body)
+    assert.equal(hitl.status, 'answered', 'the human decision survives the delivery failure')
+    assert.equal(hitl.value, 'approve')
+
+    fanoutReceiver.setMode('ok')
+    const retry = await retryResume({ approvalId: id, workspaceId: fanFixture.workspaceId })
+    assert.ok(!('error' in retry), `retryResume should succeed: ${'error' in retry ? retry.error : ''}`)
+    assert.ok(fanoutReceiver.hits.length >= 2, 'the retry delivered to the opted-in callback again')
+
+    const after = await getApprovalById(
+      new Request(`https://hitly.example/api/v1/approvals/${id}`, {
+        headers: { authorization: `Bearer ${fanFixture.apiKey}` },
+      }),
+      { params: Promise.resolve({ id }) },
+    )
+    assert.equal(after.status, 200)
+    const afterBody = (await after.json()) as Record<string, unknown>
+    assert.equal(afterBody.status, 'decided', 'a successful retry completes the ask')
+    assert.equal(afterBody.callbackDelivery, 'none', 'the requester still never had a callback of its own')
+  } finally {
+    await fanoutReceiver.close()
+    await closeM0hFixture(fanFixture)
   }
 })
