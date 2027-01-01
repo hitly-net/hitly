@@ -25,6 +25,12 @@ import { LEGAL_FOOTER_LINKS, SiteFooter } from './site-chrome'
 // JSX runtime (same shim as pricing.test.tsx).
 Object.assign(globalThis, { React })
 
+// terms.md and aup.md carry the body-level [APPLIES-FROM DATE] marker
+// (issue #334); LegalDoc loads through loadLegalDoc, which fails closed
+// unless the per-document deploy-day date is set.
+process.env.LEGAL_TERMS_APPLIES_FROM = '21 January 2027'
+process.env.LEGAL_AUP_APPLIES_FROM = '21 January 2027'
+
 const DOCS: ReadonlyArray<{
   file: LegalDocFile
   title: string
@@ -89,6 +95,25 @@ test('the privacy notice anchors section 12 as #12-young-people-and-children (#3
   assert.ok(html.includes('Young people and children'))
 })
 
+// issue #334 (Part B): the applies-from notes must render with the
+// deploy-day date filled from LEGAL_<DOC>_APPLIES_FROM, never raw brackets.
+test('the terms doc renders the Part B applies-from note with the filled date (#334)', () => {
+  const html = renderToStaticMarkup(React.createElement(LegalDoc, { file: 'terms' }))
+  assert.ok(html.includes('<strong>Changes in this version.</strong>'), 'terms: applies-from note renders with its bold lead-in')
+  assert.ok(html.includes('apply to you from 21 January 2027'), 'terms: date filled from LEGAL_TERMS_APPLIES_FROM')
+  assert.ok(!html.includes('[APPLIES-FROM DATE]'), 'terms: no raw marker renders')
+})
+
+test('the AUP renders the Part B responsibilities line and applies-from note (#334)', () => {
+  const html = renderToStaticMarkup(React.createElement(LegalDoc, { file: 'aup' }))
+  assert.ok(
+    html.includes('Decide carefully who gets approval rights.'),
+    'aup: the approval-rights responsibilities line renders',
+  )
+  assert.ok(html.includes('applies to you from 21 January 2027'), 'aup: date filled from LEGAL_AUP_APPLIES_FROM')
+  assert.ok(!html.includes('[APPLIES-FROM DATE]'), 'aup: no raw marker renders')
+})
+
 test('the legal notice page ships the approved VAT number', () => {
   const html = renderToStaticMarkup(React.createElement(LegalDoc, { file: 'legal-notice' }))
   assert.ok(html.includes('VAT number: GB 420056447'))
@@ -114,6 +139,12 @@ test('every legal render is free of forbidden content', () => {
       assert.ok(!html.includes(marker), `${doc.file}: must not render "${marker}"`)
     }
     assert.ok(!/INTERNAL/.test(html), `${doc.file}: must not render INTERNAL`)
+    // Part B (#334): the applies-from marker is substituted at load; any
+    // surviving bracket placeholder in a render is a regression (the class
+    // includes hyphens so [APPLIES-FROM DATE] is caught).
+    assert.ok(!html.includes('[APPLIES-FROM DATE]'), `${doc.file}: must not render the raw [APPLIES-FROM DATE] marker`)
+    const bracket = /\[[A-Z][A-Z0-9 -]+\]/.exec(html)
+    assert.ok(!bracket, `${doc.file}: must not render a bracket placeholder (found ${bracket?.[0]})`)
     for (const word of ['cloud-test', 'interweb', 'spark', 'qnap', 'n8n']) {
       assert.ok(!new RegExp(`\\b${word}\\b`, 'i').test(html), `${doc.file}: must not mention ${word}`)
     }

@@ -65,8 +65,11 @@ export const LEGAL_FOOTER_COMPANY_SUFFIX =
 
 export const SUPPORT_EMAIL = 'support@hitly.net'
 
-/** An unfilled authoring placeholder such as [VERSION] or [ICO REGISTRATION NUMBER]. */
-const PLACEHOLDER = /^\[[A-Z][A-Z0-9 ]*\]$/
+/** An unfilled authoring placeholder such as [VERSION], [EFFECTIVE DATE] or [APPLIES-FROM DATE]. */
+const PLACEHOLDER = /^\[[A-Z][A-Z0-9 -]*\]$/
+
+/** Body-level publish-time marker filled from LEGAL_<FILE>_APPLIES_FROM at deploy. */
+const APPLIES_FROM_MARKER = '[APPLIES-FROM DATE]'
 
 /**
  * Publish-time values. Legal ships the texts with [VERSION] and
@@ -119,6 +122,27 @@ function parseFrontmatter(raw: string): { meta: LegalDocMeta; body: string } {
   return { meta, body: raw.slice(match[0].length) }
 }
 
+/**
+ * The applies-from note in terms.md and aup.md carries the single
+ * body-level marker [APPLIES-FROM DATE]. Ops sets the date at deploy time
+ * via the per-document variable LEGAL_<FILE>_APPLIES_FROM (for example
+ * LEGAL_TERMS_APPLIES_FROM); there is no global fallback, since each
+ * document's note is version-specific. Fail closed: if a document contains
+ * the marker and the variable is unset (or is itself a bracket placeholder),
+ * loading throws, so neither the build nor a render can publish the
+ * unfilled marker. Documents without the marker are returned untouched.
+ */
+function fillAppliesFrom(body: string, file: LegalDocFile, envPrefix: string): string {
+  if (!body.includes(APPLIES_FROM_MARKER)) return body
+  const value = publishTimeValue([`${envPrefix}_APPLIES_FROM`], null)
+  if (!value) {
+    throw new Error(
+      `${file}.md contains ${APPLIES_FROM_MARKER} but ${envPrefix}_APPLIES_FROM is not set — refusing to publish the unfilled marker`,
+    )
+  }
+  return body.split(APPLIES_FROM_MARKER).join(value)
+}
+
 /** Load a legal document from content/legal/<file>.md. */
 export function loadLegalDoc(file: LegalDocFile): LegalDoc {
   const path = join(process.cwd(), 'content', 'legal', `${file}.md`)
@@ -129,7 +153,7 @@ export function loadLegalDoc(file: LegalDocFile): LegalDoc {
     ...meta,
     version: publishTimeValue([`${envPrefix}_VERSION`, 'LEGAL_VERSION'], meta.version),
     effective: publishTimeValue([`${envPrefix}_EFFECTIVE_DATE`, 'LEGAL_EFFECTIVE_DATE'], meta.effective),
-    body: stripPlaceholderLines(body),
+    body: fillAppliesFrom(stripPlaceholderLines(body), file, envPrefix),
   }
 }
 
