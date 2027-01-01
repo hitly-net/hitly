@@ -21,7 +21,7 @@
  */
 
 import { createHash, randomBytes } from 'node:crypto'
-import { and, count, eq, inArray, ne } from 'drizzle-orm'
+import { and, count, eq } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
 import { isAPIError } from 'better-auth/api'
 import {
@@ -30,27 +30,12 @@ import {
   type AuthenticationResponseJSON,
 } from '@simplewebauthn/server'
 import { base64 } from '@better-auth/utils/base64'
-import { edition } from '@hitly/cloud'
 import {
-  accountSecurityEvents,
-  approvals,
   decisionRecords,
-  evidenceReceipts,
-  invites,
-  memberships,
   passkeys,
-  pendingEmailChanges,
-  pendingEmailVerifications,
   projectApiKeys,
-  projectChannels,
-  projectEvents,
-  projectMemberships,
-  projectRules,
   projects,
-  users,
   verifications,
-  workspaces,
-  workspaceOtelEndpoints,
 } from '@hitly/db/schema'
 import { auth } from './auth'
 import { db } from './db'
@@ -60,20 +45,11 @@ import { resetCheckClientKey } from './reset-check-limit'
 import { sendMail } from './mail'
 import { webAuthnRelyingParty } from './webauthn-rp'
 import { assertionHasUserVerification } from './passkey'
-import { decodeTenantJson, encodeTenantJson } from './tenant-crypto'
 import {
   blockedWorkspaceMessage,
   planAccountDeletion,
-  anonymiseDecisionContext,
   isDeletionConfirmation,
   resolveSecurityEventHmacKey,
-  securityEventHmac,
-  securityEventRetentionDays,
-  securityEventRetentionExpiresAt,
-  shouldNotifyWorkspaceAdmin,
-  truncateIpAddress,
-  type AccountDeletionPlan,
-  type DeletionWorkspaceInput,
 } from './account-deletion-plan'
 import {
   DELETION_CHALLENGE_COOKIE,
@@ -89,13 +65,15 @@ import {
   deletionReauthLimiter,
 } from './account-deletion-limit'
 import { createSendAccountDeletedEmail, createSendApiKeyReviewNotice } from './account-deletion-emails'
+import { collectWorkspaceInputs, executeAccountDeletion } from './account-deletion-core'
 import type { MailFn } from './password-reset'
 
 type Database = NonNullable<typeof db>
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
 
-export const ACCOUNT_DELETION_SECURITY_EVENT = 'account_deleted'
-export const ACCOUNT_DELETED_LOG = '[hitly account-deletion] account_deleted'
+// The plan is executed by the shared core (lib/account-deletion-core.ts), so
+// an ops delete-by-id and a self-service delete run the identical transaction.
+export { ACCOUNT_DELETION_SECURITY_EVENT, ACCOUNT_DELETED_LOG } from './account-deletion-core'
 
 const TICKET_PREFIX = 'account-deletion:ticket:'
 const ASSERTION_PREFIX = 'account-deletion:assertion:'
@@ -220,62 +198,6 @@ async function requireSession(
   }
 }
 
-/** Member count + sole-owner flag for one workspace, from the membership table. */
-async function workspaceShape(
-  database: Database | Tx,
-  workspaceId: string,
-  userId: string,
-): Promise<{ memberCount: number; soleOwner: boolean }> {
-  const members = await database
-    .select({ value: count() })
-    .from(memberships)
-    .where(eq(memberships.workspaceId, workspaceId))
-  const otherOwners = await database
-    .select({ id: memberships.id })
-    .from(memberships)
-    .where(
-      and(
-        eq(memberships.workspaceId, workspaceId),
-        eq(memberships.role, 'owner'),
-        ne(memberships.userId, userId),
-      ),
-    )
-    .limit(1)
-  return { memberCount: Number(members[0]?.value ?? 0), soleOwner: otherOwners.length === 0 }
-}
-
-/** The deleting user's workspaces, measured, in the shape the planner wants. */
-export async function collectWorkspaceInputs(
-  database: Database | Tx,
-  userId: string,
-): Promise<DeletionWorkspaceInput[]> {
-  const rows = await database
-    .select({
-      id: workspaces.id,
-      name: workspaces.name,
-      plan: workspaces.plan,
-      role: memberships.role,
-      stripeSubscriptionId: workspaces.stripeSubscriptionId,
-    })
-    .from(memberships)
-    .innerJoin(workspaces, eq(memberships.workspaceId, workspaces.id))
-    .where(eq(memberships.userId, userId))
-  const inputs: DeletionWorkspaceInput[] = []
-  for (const row of rows) {
-    const shape = await workspaceShape(database, row.id, userId)
-    inputs.push({
-      id: row.id,
-      name: row.name,
-      role: row.role,
-      memberCount: shape.memberCount,
-      soleOwner: shape.soleOwner,
-      plan: row.plan,
-      stripeSubscriptionId: row.stripeSubscriptionId,
-    })
-  }
-  return inputs
-}
-
 async function countByWorkspace(database: Database | Tx, workspaceId: string) {
   const projectsRows = await database
     .select({ value: count() })
@@ -294,36 +216,6 @@ async function countByWorkspace(database: Database | Tx, workspaceId: string) {
     apiKeys: Number(keysRows[0]?.value ?? 0),
     decisions: Number(decisionRows[0]?.value ?? 0),
   }
-}
-
-/** Admins (owner/admin, excluding the deleting user) of the surviving workspaces. */
-async function apiKeyReviewRecipients(
-  database: Database | Tx,
-  keptWorkspaceIds: string[],
-  deletingUserId: string,
-): Promise<Array<{ email: string; workspaceName: string }>> {
-  if (keptWorkspaceIds.length === 0) return []
-  const rows = await database
-    .select({
-      email: users.email,
-      workspaceName: workspaces.name,
-      workspaceId: memberships.workspaceId,
-      role: memberships.role,
-    })
-    .from(memberships)
-    .innerJoin(users, eq(memberships.userId, users.id))
-    .innerJoin(workspaces, eq(memberships.workspaceId, workspaces.id))
-    .where(and(inArray(memberships.workspaceId, keptWorkspaceIds), ne(memberships.userId, deletingUserId)))
-  const seen = new Set<string>()
-  const recipients: Array<{ email: string; workspaceName: string }> = []
-  for (const row of rows) {
-    if (!shouldNotifyWorkspaceAdmin(row.role)) continue
-    const key = `${row.workspaceId}:${row.email.toLowerCase()}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    recipients.push({ email: row.email, workspaceName: row.workspaceName })
-  }
-  return recipients
 }
 
 // ---------------------------------------------------------------------------
@@ -640,57 +532,6 @@ export async function handleDeletionReauth(
 // POST /api/session/delete-account
 // ---------------------------------------------------------------------------
 
-/** Tenant tables of a workspace, deleted explicitly (RLS-safe) before its row. */
-async function deleteWorkspaceContents(tx: Tx, workspaceId: string) {
-  await tx.delete(decisionRecords).where(eq(decisionRecords.workspaceId, workspaceId))
-  await tx.delete(evidenceReceipts).where(eq(evidenceReceipts.workspaceId, workspaceId))
-  await tx.delete(projectEvents).where(eq(projectEvents.workspaceId, workspaceId))
-  await tx.delete(approvals).where(eq(approvals.workspaceId, workspaceId))
-  await tx.delete(projectChannels).where(eq(projectChannels.workspaceId, workspaceId))
-  await tx.delete(projectRules).where(eq(projectRules.workspaceId, workspaceId))
-  await tx.delete(projectApiKeys).where(eq(projectApiKeys.workspaceId, workspaceId))
-  await tx.delete(projectMemberships).where(eq(projectMemberships.workspaceId, workspaceId))
-  await tx.delete(workspaceOtelEndpoints).where(eq(workspaceOtelEndpoints.workspaceId, workspaceId))
-  await tx.delete(projects).where(eq(projects.workspaceId, workspaceId))
-  await tx.delete(workspaces).where(eq(workspaces.id, workspaceId))
-}
-
-/**
- * Anonymise the deleting user's decision records in the workspaces that
- * survive. `payload` (the reviewer's comment text) is never touched; the
- * tenant-encrypted decide-time context is decoded, stripped of identity and
- * device, re-encoded, and `actor_user_id` is cleared so every reader shows the
- * fixed "Deleted user" label.
- */
-async function anonymiseDecisionRecords(tx: Tx, userId: string, keptWorkspaceIds: string[]) {
-  if (keptWorkspaceIds.length === 0) return
-  const rows = await tx
-    .select({ id: decisionRecords.id, workspaceId: decisionRecords.workspaceId, client: decisionRecords.client })
-    .from(decisionRecords)
-    .where(
-      and(
-        eq(decisionRecords.actorUserId, userId),
-        keptWorkspaceIds.length === 1
-          ? eq(decisionRecords.workspaceId, keptWorkspaceIds[0]!)
-          : inArray(decisionRecords.workspaceId, keptWorkspaceIds),
-      ),
-    )
-  for (const row of rows) {
-    const redacted = row.client
-      ? await encodeTenantJson(
-          row.workspaceId,
-          anonymiseDecisionContext(
-            (await decodeTenantJson(row.workspaceId, row.client as never)) as Record<string, unknown>,
-          ) as never,
-        )
-      : null
-    await tx
-      .update(decisionRecords)
-      .set({ actorUserId: null, client: redacted as never })
-      .where(eq(decisionRecords.id, row.id))
-  }
-}
-
 /**
  * The irreversible handler.
  *
@@ -760,123 +601,58 @@ export async function handleAccountDeletion(
     return json({ error: 'deletion_failed' }, 500)
   }
 
-  try {
-    const accountRows = await database
-      .select({ id: users.id, email: users.email })
-      .from(users)
-      .where(eq(users.id, user.id))
-      .limit(1)
-    const account = accountRows[0]
-    if (!account) {
+  const outcome = await executeAccountDeletion(user.id, {
+    database,
+    hmacKey,
+    now,
+    log,
+    ipAddress: clientAddressOf(request.headers),
+  })
+
+  if (!outcome.ok) {
+    if (outcome.kind === 'not_found') {
       // Already deleted: the same answer, and nothing left to destroy.
       return json({ ok: true, alreadyDeleted: true })
     }
-    const email = account.email
-
-    const inputs = await collectWorkspaceInputs(database, user.id)
-    const plan: AccountDeletionPlan = planAccountDeletion(inputs)
-    if (plan.hasBlocker) {
-      const reason = plan.blockedWorkspaces[0]!.reason
+    if (outcome.kind === 'blocked') {
+      const reason = outcome.plan.blockedWorkspaces[0]!.reason
       return json(
         {
           error: 'deletion_blocked',
           code: reason === 'active_subscription' ? 'ACTIVE_SUBSCRIPTION' : 'SOLE_OWNER_OF_SHARED_WORKSPACE',
           message: blockedWorkspaceMessage(reason),
-          blockedWorkspaces: plan.blockedWorkspaces,
+          blockedWorkspaces: outcome.plan.blockedWorkspaces,
         },
         409,
       )
     }
-
-    const recipients = await apiKeyReviewRecipients(database, plan.keptWorkspaces.map((w) => w.id), user.id)
-    const deletableIds = plan.deletableWorkspaces.map((workspace) => workspace.id)
-    const keptIds = plan.keptWorkspaces.map((workspace) => workspace.id)
-    const truncatedIp = truncateIpAddress(clientAddressOf(request.headers))
-    const userIdHmac = securityEventHmac(hmacKey, user.id)
-    const emailHmac = securityEventHmac(hmacKey, email)
-    const retentionExpiresAt = securityEventRetentionExpiresAt(securityEventRetentionDays(process.env), now())
-
-    await database.transaction(async (tx) => {
-      // 1. Surviving decision records lose the reviewer's identity and device.
-      await anonymiseDecisionRecords(tx, user.id, keptIds)
-
-      // 2. Security events outlive the account, anonymised, for the retention
-      //    window. They must be rewritten while the user row still exists.
-      await tx
-        .update(accountSecurityEvents)
-        .set({
-          userId: null,
-          userIdHmac,
-          emailHmac,
-          ipTruncated: truncatedIp,
-          retentionExpiresAt,
-        })
-        .where(eq(accountSecurityEvents.userId, user.id))
-      // The deletion itself is recorded as an already-anonymised event, so the
-      // audit trail proves WHEN the account went away without keeping a PII
-      // reference to it.
-      await tx.insert(accountSecurityEvents).values({
-        id: rowId('sec'),
-        userId: null,
-        type: ACCOUNT_DELETION_SECURITY_EVENT,
-        userIdHmac,
-        emailHmac,
-        ipTruncated: truncatedIp,
-        retentionExpiresAt,
-        createdAt: new Date(now()),
-      })
-
-      // 3. Pending email-change / verification tokens, and any pending invite
-      //    addressed to this address.
-      await tx.delete(pendingEmailChanges).where(eq(pendingEmailChanges.userId, user.id))
-      await tx.delete(pendingEmailVerifications).where(eq(pendingEmailVerifications.userId, user.id))
-      await tx.delete(invites).where(eq(invites.email, email))
-
-      // 4. Sole-member workspaces and everything inside them.
-      for (const workspaceId of deletableIds) {
-        if (edition.applyTenantContext) await edition.applyTenantContext(tx, workspaceId)
-        await deleteWorkspaceContents(tx, workspaceId)
-      }
-      // Anything left in a surviving workspace is the membership row, which the
-      // user cascade also removes; delete it explicitly so the tenant context
-      // covers it in the Cloud edition.
-      for (const workspaceId of keptIds) {
-        if (edition.applyTenantContext) await edition.applyTenantContext(tx, workspaceId)
-        await tx.delete(memberships).where(and(eq(memberships.workspaceId, workspaceId), eq(memberships.userId, user.id)))
-      }
-
-      // 5. The account. Cascades take sessions, accounts, MFA, passkeys,
-      //    devices, push tokens and any remaining membership rows.
-      await tx.delete(users).where(eq(users.id, user.id))
-    })
-
-    log(`${ACCOUNT_DELETED_LOG} user=${user.id}`)
-
-    const notifyDeleted =
-      deps.notifyDeleted ?? createSendAccountDeletedEmail(deps.sendMail ?? sendMail)
-    const notifyApiKeyReview =
-      deps.notifyApiKeyReview ?? createSendApiKeyReviewNotice(deps.sendMail ?? sendMail)
-
-    void notifyDeleted({ to: email }).catch(() => {
-      log('[hitly account-deletion] Could not queue the deletion confirmation email')
-    })
-    for (const recipient of recipients) {
-      void notifyApiKeyReview({ to: recipient.email, workspaceName: recipient.workspaceName }).catch(() => {
-        log('[hitly account-deletion] Could not queue an API-key review notice')
-      })
-    }
-
-    const response = json({ ok: true, alreadyDeleted: false })
-    // The session no longer exists; make the browser forget the cookie too.
-    for (const name of ['better-auth.session_token', '__Secure-better-auth.session_token']) {
-      response.headers.append('set-cookie', `${name}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax`)
-    }
-    expireChallengeCookie(response)
-    return response
-  } catch (error) {
-    log(`[hitly account-deletion] Could not delete the account: ${error instanceof Error ? error.name : 'error'}`)
+    // This handler passes no resolutions, so the only other outcomes are the
+    // core's own refusals; both answer as a plain failure.
     return json({ error: 'deletion_failed' }, 500)
   }
+  const { email, recipients } = outcome
+
+  const notifyDeleted =
+    deps.notifyDeleted ?? createSendAccountDeletedEmail(deps.sendMail ?? sendMail)
+  const notifyApiKeyReview =
+    deps.notifyApiKeyReview ?? createSendApiKeyReviewNotice(deps.sendMail ?? sendMail)
+
+  void notifyDeleted({ to: email }).catch(() => {
+    log('[hitly account-deletion] Could not queue the deletion confirmation email')
+  })
+  for (const recipient of recipients) {
+    void notifyApiKeyReview({ to: recipient.email, workspaceName: recipient.workspaceName }).catch(() => {
+      log('[hitly account-deletion] Could not queue an API-key review notice')
+    })
+  }
+
+  const response = json({ ok: true, alreadyDeleted: false })
+  // The session no longer exists; make the browser forget the cookie too.
+  for (const name of ['better-auth.session_token', '__Secure-better-auth.session_token']) {
+    response.headers.append('set-cookie', `${name}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; HttpOnly; SameSite=Lax`)
+  }
+  expireChallengeCookie(response)
+  return response
 }
 
 /** Rows the housekeeping sweep may delete: anonymised and past retention only. */

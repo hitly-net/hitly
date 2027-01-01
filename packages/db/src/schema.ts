@@ -50,6 +50,11 @@ export const users = pgTable('users', {
   // (see hitly-net/hitly#335). Only ever written by the server at sign-up or
   // invite acceptance; never trusted from clients.
   ageConfirmedAt: timestamp('age_confirmed_at', { withTimezone: true }),
+  // Ops/admin suspension. A user with suspendedAt set cannot sign in by any
+  // method and their existing sessions are revoked at suspend time;
+  // suspensionReason keeps the policy code (see lib/user-suspension.ts).
+  suspendedAt: timestamp('suspended_at', { precision: 3, withTimezone: true }),
+  suspensionReason: varchar('suspension_reason', { length: 64 }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 })
